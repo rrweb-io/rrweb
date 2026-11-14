@@ -405,14 +405,7 @@ export function extractFileExtension(
 }
 
 function extractOrigin(url: string): string {
-  let origin = '';
-  if (url.indexOf('//') > -1) {
-    origin = url.split('/').slice(0, 3).join('/');
-  } else {
-    origin = url.split('/')[0];
-  }
-  origin = origin.split('?')[0];
-  return origin;
+  return url.split('/').slice(0, 3).join('/').split('?')[0];
 }
 
 // matches the URL in 3 possible ways: single, double & no quotes
@@ -449,6 +442,10 @@ export function absolutifyURLs(cssText: string | null, href: string): string {
         // fragment-only urls refer to the current document, not the stylesheet
         return `url(${maybeQuote}${filePath}${maybeQuote})`;
       }
+      if (!href.includes('//')) {
+        // e.g. `about:blank`: there is no host to resolve against
+        return origin;
+      }
       if (filePath[0] === '/') {
         return `url(${maybeQuote}${
           extractOrigin(href) + filePath
@@ -456,14 +453,22 @@ export function absolutifyURLs(cssText: string | null, href: string): string {
       }
       const filePathNoHash = filePath.split('#')[0];
       const maybeHash = filePath.substring(filePathNoHash.length);
-      const stack = href.split('#')[0].split('/');
+      // the query is not part of the base path, even when it contains a `/`
+      const base = href.split('#')[0].split('?')[0];
+      const stack = base.split('/');
+      // keep `scheme://host`: like `new URL(rel, base)`, a `..` at the root stays at the root
+      const minLength = 3;
       const parts = filePathNoHash.split('/');
-      stack.pop();
+      if (stack.length > minLength) {
+        stack.pop();
+      }
       for (const part of parts) {
         if (part === '.') {
           continue;
         } else if (part === '..') {
-          stack.pop();
+          if (stack.length > minLength) {
+            stack.pop();
+          }
         } else {
           stack.push(part);
         }
