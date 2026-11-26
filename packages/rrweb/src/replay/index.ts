@@ -789,16 +789,20 @@ export class Replayer {
     }
   };
 
-  private applyEventsSynchronously = (events: Array<eventWithTime>) => {
-    let gapStart = null;
-    for (const event of events) {
-      if (gapStart === null || this.isUserInteraction(event)) {
-        gapStart = event.timestamp;
-      }
+  private applyEventsSynchronously = (syncEvents: Array<eventWithTime>) => {
+    for (const event of syncEvents) {
       this.getCastFn(event, true)();
     }
-    if (this.config.skipInactive && gapStart !== null) {
-      this.checkSkipping(gapStart);
+    if (this.config.skipInactive) {
+      // find the start of the 'skip inactive' gap
+      // looking back futher even if syncEvents is empty
+      // or doesn't have any isUserInteraction events
+      const { events, baselineTime } = this.service.state.context;
+      let i = findEventIndex(events, baselineTime) - 1;
+      while (i > 0 && !this.isUserInteraction(events[i])) i--;
+      if (events.length) {
+        this.checkSkipping(events[Math.max(i, 0)].timestamp);
+      }
     }
   };
 
