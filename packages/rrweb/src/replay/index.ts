@@ -901,8 +901,7 @@ export class Replayer {
     if (nEvent && nEvent !== this.nextUserInteractionEvent) {
       const gap = getEarliestTimestamp(nEvent) - fromTimestamp;
       const skipThreshold =
-        this.config.inactivePeriodThreshold *
-        this.speedService.state.context.normalSpeed;
+        this.config.inactivePeriodThreshold * this.config.speed;
 
       if (skipThreshold < gap) {
         const payload = {
