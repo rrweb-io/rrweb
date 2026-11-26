@@ -862,7 +862,7 @@ export class Replayer {
         this.config.skipInactive &&
         this.isUserInteraction(event)
       ) {
-        this.checkSkipping(event.timestamp);
+        this.checkSkipping(getEarliestTimestamp(event));
       }
       for (const plugin of this.config.plugins || []) {
         if (plugin.handler) plugin.handler(event, isSync, { replayer: this });
@@ -1277,8 +1277,8 @@ export class Replayer {
           });
           // add a dummy action to keep timer alive
           this.timer.addAction({
-            doAction() {
-              //
+            doAction: () => {
+              this.checkSkipping(e.timestamp);
             },
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
             delay: e.delay! - d.positions[0]?.timeOffset,
