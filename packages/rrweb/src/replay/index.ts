@@ -885,7 +885,7 @@ export class Replayer {
     let nEvent: eventWithTime | null = null;
     const { events } = this.service.state.context;
     for (
-      let i = findEventIndex(events, fromTimestamp) + 1;
+      let i = findEventIndex(events, fromTimestamp + 1);
       i < events.length;
       i++
     ) {
