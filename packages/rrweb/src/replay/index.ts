@@ -139,7 +139,7 @@ export class Replayer {
 
   private emitter: Emitter = mitt();
 
-  private nextUserInteractionEvent: eventWithTime | null;
+  private gapEndTimestamp: number | null;
 
   private legacy_missingNodeRetryMap: missingNodeMap = {};
 
@@ -881,12 +881,12 @@ export class Replayer {
 
   private checkSkipping(fromTimestamp: number) {
     if (
-      this.nextUserInteractionEvent &&
-      this.nextUserInteractionEvent.timestamp <= fromTimestamp
+      this.gapEndTimestamp &&
+      this.gapEndTimestamp <= fromTimestamp
     ) {
-      this.nextUserInteractionEvent = null;
+      this.gapEndTimestamp = null;
     }
-    let nEvent: eventWithTime | null = null;
+    let gapEndTimestamp: number | null = null;
     const { events } = this.service.state.context;
     for (
       let i = findEventIndex(events, fromTimestamp + 1);
@@ -894,12 +894,23 @@ export class Replayer {
       i++
     ) {
       if (this.isUserInteraction(events[i])) {
-        nEvent = events[i];
-        break;
+        let ets = getEarliestTimestamp(events[i]);
+        if (ets < fromTimestamp) {
+          // we are in a mouse movement
+          gapEndTimestamp = fromTimestamp;
+        } else if (!gapEndTimestamp || ets < gapEndTimestamp) {
+          gapEndTimestamp = ets;
+        } else if (fromTimestamp + 30000 < ets) {
+          // if we knew record time sampling.mousemoveCallback was limited to
+          // default of 500ms we could stop looking for negative delay mouse
+          // movements sooner. This lookahead is entirely unnecessary if
+          // #558 ascending-timestamps is known to be enforced
+          break;
+        }
       }
     }
-    if (nEvent && nEvent !== this.nextUserInteractionEvent) {
-      const gap = getEarliestTimestamp(nEvent) - fromTimestamp;
+    if (gapEndTimestamp && gapEndTimestamp !== this.gapEndTimestamp) {
+      const gap = gapEndTimestamp - fromTimestamp;
       const skipThreshold =
         this.config.inactivePeriodThreshold * this.config.speed;
 
@@ -910,14 +921,14 @@ export class Replayer {
             this.config.maxSpeed,
           ),
         };
-        this.nextUserInteractionEvent = nEvent;
+        this.gapEndTimestamp = gapEndTimestamp;
         this.speedService.send({ type: 'FAST_FORWARD', payload });
         this.emitter.emit(ReplayerEvents.SkipStart, payload);
       } else {
-        this.nextUserInteractionEvent = null; // we are now in a different gap/section
+        this.gapEndTimestamp = null; // we are now in a different gap/section
       }
     }
-    if (!this.nextUserInteractionEvent) {
+    if (!this.gapEndTimestamp) {
       this.backToNormalSpeed();
     }
   }
@@ -2398,7 +2409,7 @@ export class Replayer {
    * 'Normal' here means what was last selected in UI, so could be 8x
    */
   private backToNormalSpeed() {
-    this.nextUserInteractionEvent = null;
+    this.gapEndTimestamp = null;
     if (this.speedService.state.matches('normal')) {
       return;
     }
