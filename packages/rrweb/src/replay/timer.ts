@@ -5,6 +5,9 @@ import {
   IncrementalSource,
 } from '@rrweb/types';
 
+/** Where a skip in progress ends, as a delay like an action's. */
+export type SkipEnd = { kind: 'not-skipping' } | { kind: 'at'; delay: number };
+
 export class Timer {
   public timeOffset = 0;
   public speed: number;
@@ -13,17 +16,24 @@ export class Timer {
   private raf: number | true | null = null;
   private lastTimestamp: number;
   private onExhausted?: () => void;
+  private getSkipEnd: () => SkipEnd;
 
   constructor(
     actions: actionWithDelay[] = [],
     config: {
       speed: number;
       onExhausted?: () => void;
+      getSkipEnd?: () => SkipEnd;
     },
   ) {
     this.actions = actions;
     this.speed = config.speed;
     this.onExhausted = config.onExhausted;
+    this.getSkipEnd = config.getSkipEnd ?? (() => ({ kind: 'not-skipping' }));
+  }
+
+  public get skipEnd(): SkipEnd {
+    return this.getSkipEnd();
   }
 
   /**
@@ -63,7 +73,17 @@ export class Timer {
 
   private rafCheck() {
     const time = performance.now();
-    this.timeOffset += (time - this.lastTimestamp) * this.speed;
+    let next = this.timeOffset + (time - this.lastTimestamp) * this.speed;
+    // While skipping, an overdue action (one scheduled in the past, such as a
+    // stall marker behind a seek) runs before time moves on, and a frame does
+    // not run past the end of the skip while an action before it is due.
+    const skipEnd = this.skipEnd;
+    if (skipEnd.kind === 'at' && this.actions.length) {
+      const due = this.actions[0].delay;
+      if (due < this.timeOffset) next = this.timeOffset;
+      else if (due <= skipEnd.delay) next = Math.min(next, skipEnd.delay);
+    }
+    this.timeOffset = next;
     this.lastTimestamp = time;
     while (this.actions.length) {
       const action = this.actions[0];
