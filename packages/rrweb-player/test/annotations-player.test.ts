@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pack } from '@rrweb/packer';
 import { tick } from 'svelte';
 import { EventType, IncrementalSource } from '@rrweb/types';
@@ -685,5 +685,130 @@ describe('player annotations', () => {
     await tick();
     expect(target.querySelector('.rr-player__caption')).toBeNull();
     expect(target.querySelector('[title="annotation"]')).toBeNull();
+  });
+});
+
+describe('player fullscreen', () => {
+  let fullscreenElement: Element | null;
+  const exitFullscreen = vi.fn(() => Promise.resolve());
+
+  beforeEach(() => {
+    fullscreenElement = null;
+    exitFullscreen.mockClear();
+    Object.defineProperties(document, {
+      fullscreen: { configurable: true, get: () => fullscreenElement !== null },
+      fullscreenElement: { configurable: true, get: () => fullscreenElement },
+      exitFullscreen: { configurable: true, value: exitFullscreen },
+    });
+  });
+
+  afterEach(() => {
+    for (const property of [
+      'fullscreen',
+      'fullscreenElement',
+      'exitFullscreen',
+    ]) {
+      Reflect.deleteProperty(document, property);
+    }
+  });
+
+  it('fits fullscreen around the controls and restores the latest embedded size', async () => {
+    const player = await mount({ width: 640, height: 360, maxScale: 0 });
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+    const viewport = root.querySelector<HTMLElement>('.rr-player__viewport')!;
+    Object.defineProperties(root, {
+      clientWidth: { value: 1200 },
+      clientHeight: { value: 800 },
+    });
+    // The recording is 800 by 400; the replay scales to fit the viewport.
+    const { iframe, wrapper } = player.getReplayer();
+    Object.defineProperties(iframe, {
+      offsetWidth: { value: 800 },
+      offsetHeight: { value: 400 },
+    });
+
+    fullscreenElement = root;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    await tick();
+    expect([viewport.style.width, viewport.style.height]).toEqual([
+      '1200px',
+      '720px',
+    ]);
+    expect(wrapper.style.transform).toContain('scale(1.5)');
+
+    player.$set({ width: 500, height: 280, showController: false });
+    await tick();
+    expect([viewport.style.width, viewport.style.height]).toEqual([
+      '1200px',
+      '800px',
+    ]);
+
+    fullscreenElement = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    await tick();
+    expect([viewport.style.width, viewport.style.height]).toEqual([
+      '500px',
+      '280px',
+    ]);
+    expect(wrapper.style.transform).toContain('scale(0.625)');
+  });
+
+  it('keeps the replay scale while a hidden player is resized', async () => {
+    const player = await mount();
+    const { wrapper } = player.getReplayer();
+    // A hidden frame reports zero for both dimensions.
+    wrapper.style.transform = 'scale(0.8) translate(-50%, -50%)';
+    player.$set({ width: 700, height: 400 });
+    await tick();
+    expect(wrapper.style.transform).toContain('scale(0.8)');
+  });
+
+  it('applies a resize made while hidden once the frame measures', async () => {
+    const observers: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const player = await mount({ width: 640, height: 360, maxScale: 0 });
+      const { iframe, wrapper } = player.getReplayer();
+      wrapper.style.transform = 'scale(0.8) translate(-50%, -50%)';
+      player.$set({ width: 400, height: 400 });
+      await tick();
+      expect(wrapper.style.transform).toContain('scale(0.8)');
+
+      Object.defineProperties(iframe, {
+        offsetWidth: { value: 800 },
+        offsetHeight: { value: 400 },
+      });
+      observers.forEach((callback) => callback([], {} as ResizeObserver));
+      expect(wrapper.style.transform).toContain('scale(0.5)');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('only exits fullscreen when this player owns it', async () => {
+    const player = await mount();
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+    const requestFullscreen = vi.fn(() => Promise.resolve());
+    Object.defineProperty(root, 'requestFullscreen', {
+      value: requestFullscreen,
+    });
+
+    fullscreenElement = target;
+    player.toggleFullscreen();
+    expect(requestFullscreen).toHaveBeenCalledOnce();
+    expect(exitFullscreen).not.toHaveBeenCalled();
+
+    fullscreenElement = root;
+    player.toggleFullscreen();
+    expect(exitFullscreen).toHaveBeenCalledOnce();
   });
 });

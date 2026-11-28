@@ -7,7 +7,7 @@
     inlineCss,
     openFullscreen,
     exitFullscreen,
-    isFullscreen,
+    getFullscreenElement,
     onFullscreenChange,
     typeOf,
   } from './utils';
@@ -38,18 +38,34 @@
   let player: HTMLElement;
   let frame: HTMLElement;
   let fullscreenListener: undefined | (() => void);
-  let _width: number = width;
-  let _height: number = height;
+  // Fullscreen keeps its own measured size, so the embedded width and
+  // height props are never overwritten.
+  let display:
+    | { kind: 'embedded' }
+    | { kind: 'fullscreen'; size: { width: number; height: number } } = {
+    kind: 'embedded',
+  };
+  let fullscreenObserver: ResizeObserver | undefined;
   let controller: {
     toggle: () => void;
     setSpeed: (speed: number) => void;
     toggleSkipInactive: () => void;
   } & Controller;
 
+  $: viewportSize =
+    display.kind === 'fullscreen'
+      ? {
+          width: display.size.width,
+          height: Math.max(
+            1,
+            display.size.height - (showController ? controllerHeight : 0),
+          ),
+        }
+      : { width, height };
   let style: string;
   $: style = inlineCss({
-    width: `${width}px`,
-    height: `${height}px`,
+    width: `${viewportSize.width}px`,
+    height: `${viewportSize.height}px`,
   });
   let playerStyle: string;
   $: playerStyle = inlineCss({
@@ -59,27 +75,48 @@
 
   const updateScale = (
     el: HTMLElement,
+    viewport: { width: number; height: number },
     frameDimension: { width: number; height: number },
   ) => {
-    const widthScale = width / frameDimension.width;
-    const heightScale = height / frameDimension.height;
+    const widthScale = viewport.width / frameDimension.width;
+    const heightScale = viewport.height / frameDimension.height;
     const scale = [widthScale, heightScale];
     if (maxScale) scale.push(maxScale);
     el.style.transform =
       `scale(${Math.min(...scale)})` + 'translate(-50%, -50%)';
   };
 
-  export const triggerResize: RRwebPlayerExpose['triggerResize'] = () => {
-    updateScale(replayer.wrapper, {
+  // A hidden player has no layout, so its frame measures 0 by 0. It keeps
+  // the scale it has, and the resize waits until the frame measures.
+  let scaling: 'scaled' | 'unmeasured' = 'scaled';
+  const resizeReplay = (viewport: { width: number; height: number }) => {
+    const frame = {
       width: replayer.iframe.offsetWidth,
       height: replayer.iframe.offsetHeight,
-    });
+    };
+    if (!frame.width || !frame.height) {
+      scaling = 'unmeasured';
+      return;
+    }
+    scaling = 'scaled';
+    updateScale(replayer.wrapper, viewport, frame);
+  };
+  let frameObserver: ResizeObserver | undefined;
+  $: if (replayer) resizeReplay(viewportSize);
+
+  export const triggerResize: RRwebPlayerExpose['triggerResize'] = () => {
+    resizeReplay(viewportSize);
   };
 
   export const toggleFullscreen: RRwebPlayerExpose['toggleFullscreen'] = () => {
-    if (player) {
-      isFullscreen() ? exitFullscreen() : openFullscreen(player);
-    }
+    if (!player) return;
+    // A browser can refuse fullscreen, for example without a user gesture.
+    const request =
+      getFullscreenElement(player) === player
+        ? exitFullscreen(player.ownerDocument)
+        : openFullscreen(player);
+    // Prefixed APIs in older browsers return nothing.
+    void Promise.resolve(request).catch(() => undefined);
   };
 
   export const addEventListener: RRwebPlayerExpose['addEventListener'] = (
@@ -161,37 +198,47 @@
     });
 
     replayer.on('resize', (dimension) => {
+      scaling = 'scaled';
       updateScale(
         replayer.wrapper,
+        viewportSize,
         dimension as { width: number; height: number },
       );
     });
 
-    fullscreenListener = onFullscreenChange(() => {
-      if (isFullscreen()) {
-        setTimeout(() => {
-          _width = width;
-          _height = height;
-          width = player.offsetWidth;
-          height =
-            player.offsetHeight - (showController ? controllerHeight : 0);
-          updateScale(replayer.wrapper, {
-            width: replayer.iframe.offsetWidth,
-            height: replayer.iframe.offsetHeight,
-          });
-        }, 0);
+    if (typeof ResizeObserver !== 'undefined') {
+      frameObserver = new ResizeObserver(() => {
+        if (scaling === 'unmeasured') resizeReplay(viewportSize);
+      });
+      frameObserver.observe(replayer.iframe);
+    }
+
+    const measureFullscreen = () => {
+      if (player && getFullscreenElement(player) === player) {
+        display = {
+          kind: 'fullscreen',
+          size: { width: player.clientWidth, height: player.clientHeight },
+        };
+      }
+    };
+    fullscreenListener = onFullscreenChange(player.ownerDocument, () => {
+      if (getFullscreenElement(player) === player) {
+        measureFullscreen();
+        if (!fullscreenObserver && typeof ResizeObserver !== 'undefined') {
+          fullscreenObserver = new ResizeObserver(measureFullscreen);
+          fullscreenObserver.observe(player);
+        }
       } else {
-        width = _width;
-        height = _height;
-        updateScale(replayer.wrapper, {
-          width: replayer.iframe.offsetWidth,
-          height: replayer.iframe.offsetHeight,
-        });
+        fullscreenObserver?.disconnect();
+        fullscreenObserver = undefined;
+        display = { kind: 'embedded' };
       }
     });
   });
 
   onDestroy(() => {
+    frameObserver?.disconnect();
+    fullscreenObserver?.disconnect();
     fullscreenListener && fullscreenListener();
   });
 </script>
@@ -205,6 +252,12 @@
     float: left;
     border-radius: 5px;
     box-shadow: 0 24px 48px rgba(17, 16, 62, 0.12);
+  }
+
+  .rr-player:fullscreen {
+    width: 100vw !important;
+    height: 100vh !important;
+    border-radius: 0;
   }
 
   .rr-player__viewport {
@@ -253,8 +306,8 @@
   class="rr-player"
   bind:this={player}
   style={playerStyle}
-  style:--rr-timeline-marker-panel-width={`${Math.min(280, width * 0.7)}px`}
-  style:--rr-timeline-marker-panel-height={`${Math.max(48, height - 32)}px`}
+  style:--rr-timeline-marker-panel-width={`${Math.min(280, viewportSize.width * 0.7)}px`}
+  style:--rr-timeline-marker-panel-height={`${Math.max(48, viewportSize.height - 32)}px`}
 >
   <div class="rr-player__viewport" {style}>
     <div class="rr-player__frame" bind:this={frame} {style} />
