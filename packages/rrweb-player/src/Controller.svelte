@@ -40,6 +40,16 @@
   import { formatTime } from './utils';
   import SeekPreview from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
+  import {
+    ACTIVITY_LAYERS,
+    activitySamples,
+    bucketReplayActivity,
+    clickMarks,
+    replayClickTimes,
+    replayNavigationTimes,
+    type TimelineInteraction,
+  } from './timeline-activity';
+  import TimelineActivity, { graphAt, graphHandles } from './components/TimelineActivity.svelte';
   import CustomEventMarker, {
     markerAt,
     markersHandle,
@@ -47,7 +57,11 @@
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import PlayerToolbar from './components/PlayerToolbar.svelte';
   import { scaleForTimelineIndex } from './recording-timeline';
-  import { compressionOption, seekPreviewOption } from './timeline-options';
+  import {
+    activityGraphOption,
+    compressionOption,
+    seekPreviewOption,
+  } from './timeline-options';
   import { createTimelineIndex } from './timeline-index';
 
   import {
@@ -55,6 +69,7 @@
     downloadSettings,
     jumpSettings,
     type ToolbarSettings,
+    type ActivityLayer,
     type PlayerControls,
     type PlayerFeatures,
     type PlayerIcons,
@@ -202,6 +217,65 @@
   export let timelineMarkerColor = 'rgb(73, 80, 246)';
   export let inactiveColor: string;
 
+  $: activityOption = activityGraphOption(features?.timeline?.activityGraph);
+  $: allowedLayers =
+    activityOption.kind === 'on' ? activityOption.allowedLayers : [];
+  // Viewer choices from the toolbar's panel, kept while the host changes the
+  // option.
+  let activityVisible = true;
+  let layers = {
+    inputs: true,
+    scroll: true,
+    mouse: true,
+    clicks: true,
+    navigation: true,
+  };
+  $: visibleLayers = {
+    inputs: layers.inputs && allowedLayers.includes('inputs'),
+    scroll: layers.scroll && allowedLayers.includes('scroll'),
+    mouse: layers.mouse && allowedLayers.includes('mouse'),
+    clicks: layers.clicks && allowedLayers.includes('clicks'),
+    navigation: layers.navigation && allowedLayers.includes('navigation'),
+  };
+  let recording = { events: replayer.events };
+  $: activityDuration = meta.totalTime;
+  $: activityData = activityOption.kind === 'on' ? {
+    buckets: bucketReplayActivity(recording.events, activityDuration),
+    clicks: replayClickTimes(recording.events),
+    navigations: replayNavigationTimes(recording.events),
+  } : undefined;
+  $: activity = activityData ? {
+    kind: 'on' as const,
+    marks: clickMarks(activityData.clicks, scale),
+    navigationMarks: clickMarks(activityData.navigations, scale),
+    samples: activitySamples(activityData.buckets, scale),
+  } : { kind: 'off' as const };
+  type Activity = Omit<Extract<typeof activity, { kind: 'on' }>, 'kind'>;
+  const recorded = (
+    { marks, navigationMarks, samples }: Activity,
+    shown: (layer: ActivityLayer) => boolean,
+  ) =>
+    (shown('clicks') && marks.length > 0) ||
+    (shown('navigation') && navigationMarks.length > 0) ||
+    ACTIVITY_LAYERS.some(
+      (layer, index) =>
+        shown(layer) && samples.some((sample) => sample.layers[index] > 0),
+    );
+  type Graph =
+    | { kind: 'off' | 'no-allowed-layers' | 'nothing-recorded' | 'viewer-hidden' | 'layers-hidden' }
+    | ({ kind: 'visible' } & Activity);
+  $: graph = ((): Graph => {
+    if (activity.kind === 'off') return { kind: 'off' };
+    if (allowedLayers.length === 0) return { kind: 'no-allowed-layers' };
+    if (!recorded(activity, (layer) => allowedLayers.includes(layer)))
+      return { kind: 'nothing-recorded' };
+    if (!activityVisible) return { kind: 'viewer-hidden' };
+    if (!recorded(activity, (layer) => visibleLayers[layer]))
+      return { kind: 'layers-hidden' };
+    return { ...activity, kind: 'visible' };
+  })();
+  $: activityPanel =
+    graph.kind !== 'off' && graph.kind !== 'no-allowed-layers' && graph.kind !== 'nothing-recorded';
   let currentTime = 0;
   $: {
     dispatch('ui-update-current-time', { payload: currentTime });
@@ -697,26 +771,41 @@
   // Keep the seek preview consistent with the position the track accepts.
   $: trackDisabled = speedState === 'skipping';
 
-  // Store the pointer position so changing the time mapping updates a stationary preview.
+  // Keep screen coordinates so a changed time mapping or a marker moving under the pointer
+  // updates the preview.
   type TrackPointer =
     | { kind: 'outside' | 'awaiting-move' }
     | { kind: 'on-marker'; x: number; y: number }
-    | { kind: 'on-track'; position: number; x: number; y: number };
+    | { kind: 'on-track'; position: number; x: number; y: number; owner: 'track' | 'graph' };
   let pointer: TrackPointer = { kind: 'outside' };
+  // A time chosen with the keyboard on the activity graph, as a timestamp,
+  // so earlier events arriving leave it on the same moment. It wins over
+  // the pointer, so the track and the graph never preview two times.
+  let choice: { kind: 'none' } | { kind: 'chosen'; timestamp: number } = { kind: 'none' };
+  $: if ((trackDisabled || live) && choice.kind === 'chosen') choice = { kind: 'none' };
   type Preview =
     | {
         kind: 'hidden';
         reason: 'off' | 'track-disabled' | 'outside' | 'on-marker' | 'awaiting-move';
       }
-    | { kind: 'visible'; position: number };
-  const previewOf = (on: boolean, disabled: boolean, at: TrackPointer): Preview =>
-    !on
-      ? { kind: 'hidden', reason: 'off' }
-      : disabled
-        ? { kind: 'hidden', reason: 'track-disabled' }
-        : at.kind === 'on-track'
-          ? { kind: 'visible', position: at.position }
-          : { kind: 'hidden', reason: at.kind };
+    | { kind: 'pointer'; position: number }
+    | { kind: 'keyboard'; time: number };
+  const previewOf = (
+    on: boolean,
+    disabled: boolean,
+    at: TrackPointer,
+    chosen: typeof choice,
+    start: number,
+  ): Preview =>
+    disabled
+      ? { kind: 'hidden', reason: 'track-disabled' }
+      : chosen.kind === 'chosen'
+        ? { kind: 'keyboard', time: chosen.timestamp - start }
+        : !on
+          ? { kind: 'hidden', reason: 'off' }
+          : at.kind === 'on-track'
+            ? { kind: 'pointer', position: at.position }
+            : { kind: 'hidden', reason: at.kind };
   // A change of mapping moves the markers under a still pointer: once they
   // are drawn, look again at what is under it.
   let mapping = compression.kind === 'on' ? compression.maxIdleShare : 'linear';
@@ -737,13 +826,28 @@
     else {
       const rect = progress.getBoundingClientRect();
       if (rect.width)
-        pointer = { kind: 'on-track', x, y, position: Math.max(0, Math.min(1, (x - rect.left) / rect.width)) };
+        pointer = {
+          kind: 'on-track',
+          x,
+          y,
+          owner: graphAt(element) ? 'graph' : 'track',
+          position: Math.max(0, Math.min(1, (x - rect.left) / rect.width)),
+        };
     }
   }
   $: mappingChanged(compression);
-  $: preview = previewOf(seekPreview, trackDisabled, pointer);
+  $: preview = previewOf(seekPreview, trackDisabled, pointer, choice, timeline.start);
+  $: graphInteraction = ((): TimelineInteraction => {
+    if (preview.kind === 'keyboard') return preview;
+    if (preview.kind === 'pointer' && !live)
+      return { kind: 'pointer', time: scale.positionToTime(preview.position) };
+    return { kind: 'none' };
+  })();
   function previewSeek(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
+    if (choice.kind === 'chosen') return;
+    // The graph reports its own pointer moves, which bubble here.
+    if (graphHandles(event)) return;
     const x = event.clientX;
     const y = event.clientY;
     if (markersHandle(event)) {
@@ -756,6 +860,7 @@
       kind: 'on-track',
       x,
       y,
+      owner: 'track',
       position: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
     };
   }
@@ -886,6 +991,7 @@
           : Math.max(0, currentTime + meta.startTime - nextMeta.startTime);
     }
     meta = nextMeta;
+    recording = { events: replayer.events };
     timeline = updateTimeline(replayer.events, inactiveThreshold, compressing);
   };
 
@@ -944,9 +1050,7 @@
     });
     replayer.on('events-updated', updateMeta);
 
-    if (autoPlay) {
-      replayer.play();
-    }
+    if (autoPlay) replayer.play();
   });
 
   afterUpdate(() => {
@@ -1157,7 +1261,7 @@
           class="rr-progress__step"
           style="width: {percentage}"
         />
-        {#if preview.kind === 'visible'}
+        {#if preview.kind === 'pointer'}
           <SeekPreview
             time={scale.positionToTime(preview.position)}
             position={preview.position}
@@ -1182,6 +1286,36 @@
               {period.left};"
             />
           {/each}
+        {/if}
+        {#if graph.kind === 'visible'}
+          <TimelineActivity
+            {scale}
+            samples={graph.samples}
+            marks={graph.marks}
+            navigationMarks={graph.navigationMarks}
+            icons={toolbar.kind === 'compact' ? icons : {}}
+            layers={visibleLayers}
+            {currentTime}
+            container={playerElement}
+            hoverEnabled={showController}
+            seekable={!trackDisabled && !live}
+            preview={seekPreview}
+            interaction={graphInteraction}
+            on:seek={(event) => goto(event.detail)}
+            on:preview={({ detail }) => {
+              // The graph clears only a preview it reported itself.
+              if (detail.kind === 'at')
+                pointer = { kind: 'on-track', position: detail.position, x: detail.x, y: detail.y, owner: 'graph' };
+              else if (pointer.kind === 'on-track' && pointer.owner === 'graph')
+                pointer = { kind: 'outside' };
+            }}
+            on:choose={({ detail }) => {
+              if (detail.kind === 'chosen') {
+                choice = { kind: 'chosen', timestamp: timeline.start + detail.time };
+                pointer = { kind: 'outside' };
+              } else choice = { kind: 'none' };
+            }}
+          />
         {/if}
         {#each customEvents as event}
           {#if event.timelineMarkerText}
@@ -1229,6 +1363,10 @@
         totalTime={meta.totalTime}
         playing={playingInUI}
         canJump={!live}
+        hasActivity={activityPanel}
+        bind:activityVisible
+        bind:layers
+        {allowedLayers}
         {hasAnnotations}
         speed={replaySpeed}
         {speedOption}

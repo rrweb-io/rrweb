@@ -1,12 +1,9 @@
 <script context="module" lang="ts">
+  import { pathMatches } from '../timeline-hit';
   const CONTAINER = 'rr-custom-event-container';
 
   export function markersHandle(event: Event): boolean {
-    return event
-      .composedPath()
-      .some(
-        (node) => node instanceof Element && node.classList.contains(CONTAINER),
-      );
+    return pathMatches(event, '.rr-custom-event-container');
   }
 
   export function markerAt(element: Element): boolean {
