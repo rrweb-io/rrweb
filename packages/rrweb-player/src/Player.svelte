@@ -10,16 +10,48 @@
     getFullscreenElement,
     onFullscreenChange,
     typeOf,
+    playbackOf,
+    type Playback,
   } from './utils';
   import Controller from './Controller.svelte';
   import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
-    
+
+  import type { PlayerFeatures, JumpEvent } from './features';
+  import { jumpSeconds, jumpSettings } from './features';
+  export let features: PlayerFeatures = {};
+  const jumpListeners = new Set<(event: JumpEvent) => unknown>();
+  export const jump: RRwebPlayerExpose['jump'] = (direction) => {
+    controller?.jump(
+      direction === 'forward' ? 1 : -1,
+      'api',
+      jumpSeconds(features?.jump),
+    );
+  };
+
   export let width: NonNullable<RRwebPlayerOptions['props']['width']>  = 1024;
   export let height: NonNullable<RRwebPlayerOptions['props']['height']> = 576;
   export let maxScale: NonNullable<RRwebPlayerOptions['props']['maxScale']> = 1;
   export let events: RRwebPlayerOptions['props']['events'];
   export let skipInactive: NonNullable<RRwebPlayerOptions['props']['skipInactive']> = true;
   export let autoPlay: NonNullable<RRwebPlayerOptions['props']['autoPlay']> = true;
+  export let clickToPlay: NonNullable<RRwebPlayerOptions['props']['clickToPlay']> = false;
+  export let showPlayOverlay: NonNullable<RRwebPlayerOptions['props']['showPlayOverlay']> = false;
+  // Tracked only for the overlay and the click surface, so other players do
+  // not re-render on play and pause.
+  let playback: Playback = 'paused';
+  $: tracksPlayback = showPlayOverlay || clickToPlay;
+  const syncPlayback = () => {
+    if (tracksPlayback) playback = playbackOf(replayer);
+  };
+  $: if (tracksPlayback && replayer) syncPlayback();
+  $: paused = playback === 'paused' || playback === 'stalled-paused';
+  // Playing removes the button; keep keyboard focus in the player.
+  function playFromOverlay(event: MouseEvent) {
+    const root = player.getRootNode() as Document | ShadowRoot;
+    const focused = root.activeElement === event.currentTarget;
+    controller.play();
+    if (focused) player.focus();
+  }
   export let speedOption: NonNullable<RRwebPlayerOptions['props']['speedOption']> = [1, 2, 4, 8];
   export let speed: NonNullable<RRwebPlayerOptions['props']['speed']> = 1;
   export let showController: NonNullable<RRwebPlayerOptions['props']['showController']> = true;
@@ -37,6 +69,65 @@
   const controllerHeight = 80;
   let player: HTMLElement;
   let frame: HTMLElement;
+  // A drag or a cancelled press suppresses the click it ends in, once.
+  type Gesture =
+    | { kind: 'idle' }
+    | { kind: 'pressing'; id: number; x: number; y: number }
+    | { kind: 'dragging'; id: number }
+    | { kind: 'click-suppressed' };
+  let gesture: Gesture = { kind: 'idle' };
+
+  function startPress(event: PointerEvent) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    gesture = {
+      kind: 'pressing',
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+    };
+  }
+
+  function trackPress(event: PointerEvent) {
+    if (
+      gesture.kind === 'pressing' &&
+      gesture.id === event.pointerId &&
+      Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 4
+    ) {
+      gesture = { kind: 'dragging', id: event.pointerId };
+    }
+  }
+
+  function ownsPointer(event: PointerEvent) {
+    return (
+      (gesture.kind === 'pressing' || gesture.kind === 'dragging') &&
+      gesture.id === event.pointerId
+    );
+  }
+
+  function leavePress(event: PointerEvent) {
+    if (ownsPointer(event))
+      gesture = { kind: 'dragging', id: event.pointerId };
+  }
+
+  function finishPress(event: PointerEvent) {
+    if (!ownsPointer(event)) return;
+    trackPress(event);
+    gesture =
+      gesture.kind === 'dragging' ? { kind: 'click-suppressed' } : { kind: 'idle' };
+  }
+
+  function cancelPress(event: PointerEvent) {
+    if (ownsPointer(event)) gesture = { kind: 'click-suppressed' };
+  }
+
+  function handleSurfaceClick(event: MouseEvent) {
+    const suppressed =
+      gesture.kind === 'click-suppressed' || gesture.kind === 'dragging';
+    gesture = { kind: 'idle' };
+    // A keyboard click has no detail and always toggles.
+    if (!event.detail || !suppressed) toggle();
+  }
+
   let fullscreenListener: undefined | (() => void);
   // Fullscreen keeps its own measured size, so the embedded width and
   // height props are never overwritten.
@@ -119,20 +210,19 @@
     void Promise.resolve(request).catch(() => undefined);
   };
 
-  export const addEventListener: RRwebPlayerExpose['addEventListener'] = (
-    event: string,
-    handler: (detail: unknown) => unknown,
-  ) => {
-    replayer.on(event, handler);
-    switch (event) {
-      case 'ui-update-current-time':
-      case 'ui-update-progress':
-      case 'ui-update-player-state':
-        controller.$on(event, ({ detail }) => handler(detail));
-      default:
-        break;
+  export function addEventListener(event: 'ui-jump', handler: (detail: JumpEvent) => unknown): () => void;
+  export function addEventListener(event: string, handler: (detail: unknown) => unknown): void;
+  export function addEventListener(event: string, handler: (detail: JumpEvent) => unknown) {
+    if (event === 'ui-jump') {
+      jumpListeners.add(handler);
+      return () => { jumpListeners.delete(handler); };
     }
-  };
+    const listener = handler as (detail: unknown) => unknown;
+    replayer.on(event, listener);
+    if (event === 'ui-update-current-time' || event === 'ui-update-progress' || event === 'ui-update-player-state') {
+      controller.$on(event, ({ detail }) => listener(detail));
+    }
+  }
 
   export const addEvent: RRwebPlayerExpose['addEvent'] = (event: eventWithTime) => {
     replayer.addEvent(event); // emits 'events-updated' triggering (private) controller.updateMeta
@@ -190,13 +280,15 @@
         `);
     }
 
+    const { features: _features, ...replayProps } = $$props;
     replayer = new Replayer(events, {
       speed,
       root: frame,
       unpackFn: unpack,
-      ...$$props,
+      ...replayProps,
     });
 
+    replayer.on('state-change', syncPlayback);
     replayer.on('resize', (dimension) => {
       scaling = 'scaled';
       updateScale(
@@ -237,6 +329,7 @@
   });
 
   onDestroy(() => {
+    replayer?.off('state-change', syncPlayback);
     frameObserver?.disconnect();
     fullscreenObserver?.disconnect();
     fullscreenListener && fullscreenListener();
@@ -264,6 +357,68 @@
     position: relative;
   }
 
+  .rr-player__surface {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+  .rr-player__surface:disabled {
+    cursor: default;
+  }
+
+  /* Keep clicks outside the overlay button available to the replay. */
+  .rr-player__play-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 15%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms;
+    /* Above the caption, which comes later and would cover the button. */
+    z-index: 1;
+  }
+  .rr-player__viewport:hover .rr-player__play-overlay,
+  .rr-player__play-overlay:focus-within {
+    opacity: 1;
+  }
+  /* Touch screens, including ones next to a mouse, cannot hover. */
+  @media (hover: none), (any-pointer: coarse) {
+    .rr-player__play-overlay {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rr-player__play-overlay {
+      transition: none;
+    }
+  }
+  .rr-player__play-overlay > button {
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: #222;
+    color: #fff;
+    font: 32px/1 system-ui, sans-serif;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  .rr-player__play-overlay > button:focus-visible {
+    outline: 2px solid #4950f6;
+    outline-offset: 2px;
+  }
+
+  .rr-player--click-to-play .rr-player__caption {
+    pointer-events: none;
+    user-select: none;
+  }
+
   .rr-player__caption {
     bottom: 24px;
     position: absolute;
@@ -289,6 +444,12 @@
     overflow: hidden;
   }
 
+  /* The iframe can still receive input when the Replayer enables interaction. */
+  .rr-player__surface + .rr-player__frame {
+    position: relative;
+    pointer-events: none;
+  }
+
   .replayer-wrapper {
     float: left;
     clear: both;
@@ -304,13 +465,44 @@
 
 <div
   class="rr-player"
+  class:rr-player--click-to-play={clickToPlay === true}
+  tabindex={showController && jumpSettings(features?.jump).keyboard === 'player'
+    ? 0
+    : showPlayOverlay
+      ? -1
+      : undefined}
   bind:this={player}
   style={playerStyle}
   style:--rr-timeline-marker-panel-width={`${Math.min(280, viewportSize.width * 0.7)}px`}
   style:--rr-timeline-marker-panel-height={`${Math.max(48, viewportSize.height - 32)}px`}
 >
   <div class="rr-player__viewport" {style}>
+    {#if clickToPlay === true}
+      <button
+        type="button"
+        class="rr-player__surface"
+        aria-label={playback === 'live'
+          ? 'Live replay'
+          : paused
+            ? 'Play replay'
+            : 'Pause replay'}
+        disabled={playback === 'live'}
+        on:pointerdown={startPress}
+        on:pointermove={trackPress}
+        on:pointerleave={leavePress}
+        on:pointerup={finishPress}
+        on:pointercancel={cancelPress}
+        on:click={handleSurfaceClick}
+      />
+    {/if}
     <div class="rr-player__frame" bind:this={frame} {style} />
+    {#if showPlayOverlay && paused}
+      <div class="rr-player__play-overlay">
+        <button type="button" aria-label="Play" on:click={playFromOverlay}
+          >▶︎</button
+        >
+      </div>
+    {/if}
     <div role="status" aria-live="polite" aria-atomic="true">
       {#if captionText !== undefined}
         <div class="rr-player__caption">{captionText}</div>
@@ -320,6 +512,9 @@
   {#if replayer}
     <Controller
       bind:this={controller}
+      {features}
+      playerElement={player}
+      on:ui-jump={({ detail }) => [...jumpListeners].forEach(listener => listener(detail))}
       {replayer}
       bind:captionText
       bind:showCaptions
