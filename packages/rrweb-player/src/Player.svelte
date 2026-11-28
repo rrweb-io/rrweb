@@ -13,7 +13,13 @@
     playbackOf,
     type Playback,
   } from './utils';
-  import Controller from './Controller.svelte';
+  import Controller, { keyOwner, owns, playerOf } from './Controller.svelte';
+  import ZoomPan, { isZoomSurface } from './components/ZoomPan.svelte';
+  import {
+    inPopover,
+    openPopovers,
+    popoverTriggers,
+  } from './components/ControlPopover.svelte';
   import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type {
@@ -22,7 +28,15 @@
     PlayerIcons,
     JumpEvent,
   } from './features';
-  import { jumpSeconds, jumpSettings, toolbarSettings } from './features';
+  import {
+    jumpSeconds,
+    jumpSettings,
+    magnify,
+    toolbarSettings,
+    zoomLimit,
+    zoomSettings,
+    type ZoomSelection,
+  } from './features';
   export let features: PlayerFeatures = {};
   $: toolbar = toolbarSettings(features?.toolbar);
   export let controls: PlayerControls = {};
@@ -78,63 +92,112 @@
   const controllerHeight = 80;
   let player: HTMLElement;
   let frame: HTMLElement;
-  // A drag or a cancelled press suppresses the click it ends in, once.
-  type Gesture =
-    | { kind: 'idle' }
-    | { kind: 'pressing'; id: number; x: number; y: number }
-    | { kind: 'dragging'; id: number }
-    | { kind: 'click-suppressed' };
-  let gesture: Gesture = { kind: 'idle' };
-
-  function startPress(event: PointerEvent) {
-    if (event.button !== 0 || !event.isPrimary) return;
-    gesture = {
-      kind: 'pressing',
-      id: event.pointerId,
-      x: event.clientX,
-      y: event.clientY,
-    };
+  $: zoomOptions = zoomSettings(features?.zoom);
+  // The viewer's choice. features.zoom.follow sets where it starts, when
+  // zoom is first enabled.
+  let followCursor = true;
+  let followStart: 'awaiting-zoom' | 'set' = 'awaiting-zoom';
+  $: if (followStart === 'awaiting-zoom' && zoomOptions.kind === 'enabled') {
+    followStart = 'set';
+    followCursor = zoomOptions.initialFollow;
   }
-
-  function trackPress(event: PointerEvent) {
-    if (
-      gesture.kind === 'pressing' &&
-      gesture.id === event.pointerId &&
-      Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 4
-    ) {
-      gesture = { kind: 'dragging', id: event.pointerId };
-    }
-  }
-
-  function ownsPointer(event: PointerEvent) {
-    return (
-      (gesture.kind === 'pressing' || gesture.kind === 'dragging') &&
-      gesture.id === event.pointerId
+  $: limit = zoomLimit(zoomOptions);
+  // The zoom the viewer or host chose. True size follows the fitted scale as
+  // the player resizes, until another zoom is chosen.
+  let selection: ZoomSelection = { kind: 'fit' };
+  $: if (selection.kind === 'magnification' && selection.value > limit)
+    selection = magnify(limit);
+  // Read the fitted scale reactively when the viewport changes.
+  let fitted:
+    | { kind: 'unmeasured' }
+    | { kind: 'measured'; fitScale: number }
+    | { kind: 'invalid-measurement' } = { kind: 'unmeasured' };
+  $: if (replayer) resizeReplay(viewportSize);
+  $: trueZoom = fitted.kind === 'measured' ? 1 / fitted.fitScale : 1;
+  // Zoom does not go below Fit: where the fitted scale already enlarges the
+  // recording, true size stays at Fit, and the toolbar shows the actual zoom.
+  $: zoom =
+    selection.kind === 'fit'
+      ? 1
+      : selection.kind === 'true-size'
+        ? Math.max(1, Math.min(trueZoom, limit))
+        : Math.max(1, Math.min(selection.value, limit));
+  $: hasSurface = !!replayer && (clickToPlay || zoom > 1);
+  export const setZoom: RRwebPlayerExpose['setZoom'] = (value) => {
+    if (!Number.isFinite(value)) return;
+    selection = magnify(
+      Math.min(zoomLimit(zoomSettings(features?.zoom)), value),
     );
+  };
+  export const fit: RRwebPlayerExpose['fit'] = () => {
+    selection = { kind: 'fit' };
+  };
+  export const trueSize: RRwebPlayerExpose['trueSize'] = () => {
+    if (zoomSettings(features?.zoom).kind === 'enabled')
+      selection = { kind: 'true-size' };
+  };
+  // Move focus before the fitted viewport surface disappears.
+  $: zoomButtonStays =
+    limit > 1 &&
+    showController &&
+    toolbar.kind === 'compact' &&
+    controls.zoom !== false;
+  function focusOfPlayer():
+    | { kind: 'unmounted' }
+    | { kind: 'own-focus'; element: Element }
+    | { kind: 'nested-focus' }
+    | { kind: 'external-focus' } {
+    if (!player) return { kind: 'unmounted' };
+    const focused = (player.getRootNode() as Document | ShadowRoot)
+      .activeElement;
+    if (!focused || !player.contains(focused)) return { kind: 'external-focus' };
+    return owns(playerOf(focused), player)
+      ? { kind: 'own-focus', element: focused }
+      : { kind: 'nested-focus' };
   }
-
-  function leavePress(event: PointerEvent) {
-    if (ownsPointer(event))
-      gesture = { kind: 'dragging', id: event.pointerId };
+  function holdFocus() {
+    holdingFocus = true;
+    // Focus needs the tabindex before Svelte's next update.
+    if (!player.hasAttribute('tabindex')) player.tabIndex = -1;
+    player.focus();
   }
-
-  function finishPress(event: PointerEvent) {
-    if (!ownsPointer(event)) return;
-    trackPress(event);
-    gesture =
-      gesture.kind === 'dragging' ? { kind: 'click-suppressed' } : { kind: 'idle' };
+  function keepFocusInPlayer() {
+    const focus = focusOfPlayer();
+    if (focus.kind !== 'own-focus' || !isZoomSurface(focus.element)) return;
+    const zoomButton = zoomButtonStays
+      ? popoverTriggers(player, 'zoom').find((trigger) =>
+          owns(playerOf(trigger), player),
+        )
+      : undefined;
+    if (zoomButton) return zoomButton.focus();
+    holdFocus();
   }
-
-  function cancelPress(event: PointerEvent) {
-    if (ownsPointer(event)) gesture = { kind: 'click-suppressed' };
+  // Restore focus before removing the zoom control that owns it.
+  function keepFocusFromZoomControls() {
+    const focus = focusOfPlayer();
+    if (focus.kind === 'own-focus' && inPopover(focus.element, 'zoom'))
+      holdFocus();
   }
-
-  function handleSurfaceClick(event: MouseEvent) {
-    const suppressed =
-      gesture.kind === 'click-suppressed' || gesture.kind === 'dragging';
-    gesture = { kind: 'idle' };
-    // A keyboard click has no detail and always toggles.
-    if (!event.detail || !suppressed) toggle();
+  $: if (!zoomButtonStays) keepFocusFromZoomControls();
+  // Keeps the player focusable while it holds focus taken from the viewport,
+  // even if the host has just turned zoom off.
+  let holdingFocus = false;
+  $: if (!hasSurface) keepFocusInPlayer();
+  function fitOnEscape(event: KeyboardEvent) {
+    // Escape closes an open panel in the player that owns it.
+    const panelOpen = openPopovers(player).some((panel) =>
+      owns(playerOf(panel), player),
+    );
+    if (
+      event.key !== 'Escape' ||
+      selection.kind === 'fit' ||
+      panelOpen ||
+      event.defaultPrevented
+    )
+      return;
+    if (!owns(keyOwner(event), player)) return;
+    event.preventDefault();
+    fit();
   }
 
   let fullscreenListener: undefined | (() => void);
@@ -182,8 +245,14 @@
     const heightScale = viewport.height / frameDimension.height;
     const scale = [widthScale, heightScale];
     if (maxScale) scale.push(maxScale);
-    el.style.transform =
-      `scale(${Math.min(...scale)})` + 'translate(-50%, -50%)';
+    const fitScale = Math.min(...scale);
+    const valid = fitScale > 0 && Number.isFinite(fitScale);
+    // Only a changed scale updates the player, so playback ticks do not.
+    if (valid && (fitted.kind !== 'measured' || fitted.fitScale !== fitScale))
+      fitted = { kind: 'measured', fitScale };
+    else if (!valid && fitted.kind !== 'invalid-measurement')
+      fitted = { kind: 'invalid-measurement' };
+    el.style.transform = `scale(${fitScale})` + 'translate(-50%, -50%)';
   };
 
   // A hidden player has no layout, so its frame measures 0 by 0. It keeps
@@ -202,7 +271,6 @@
     updateScale(replayer.wrapper, viewport, frame);
   };
   let frameObserver: ResizeObserver | undefined;
-  $: if (replayer) resizeReplay(viewportSize);
 
   export const triggerResize: RRwebPlayerExpose['triggerResize'] = () => {
     resizeReplay(viewportSize);
@@ -343,6 +411,11 @@
     });
   });
 
+  onMount(() => {
+    player.addEventListener('keydown', fitOnEscape);
+    return () => player.removeEventListener('keydown', fitOnEscape);
+  });
+
   onDestroy(() => {
     replayer?.off('state-change', syncPlayback);
     frameObserver?.disconnect();
@@ -390,20 +463,6 @@
 
   .rr-player__viewport {
     position: relative;
-  }
-
-  .rr-player__surface {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    cursor: pointer;
-  }
-  .rr-player__surface:disabled {
-    cursor: default;
   }
 
   /* Keep clicks outside the overlay button available to the replay. */
@@ -480,7 +539,7 @@
   }
 
   /* The iframe can still receive input when the Replayer enables interaction. */
-  .rr-player__surface + .rr-player__frame {
+  .rr-player__frame.with-surface {
     position: relative;
     pointer-events: none;
   }
@@ -504,34 +563,34 @@
   class:rr-player--toolbar={toolbar.kind === 'compact'}
   tabindex={showController && jumpSettings(features?.jump).keyboard === 'player'
     ? 0
-    : showPlayOverlay
+    : zoomOptions.kind === 'enabled' || holdingFocus || showPlayOverlay
       ? -1
       : undefined}
+  on:blur={() => (holdingFocus = false)}
   bind:this={player}
   style={playerStyle}
   style:--rr-timeline-marker-panel-width={`${Math.min(280, viewportSize.width * 0.7)}px`}
   style:--rr-timeline-marker-panel-height={`${Math.max(48, viewportSize.height - 32)}px`}
 >
   <div class="rr-player__viewport" {style}>
-    {#if clickToPlay === true}
-      <button
-        type="button"
-        class="rr-player__surface"
-        aria-label={playback === 'live'
-          ? 'Live replay'
-          : paused
-            ? 'Play replay'
-            : 'Pause replay'}
-        disabled={playback === 'live'}
-        on:pointerdown={startPress}
-        on:pointermove={trackPress}
-        on:pointerleave={leavePress}
-        on:pointerup={finishPress}
-        on:pointercancel={cancelPress}
-        on:click={handleSurfaceClick}
+    {#if hasSurface}
+      <ZoomPan
+        {clickToPlay}
+        {playback}
+        {frame}
+        replay={replayer.wrapper}
+        {replayer}
+        {zoom}
+        bind:followCursor
+        on:toggle={toggle}
       />
     {/if}
-    <div class="rr-player__frame" bind:this={frame} {style} />
+    <div
+      class="rr-player__frame"
+      class:with-surface={hasSurface}
+      bind:this={frame}
+      {style}
+    />
     {#if showPlayOverlay && paused}
       <div class="rr-player__play-overlay">
         <button type="button" aria-label="Play" on:click={playFromOverlay}
@@ -557,6 +616,13 @@
       fullscreen={display.kind === 'fullscreen'}
       on:ui-jump={({ detail }) => [...jumpListeners].forEach(listener => listener(detail))}
       {replayer}
+      maxZoom={limit}
+      {trueZoom}
+      {zoom}
+      trueSize={selection.kind === 'true-size'}
+      trueSizeMark={zoomOptions.kind === 'enabled' && zoomOptions.trueSizeMark}
+      on:zoom={(event) => (selection = event.detail)}
+      bind:followCursor
       bind:captionText
       bind:showCaptions
       {showController}

@@ -1,3 +1,19 @@
+<script context="module" lang="ts">
+  export function popoverTriggers(root: ParentNode, panel: string) {
+    return Array.from(
+      root.querySelectorAll<HTMLElement>(
+        `.rr-toolbar__control[data-rr-panel="${panel}"]`,
+      ),
+    );
+  }
+  export function inPopover(element: Element, panel: string): boolean {
+    return element.closest(`[data-rr-panel="${panel}"]`) !== null;
+  }
+  export function openPopovers(root: ParentNode): Element[] {
+    return Array.from(root.querySelectorAll('.rr-control-panel'));
+  }
+</script>
+
 <script lang="ts">
   import { anchorPosition, observeAnchor } from './popover-position';
   import { onMount, tick } from 'svelte';
@@ -143,6 +159,7 @@
   bind:this={trigger}
   on:pointerdown={markInside}
   aria-label={label}
+  data-rr-panel={icon}
   aria-haspopup="dialog"
   aria-expanded={open}
   class:active={open}
@@ -161,6 +178,7 @@
     use:observe
     role="dialog"
     aria-label={label}
+  data-rr-panel={icon}
     tabindex="-1"
     style:left={`${left}px`}
     style:bottom={`${bottom}px`}
