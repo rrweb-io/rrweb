@@ -16,9 +16,18 @@
   import Controller from './Controller.svelte';
   import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
-  import type { PlayerFeatures, JumpEvent } from './features';
-  import { jumpSeconds, jumpSettings } from './features';
+  import type {
+    PlayerControls,
+    PlayerFeatures,
+    PlayerIcons,
+    JumpEvent,
+  } from './features';
+  import { jumpSeconds, jumpSettings, toolbarSettings } from './features';
   export let features: PlayerFeatures = {};
+  $: toolbar = toolbarSettings(features?.toolbar);
+  export let controls: PlayerControls = {};
+  export let icons: PlayerIcons = {};
+  export let recordingTimeZone: string | undefined = undefined;
   const jumpListeners = new Set<(event: JumpEvent) => unknown>();
   export const jump: RRwebPlayerExpose['jump'] = (direction) => {
     controller?.jump(
@@ -280,7 +289,13 @@
         `);
     }
 
-    const { features: _features, ...replayProps } = $$props;
+    const {
+      features: _features,
+      controls: _controls,
+      icons: _icons,
+      recordingTimeZone: _recordingTimeZone,
+      ...replayProps
+    } = $$props;
     replayer = new Replayer(events, {
       speed,
       root: frame,
@@ -351,6 +366,26 @@
     width: 100vw !important;
     height: 100vh !important;
     border-radius: 0;
+  }
+
+  .rr-player.rr-player--toolbar {
+    container-type: inline-size;
+    --rr-surface: var(--rrweb-player-surface, #fff);
+    --rr-text: var(--rrweb-player-text, #11103e);
+    --rr-accent: var(--rrweb-player-accent, #4950f6);
+    --rr-focus: var(--rrweb-player-focus-ring, var(--rr-accent));
+    --rr-subtle: color-mix(in srgb, var(--rr-text) 10%, var(--rr-surface));
+    --rr-track: color-mix(in srgb, var(--rr-text) 16%, var(--rr-surface));
+    --rr-line: color-mix(in srgb, var(--rr-text) 22%, var(--rr-surface));
+    --rr-muted: color-mix(in srgb, var(--rr-text) 68%, var(--rr-surface));
+    --rr-accent-soft: color-mix(in srgb, var(--rr-accent) 28%, var(--rr-surface));
+    background: var(--rr-surface);
+    color: var(--rr-text);
+  }
+  /* A browser paints an unstyled page white, so the replayed page keeps a
+     white canvas; only the letterbox around it takes the surface color. */
+  .rr-player--toolbar :global(.replayer-wrapper) {
+    background: #fff;
   }
 
   .rr-player__viewport {
@@ -466,6 +501,7 @@
 <div
   class="rr-player"
   class:rr-player--click-to-play={clickToPlay === true}
+  class:rr-player--toolbar={toolbar.kind === 'compact'}
   tabindex={showController && jumpSettings(features?.jump).keyboard === 'player'
     ? 0
     : showPlayOverlay
@@ -514,6 +550,11 @@
       bind:this={controller}
       {features}
       playerElement={player}
+      {toolbar}
+      controlVisibility={controls}
+      {icons}
+      {recordingTimeZone}
+      fullscreen={display.kind === 'fullscreen'}
       on:ui-jump={({ detail }) => [...jumpListeners].forEach(listener => listener(detail))}
       {replayer}
       bind:captionText
