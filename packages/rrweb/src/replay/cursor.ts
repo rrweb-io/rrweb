@@ -13,24 +13,27 @@ const TWO_WAY: Record<string, string> = {
   se: 'nwse',
 };
 
-export type CursorMode =
+export type CursorMode = { click: 'contract' | 'ripple' } & (
   | { mode: 'dot' }
-  | { mode: 'state'; resolveAuto: boolean; pack: PackChoice };
+  | { mode: 'state'; resolveAuto: boolean; pack: PackChoice }
+);
 
 export type PackChoice =
   | { kind: 'built-in' }
   | { kind: 'custom'; pack: CursorPack };
 
 export function cursorMode(option: playerConfig['cursor']): CursorMode {
+  const click = option?.click === 'ripple' ? 'ripple' : 'contract';
   return option?.mode === 'state'
     ? {
+        click,
         mode: 'state',
         resolveAuto: option.resolveAuto !== false,
         pack: option.pack
           ? { kind: 'custom', pack: option.pack }
           : { kind: 'built-in' },
       }
-    : { mode: 'dot' };
+    : { click, mode: 'dot' };
 }
 
 export type Position =

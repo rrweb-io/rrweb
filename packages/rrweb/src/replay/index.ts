@@ -183,6 +183,11 @@ export class Replayer {
   private cursorOverlay: CursorOverlay = { kind: 'dot' };
   private pointer: Pointer = initialPointer;
   private touchEmulation: TouchEmulation = { kind: 'no-touch' };
+  private ripple:
+    | { kind: 'absent' }
+    | { kind: 'installed'; dark: HTMLElement; light: HTMLElement } = {
+    kind: 'absent',
+  };
   // Flush applies the DOM changes for a seek before the cursor style is read.
   private cursorReadiness: 'seeking' | 'ready' = 'ready';
   private replayEnd: 'not-reached' | 'reached' = 'not-reached';
@@ -525,7 +530,10 @@ export class Replayer {
       });
     }
     // `cursor: undefined` restores the default mode, so check for the key
-    if ('cursor' in config) this.applyCursorMode();
+    if ('cursor' in config) {
+      this.applyCursorMode();
+      this.applyClickEffect();
+    }
     if (typeof config.mouseTail !== 'undefined') {
       if (config.mouseTail === false) {
         if (this.mouseTail) {
@@ -820,6 +828,7 @@ export class Replayer {
 
     this.mouse = document.createElement('div');
     this.mouse.classList.add('replayer-mouse');
+    this.applyClickEffect();
     this.wrapper.appendChild(this.mouse);
     // Use the pack's default arrow until a pointer event supplies a target.
     if (this.cursorMode().mode === 'state') this.updateCursor();
@@ -1464,8 +1473,11 @@ export class Replayer {
                  * triggers the 'click' css animation in styles/style.css
                  */
                 this.mouse.classList.remove('active');
+                this.setRipplePhase('idle');
                 void this.mouse.offsetWidth;
                 this.mouse.classList.add('active');
+                if (this.ripple.kind === 'installed')
+                  this.setRipplePhase('animating');
               } else if (d.type === MouseInteractions.TouchStart) {
                 void this.mouse.offsetWidth; // needed for the position update of moveAndHover to apply without the .touch-active transition
                 this.mouse.classList.add('touch-active');
@@ -2448,6 +2460,36 @@ export class Replayer {
 
   private cursorMode() {
     return cursorMode(this.config.cursor);
+  }
+
+  // The ripple adds two rings to the existing click animation.
+  private applyClickEffect() {
+    const ripple = this.cursorMode().click === 'ripple';
+    if (!ripple && this.ripple.kind === 'installed') {
+      this.ripple.dark.remove();
+      this.ripple.light.remove();
+      this.ripple = { kind: 'absent' };
+      this.setRipplePhase('idle');
+    } else if (ripple && this.ripple.kind === 'absent') {
+      const ring = () => {
+        const el = document.createElement('span');
+        el.className = 'replayer-mouse__ripple';
+        return this.mouse.appendChild(el);
+      };
+      const dark = ring();
+      const light = ring();
+      // the light ring starts later, so it ends the ripple
+      light.addEventListener('animationend', () => this.setRipplePhase('idle'));
+      this.ripple = { kind: 'installed', dark, light };
+    }
+  }
+
+  // Newly mounted rings stay idle until a recorded click starts their animation.
+  private setRipplePhase(phase: 'idle' | 'animating') {
+    this.mouse.classList.toggle(
+      'replayer-mouse--rippling',
+      phase === 'animating',
+    );
   }
 
   private applyCursorMode() {

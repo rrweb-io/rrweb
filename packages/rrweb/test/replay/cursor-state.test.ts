@@ -1,6 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
+import * as fs from 'fs';
+import * as path from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   EventType,
@@ -59,10 +61,53 @@ function recordPage(html: string) {
   return { events, ids, at, move, interaction };
 }
 
+type CSSLength =
+  | { kind: 'pixels'; value: number }
+  | { kind: 'unresolved'; css: string };
+
+const cssLength = (css: string): CSSLength => {
+  const match = /^(-?\d*\.?\d+)px$/.exec(css);
+  return match
+    ? { kind: 'pixels', value: Number(match[1]) }
+    : { kind: 'unresolved', css };
+};
+
+const ringStyles = () =>
+  `<style>${fs.readFileSync(
+    path.resolve(__dirname, '../../src/replay/styles/style.css'),
+    'utf8',
+  )}</style>`;
+
 const mouseOf = (replayer: Replayer) =>
   replayer.wrapper.querySelector('.replayer-mouse') as HTMLElement;
 
 describe('replayer cursor state', () => {
+  it.each([
+    [undefined, false],
+    [{ click: 'contract' as const }, false],
+    [{ click: 'ripple' as const }, true],
+    [{ mode: 'state' as const, click: 'ripple' as const }, true],
+  ])('marks the click effect for cursor %j', async (cursor, ripple) => {
+    const { events, move, interaction } = recordPage('<div id="d"></div>');
+    const replayer = new Replayer(
+      [
+        ...events,
+        move(100, 'd'),
+        interaction(150, 'd', MouseInteractions.Click),
+        move(200, 'd'),
+      ],
+      cursor ? { cursor } : {},
+    );
+    const m = mouseOf(replayer);
+    replayer.play(140);
+    await settle(60);
+    replayer.pause();
+    expect(m.classList.contains('active')).toBe(true);
+    expect(m.querySelectorAll('.replayer-mouse__ripple')).toHaveLength(
+      ripple ? 2 : 0,
+    );
+  });
+
   it('keeps the touch ring for the whole session without cursor options', async () => {
     const { events, move, interaction } = recordPage('<div id="d"></div>');
     const replayer = new Replayer([
@@ -1201,5 +1246,161 @@ describe('replayer cursor state', () => {
       await settle();
       expect(mouseOf(replayer).dataset.pointer).toBe('pen');
     });
+  });
+
+  it('centres the click ripple on the tap in touch mode', () => {
+    document.head.innerHTML = `<style>${fs.readFileSync(
+      path.resolve(__dirname, '../../src/replay/styles/style.css'),
+      'utf8',
+    )}</style>`;
+    // jsdom has no layout, so add up the cascaded offsets from the mouse's
+    // left edge, which sits on the pointer, to the ripple's centre
+    const centre = (classes: string) => {
+      document.body.innerHTML = `<div class="${classes}"><span class="replayer-mouse__ripple"></span></div>`;
+      const mouse = getComputedStyle(document.body.firstElementChild!);
+      const ripple = getComputedStyle(document.querySelector('span')!);
+      const px = (css: string, unset?: 0) => {
+        const length = cssLength(css);
+        if (length.kind === 'pixels') return length.value;
+        if (css === '' && unset === 0) return 0;
+        throw new Error(`unresolved length ${JSON.stringify(css)}`);
+      };
+      const border =
+        mouse.borderLeftStyle === 'solid' ? px(mouse.borderLeftWidth) : 0;
+      return [
+        px(mouse.marginLeft, 0) +
+          border +
+          px(ripple.left) +
+          px(ripple.width) / 2,
+        px(mouse.marginTop, 0) +
+          border +
+          px(ripple.top) +
+          px(ripple.height) / 2,
+      ];
+    };
+    const seen = [
+      centre('replayer-mouse active'),
+      centre('replayer-mouse touch-device active'),
+    ];
+    document.head.innerHTML = '';
+    expect(seen).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+  });
+
+  it('animates both click rings outwards, the light one just behind', () => {
+    document.head.innerHTML = `<style>${fs.readFileSync(
+      path.resolve(__dirname, '../../src/replay/styles/style.css'),
+      'utf8',
+    )}</style>`;
+    document.body.innerHTML =
+      '<div class="replayer-mouse active replayer-mouse--rippling"><span class="replayer-mouse__ripple"></span><span class="replayer-mouse__ripple"></span></div>';
+    const [dark, light] = Array.from(document.querySelectorAll('span')).map(
+      (ring) => getComputedStyle(ring).animation,
+    );
+    const rules = Array.from(document.styleSheets[0].cssRules);
+    const keyframes = rules.find(
+      (r) => (r as CSSKeyframesRule).name === 'click-ripple',
+    ) as CSSKeyframesRule | undefined;
+    if (!keyframes) throw new Error('no click-ripple keyframes');
+    const frame = (key: string) => {
+      // jsdom's keyframes rule has no findRule
+      const f = (Array.from(keyframes.cssRules) as CSSKeyframeRule[]).find(
+        (r) => r.keyText === key,
+      );
+      if (!f) throw new Error(`no ${key} frame in click-ripple`);
+      return [f.style.transform, f.style.opacity, f.style.filter];
+    };
+    document.head.innerHTML = '';
+    document.body.innerHTML = '';
+    expect([dark, light]).toEqual([
+      'click-ripple 0.5s linear 1',
+      'click-ripple 0.5s linear 0.06s 1 backwards',
+    ]);
+    expect([frame('from'), frame('to')]).toEqual([
+      ['scale(0.33)', '1', 'blur(0)'],
+      ['scale(1)', '0', 'blur(2px)'],
+    ]);
+  });
+
+  it('switches the click effect through setConfig', () => {
+    const replayer = new Replayer(recordPage('<div></div>').events);
+    const m = mouseOf(replayer);
+    const rings = () => m.querySelectorAll('.replayer-mouse__ripple').length;
+    const seen = [rings()];
+    replayer.setConfig({ cursor: { click: 'ripple' } });
+    seen.push(rings());
+    replayer.setConfig({ cursor: { click: 'ripple', mode: 'state' } });
+    seen.push(rings());
+    replayer.setConfig({ cursor: { mode: 'state' } });
+    seen.push(rings());
+    expect(seen).toEqual([0, 2, 2, 0]);
+  });
+
+  it('removes the ripple when the cursor option is set to undefined', () => {
+    const replayer = new Replayer(recordPage('<div></div>').events, {
+      cursor: { click: 'ripple' },
+    });
+    const m = mouseOf(replayer);
+    replayer.setConfig({ cursor: undefined });
+    expect(m.querySelectorAll('.replayer-mouse__ripple')).toHaveLength(0);
+  });
+
+  it('ripples only for a recorded click', async () => {
+    const { events, move, interaction } = recordPage('<div id="d"></div>');
+    const replayer = new Replayer([
+      ...events,
+      move(100, 'd'),
+      interaction(150, 'd', MouseInteractions.Click),
+      move(200, 'd'),
+    ]);
+    document.head.innerHTML = ringStyles();
+    const m = mouseOf(replayer);
+    const animations = () =>
+      Array.from(m.querySelectorAll('.replayer-mouse__ripple')).map(
+        (ring) => getComputedStyle(ring).animation.split(' ')[0] || 'none',
+      );
+    replayer.play(140);
+    await settle(60);
+    replayer.pause();
+    replayer.setConfig({ cursor: { click: 'ripple' } });
+    const seen = [animations()];
+    replayer.play(140);
+    await settle(60);
+    replayer.pause();
+    seen.push(animations());
+    m.lastElementChild!.dispatchEvent(new Event('animationend'));
+    seen.push(animations());
+    document.head.innerHTML = '';
+    expect(seen).toEqual([
+      ['none', 'none'],
+      ['click-ripple', 'click-ripple'],
+      ['none', 'none'],
+    ]);
+  });
+
+  it('ripples only with the rings the last configuration installed', async () => {
+    const { events, move, interaction } = recordPage('<div id="d"></div>');
+    const cursor: { click: 'contract' | 'ripple' } = { click: 'contract' };
+    const replayer = new Replayer(
+      [
+        ...events,
+        move(100, 'd'),
+        interaction(150, 'd', MouseInteractions.Click),
+        move(200, 'd'),
+      ],
+      { cursor },
+    );
+    // changed in place, without setConfig
+    cursor.click = 'ripple';
+    const m = mouseOf(replayer);
+    replayer.play(140);
+    await settle(60);
+    replayer.pause();
+    expect([
+      m.classList.contains('replayer-mouse--rippling'),
+      m.querySelectorAll('.replayer-mouse__ripple').length,
+    ]).toEqual([false, 0]);
   });
 });
