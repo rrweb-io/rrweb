@@ -66,6 +66,20 @@ async function mount(props = {}) {
   await tick();
   return player;
 }
+const markerContainer = () =>
+  target.querySelector('.rr-custom-event-container')!;
+const coverCaptions = () =>
+  markerContainer().dispatchEvent(new Event('mouseenter'));
+const uncoverCaptions = () =>
+  markerContainer().dispatchEvent(new Event('mouseleave'));
+const raised = () =>
+  target
+    .querySelector('.rr-player__caption')
+    ?.classList.contains('rr-player__caption--raised');
+const twoCaptions = () =>
+  [...recording(), annotation(3000, 'Next caption')].sort(
+    (a, b) => a.timestamp - b.timestamp,
+  );
 function click(selector: string) {
   const element = target.querySelector(selector);
   expect(element).toBeInstanceOf(HTMLElement);
@@ -685,5 +699,147 @@ describe('player annotations', () => {
     await tick();
     expect(target.querySelector('.rr-player__caption')).toBeNull();
     expect(target.querySelector('[title="annotation"]')).toBeNull();
+  });
+
+  it('keeps the default caption look without captionStyle', async () => {
+    const player = await mount();
+    player.goto(2000, false);
+    await tick();
+    const caption = target.querySelector<HTMLElement>('.rr-player__caption');
+    expect(caption?.className).toBe('rr-player__caption');
+    expect(caption?.getAttribute('style')).toBeFalsy();
+  });
+
+  it('keeps the default caption look when no captionStyle value is usable', async () => {
+    const player = await mount({
+      captionStyle: { position: 'middle', color: undefined },
+    });
+    player.goto(2000, false);
+    await tick();
+    coverCaptions();
+    await tick();
+    expect(target.querySelector('.rr-player__caption')?.className).toBe(
+      'rr-player__caption',
+    );
+  });
+
+  it('applies captionStyle position, size, colors and outline', async () => {
+    const player = await mount({
+      captionStyle: {
+        position: 'top-right',
+        fontSize: '24px',
+        color: 'yellow',
+        background: 'transparent',
+        outline: 'black',
+      },
+    });
+    player.goto(2000, false);
+    await tick();
+    const caption = target.querySelector<HTMLElement>('.rr-player__caption');
+    expect(caption?.classList.contains('rr-player__caption--top')).toBe(true);
+    expect(caption?.classList.contains('rr-player__caption--right')).toBe(true);
+    expect(caption?.classList.contains('rr-player__caption--left')).toBe(false);
+    expect(caption?.style.fontSize).toBe('24px');
+    expect(caption?.style.color).toBe('yellow');
+    expect(caption?.style.background).toBe('transparent');
+    expect(caption?.style.textShadow).toContain('black');
+    expect(caption?.textContent).toBe('Click Save\n<b>project</b>');
+
+    player.$set({ captionStyle: { position: 'left' } });
+    await tick();
+    expect(caption?.classList.contains('rr-player__caption--middle')).toBe(
+      true,
+    );
+    expect(caption?.classList.contains('rr-player__caption--left')).toBe(true);
+    expect(caption?.classList.contains('rr-player__caption--top')).toBe(false);
+    expect(caption?.style.color).toBe('');
+  });
+
+  describe('caption lift', () => {
+    const bottom = { captionStyle: { position: 'bottom' } };
+
+    it('lifts a styled bottom caption when a marker panel covers it', async () => {
+      const player = await mount(bottom);
+      player.goto(2000, false);
+      await tick();
+      expect(raised()).toBe(false);
+      coverCaptions();
+      await tick();
+      expect(raised()).toBe(true);
+    });
+
+    it('keeps the caption lifted after the panel closes', async () => {
+      const player = await mount(bottom);
+      player.goto(2000, false);
+      await tick();
+      coverCaptions();
+      await tick();
+      uncoverCaptions();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await tick();
+      expect(raised()).toBe(true);
+    });
+
+    it('shows the next caption in its normal position', async () => {
+      vi.useFakeTimers({
+        toFake: [
+          'setTimeout',
+          'clearTimeout',
+          'requestAnimationFrame',
+          'cancelAnimationFrame',
+          'Date',
+          'performance',
+        ],
+      });
+      const player = await mount({ ...bottom, events: twoCaptions() });
+      player.goto(2000, false);
+      await tick();
+      coverCaptions();
+      await tick();
+      uncoverCaptions();
+      await tick();
+      player.play();
+      await vi.advanceTimersByTimeAsync(1500);
+      await tick();
+      expect(target.querySelector('.rr-player__caption')?.textContent).toBe(
+        'Next caption',
+      );
+      expect(raised()).toBe(false);
+    });
+
+    it('resets the lift when a seek shows another caption', async () => {
+      const player = await mount({ ...bottom, events: twoCaptions() });
+      player.goto(2000, false);
+      await tick();
+      coverCaptions();
+      await tick();
+      uncoverCaptions();
+      player.goto(3500, false);
+      await tick();
+      expect(target.querySelector('.rr-player__caption')?.textContent).toBe(
+        'Next caption',
+      );
+      expect(raised()).toBe(false);
+    });
+
+    it('never moves a caption styled at the top', async () => {
+      const player = await mount({ captionStyle: { position: 'top' } });
+      player.goto(2000, false);
+      await tick();
+      coverCaptions();
+      await tick();
+      expect(raised()).toBe(false);
+    });
+
+    it('does not lift for a dismissed panel', async () => {
+      const player = await mount(bottom);
+      player.goto(2000, false);
+      await tick();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await tick();
+      coverCaptions();
+      await tick();
+      expect(raised()).toBe(false);
+    });
   });
 });

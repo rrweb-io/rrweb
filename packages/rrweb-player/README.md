@@ -75,6 +75,7 @@ new rrwebPlayer({
 | speed               | 1                | The default speed to play at                                                                                      |
 | speedOption         | [1, 2, 4, 8]     | speed options in UI                                                                                               |
 | showCaptions        | true             | display timed captions from annotation events; viewers can toggle them with CC                                    |
+| captionStyle        | {}               | caption position, font size, colors and outline; invalid values keep the default look                             |
 | showController      | true             | whether to show the controller UI                                                                                 |
 | timelineMarkerColor | rgb(73, 80, 246) | color of timeline marker annotations                                                                              |
 | tags                | {}               | customize the custom events style with a key-value map                                                            |
@@ -99,6 +100,10 @@ record.addAnnotation({ type: 'caption', text: '' });
 Captions persist until replaced or cleared with `''` or `false`.
 `timelineMarkerColor` controls annotation marker colors independently of custom
 event `tags`. Text is plain text; HTML is not interpreted.
+
+When `captionStyle` sets a valid value, a bottom caption that a timeline marker
+panel covers moves to the top once and stays there until the next caption
+starts. Captions placed at the top or middle do not move.
 
 Tab to the playback position slider to seek with the arrow keys in five-second
 steps, or use Home/End to jump to the start/end.

@@ -12,6 +12,10 @@
     typeOf,
   } from './utils';
   import Controller from './Controller.svelte';
+  import { resolveCaptionStyle } from './caption-style';
+  import { nextCaptionLift } from './caption-lift';
+  import type { CaptionLift } from './caption-lift';
+  import type { CaptionSet } from './annotations';
   import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
     
   export let width: NonNullable<RRwebPlayerOptions['props']['width']>  = 1024;
@@ -24,13 +28,23 @@
   export let speed: NonNullable<RRwebPlayerOptions['props']['speed']> = 1;
   export let showController: NonNullable<RRwebPlayerOptions['props']['showController']> = true;
   export let showCaptions: NonNullable<RRwebPlayerOptions['props']['showCaptions']> = true;
+  export let captionStyle: NonNullable<RRwebPlayerOptions['props']['captionStyle']> = {};
   export let timelineMarkerColor: NonNullable<RRwebPlayerOptions['props']['timelineMarkerColor']> = 'rgb(73, 80, 246)';
   export let tags: NonNullable<RRwebPlayerOptions['props']['tags']> = {};
   // color of inactive periods indicator
   export let inactiveColor: NonNullable<RRwebPlayerOptions['props']['inactiveColor']> = '#D4D4D4';
 
   let replayer: Replayer;
-  let captionText: string | undefined;
+  let shownCaption: CaptionSet | undefined;
+  let captionsCovered = false;
+  $: captionLook = resolveCaptionStyle(captionStyle);
+  $: caption = captionLook.style;
+  // A covered bottom caption stays raised until the active caption changes.
+  $: captionRow = caption.position.startsWith('top') ? 'top'
+    : ['left', 'center', 'right'].includes(caption.position) ? 'middle' : 'bottom';
+  $: liftable = captionLook.kind === 'styled' && captionRow === 'bottom';
+  let captionLift: CaptionLift = { kind: 'normal' };
+  $: captionLift = nextCaptionLift(captionLift, shownCaption, captionsCovered, liftable);
 
   export const getMirror = () => replayer.getMirror();
 
@@ -232,6 +246,28 @@
     overflow-wrap: anywhere;
   }
 
+  .rr-player__caption--top,
+  .rr-player__caption--raised {
+    top: 24px;
+    bottom: auto;
+  }
+
+  .rr-player__caption--middle {
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+
+  .rr-player__caption--left {
+    margin-left: 0;
+    text-align: left;
+  }
+
+  .rr-player__caption--right {
+    margin-right: 0;
+    text-align: right;
+  }
+
   .rr-player__frame {
     overflow: hidden;
   }
@@ -259,8 +295,18 @@
   <div class="rr-player__viewport" {style}>
     <div class="rr-player__frame" bind:this={frame} {style} />
     <div role="status" aria-live="polite" aria-atomic="true">
-      {#if captionText !== undefined}
-        <div class="rr-player__caption">{captionText}</div>
+      {#if shownCaption !== undefined}
+        <div
+          class="rr-player__caption"
+          class:rr-player__caption--raised={captionLift.kind === 'raised'}
+          class:rr-player__caption--top={captionRow === 'top'}
+          class:rr-player__caption--middle={captionRow === 'middle'}
+          class:rr-player__caption--left={caption.position.endsWith('left')}
+          class:rr-player__caption--right={caption.position.endsWith('right')}
+          style:font-size={caption.fontSize}
+          style:color={caption.color}
+          style:background={caption.background}
+          style:text-shadow={caption.textShadow}>{shownCaption.text}</div>
       {/if}
     </div>
   </div>
@@ -268,7 +314,8 @@
     <Controller
       bind:this={controller}
       {replayer}
-      bind:captionText
+      bind:shownCaption
+      bind:captionsCovered
       bind:showCaptions
       {showController}
       {autoPlay}
