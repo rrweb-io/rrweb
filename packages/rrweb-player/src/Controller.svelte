@@ -50,16 +50,16 @@
     type TimelineInteraction,
   } from './timeline-activity';
   import TimelineActivity, { graphAt, graphHandles } from './components/TimelineActivity.svelte';
-  import CustomEventMarker, {
-    markerAt,
-    markersHandle,
-  } from './components/CustomEventMarker.svelte';
+  import TimelineMarkers, { markerAt, markersHandle } from './components/TimelineMarkers.svelte';
+  import type { TimelineMarker, TimelineMarkerSelection } from './types';
+  import type { ActiveMarker, DisplayTimelineMarker } from './timeline-markers';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import PlayerToolbar from './components/PlayerToolbar.svelte';
   import { scaleForTimelineIndex } from './recording-timeline';
   import {
     activityGraphOption,
     compressionOption,
+    markersOption,
     seekPreviewOption,
   } from './timeline-options';
   import { createTimelineIndex } from './timeline-index';
@@ -137,14 +137,11 @@
   let timeline = updateTimeline(replayer.events, inactiveThreshold);
   export let captionText: string | undefined = undefined;
   let activeCaptionText: string | undefined;
-  // The toolbar switch covers captions and timeline notes. Classic controls always show
-  // notes.
-  let toolbarAnnotations: 'follow-captions' | 'hidden-by-toolbar' =
-    'follow-captions';
-  $: toolbarShowsAnnotations =
-    showCaptions && toolbarAnnotations === 'follow-captions';
-  $: markersShown = toolbar.kind === 'classic' || toolbarShowsAnnotations;
-  $: captionText = showCaptions && markersShown ? activeCaptionText : undefined;
+  // Classic controls always show timeline markers. The toolbar has separate caption and
+  // marker switches.
+  let showMarkers = true;
+  $: markersShown = toolbar.kind === 'classic' || showMarkers;
+  $: captionText = showCaptions ? activeCaptionText : undefined;
   // Index changes and seeks reconcile state; playback updates come from annotation events.
   $: activeCaptionText = resolveCaption(timeline);
 
@@ -177,15 +174,22 @@
     activeCaptionText = resolveCaption(index);
   }
 
-  // A streamed annotation can be cast before the event list includes it.
-  let castAnnotation: 'not-seen' | 'seen' = 'not-seen';
-  $: hasAnnotations =
-    castAnnotation === 'seen' ||
-    timeline.hasCaptions ||
-    timeline.markers.some((marker) => marker.text);
+  // Whether the recording has captions. A streamed caption can be cast
+  // before it is in the events, so a cast one counts.
+  let castCaption: 'not-seen' | 'seen' = 'not-seen';
+  $: hasCaptions = castCaption === 'seen' || timeline.hasCaptions;
+  // A streamed marker may be cast before the event list includes it.
+  let streamedMarker: 'none' | 'cast' = 'none';
+  $: hasMarkers =
+    streamedMarker === 'cast' ||
+    timelineMarkers.length > 0 ||
+    timeline.markers.some((marker) => marker.kind === 'annotation' || markersOptIn);
 
   function detectAnnotation(event: unknown) {
-    if (parseAnnotationEvent(event)?.text) castAnnotation = 'seen';
+    const annotation = parseAnnotationEvent(event);
+    if (!annotation?.text) return;
+    if (annotation.type === 'caption') castCaption = 'seen';
+    else streamedMarker = 'cast';
   }
 
   function handleAnnotation(event: unknown) {
@@ -200,11 +204,6 @@
   function restoreCaptionOnSeek() {
     restoreCaption(timeline);
   }
-  let timelineMarkerDismissalVersion = 0;
-
-  function dismissTimelineMarkersOnEscape(event: KeyboardEvent) {
-    if (event.key === 'Escape') timelineMarkerDismissalVersion += 1;
-  }
   export let showController: boolean;
   export let autoPlay: boolean;
   export let skipInactive: boolean;
@@ -215,6 +214,48 @@
   export let fullscreen = false;
   export let tags: Record<string, string> = {};
   export let timelineMarkerColor = 'rgb(73, 80, 246)';
+  export let timelineMarkers: readonly TimelineMarker[] = [];
+  /** Whether a marker preview or panel covers the caption area. */
+  export let captionsCovered = false;
+  $: hasMarkerLayer = displayMarkers.length > 0;
+  $: if (!hasMarkerLayer) {
+    captionsCovered = false;
+  }
+  export let activeTimelineMarker: ActiveMarker = { kind: 'none' };
+  $: markerSetting = markersOption(features?.timeline?.markers);
+
+  let destroyed = false;
+  onDestroy(() => (destroyed = true));
+  function selectTimelineMarker(marker: DisplayTimelineMarker) {
+    let prevented = false;
+    const selection: TimelineMarkerSelection = {
+      id: marker.id, timeOffset: marker.timeOffset, text: marker.text,
+      label: marker.label, color: marker.color, source: marker.source,
+      get defaultPrevented() { return prevented; },
+      preventDefault() { prevented = true; },
+    };
+    if (markerSetting.kind === 'on') markerSetting.option.onSelect?.(selection);
+    // The host may have destroyed the player from its callback.
+    if (destroyed) return;
+    // The replayer's own length, which streamed events may have extended
+    // since the timeline last updated.
+    if (!prevented)
+      goto(Math.max(0, Math.min(replayer.getMetaData().totalTime, marker.timeOffset)));
+  }
+  // Host markers stay visible without the toolbar. Opting into host markers also renders
+  // custom events in their tag colors.
+  $: markersOptIn = markerSetting.kind === 'on';
+  $: displayMarkers = !markersShown ? [] : [
+    ...timeline.markers.flatMap((marker): DisplayTimelineMarker[] => marker.kind === 'annotation' ? [{
+      id: marker.id, source: 'recorded', timeOffset: marker.timestamp - timeline.start,
+      text: marker.text,
+    }] : []),
+    ...(markersOptIn ? timeline.markers : []).flatMap((marker): DisplayTimelineMarker[] => marker.kind === 'custom-event' ? [{
+      id: marker.id, source: 'recorded', timeOffset: marker.timestamp - timeline.start,
+      label: 'Custom event', text: marker.tag, color: tags[marker.tag],
+    }] : []),
+    ...timelineMarkers.map((marker): DisplayTimelineMarker => ({ ...marker, source: 'external' })),
+  ];
   export let inactiveColor: string;
 
   $: activityOption = activityGraphOption(features?.timeline?.activityGraph);
@@ -351,19 +392,21 @@
     name: string;
     background: string;
     position: string;
-    timeOffset: number;
-    timelineMarkerText: string | undefined;
   };
 
-  $: customEvents = timeline.markers.map((marker): CustomEvent => ({
-    name: marker.tag ?? 'Timeline marker',
-    timeOffset: marker.timestamp - timeline.start,
-    timelineMarkerText: marker.text,
-    background: marker.tag === undefined ? timelineMarkerColor : tags[marker.tag] || 'rgb(73, 80, 246)',
+  $: markerPosition = (timeOffset: number) =>
+    compressing
+      ? scale.timeToPosition(timeOffset) * 100
+      : meta.totalTime > 0
+        ? (timeOffset / meta.totalTime) * 100
+        : 0;
+  $: customEvents = timeline.markers.flatMap((marker): CustomEvent[] => marker.kind !== 'custom-event' ? [] : [{
+    name: marker.tag,
+    background: tags[marker.tag] || 'rgb(73, 80, 246)',
     position: compressing
       ? `${scale.timeToPosition(marker.timestamp - timeline.start) * 100}%`
       : `${position(timeline.start, timeline.end, marker.timestamp)}%`,
-  }));
+  }]);
 
   const loopTimer = () => {
     stopTimer();
@@ -648,10 +691,7 @@
   function handleWindowKeydown(event: KeyboardEvent) {
     const route = routeOf(event);
     if (route.visitedRoots.has(self)) return;
-    if (route.widget === 'seen') {
-      dismissTimelineMarkersOnEscape(event);
-      return;
-    }
+    if (route.widget === 'seen') return;
     if (
       rootBinding.kind === 'shadow' &&
       event.composedPath().includes(rootBinding.root.host)
@@ -693,7 +733,6 @@
   }
 
   function handlePageKeydown(event: KeyboardEvent) {
-    dismissTimelineMarkersOnEscape(event);
     if (
       claimedOutOfSight(event) ||
       focusOf(event) !== 'visible' ||
@@ -917,6 +956,7 @@
   }
 
   const handleProgressClick = (event: MouseEvent) => {
+    if (markersHandle(event)) return;
     if (trackDisabled) {
       return;
     }
@@ -1129,6 +1169,10 @@
     align-items: center;
   }
 
+  .rr-timeline.rr-timeline--markers {
+    padding-bottom: 16px;
+  }
+
   .rr-timeline__time {
     display: inline-block;
     width: 100px;
@@ -1168,6 +1212,19 @@
     content: '';
     position: absolute;
     inset: -10px 0;
+  }
+  /* The transparent target lets a click beside a marker seek at the playhead. */
+  .rr-progress__handler--markers {
+    z-index: 3;
+    pointer-events: none;
+  }
+  .rr-progress__handler-target {
+    position: absolute;
+    top: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    transform: translate(-50%, -50%);
   }
   .rr-progress__step {
     height: 100%;
@@ -1231,7 +1288,11 @@
 
 {#if showController}
   <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} bind:this={controls}>
-    <div class="rr-timeline" class:rr-timeline--toolbar={toolbar.kind === 'compact'}>
+    <div
+      class="rr-timeline"
+      class:rr-timeline--toolbar={toolbar.kind === 'compact'}
+      class:rr-timeline--markers={displayMarkers.length > 0}
+    >
       {#if toolbar.kind === 'classic'}
         <span class="rr-timeline__time">{formatTime(currentTime)}</span>
       {/if}
@@ -1317,31 +1378,27 @@
             }}
           />
         {/if}
-        {#each customEvents as event}
-          {#if event.timelineMarkerText}
-            {#if markersShown}
-            <CustomEventMarker
-              dismissalVersion={timelineMarkerDismissalVersion}
-              name={event.name}
-              text={event.timelineMarkerText}
-              background={event.background}
-              position={event.position}
-              disabled={speedState === 'skipping'}
-              on:seek={() => goto(event.timeOffset)}
-              on:focus-timeline={() => progressSlider.focus()}
-            />
-            {/if}
-          {:else}
-            <div
-              title={event.name}
-              style="width: 10px;height: 5px;position: absolute;top:
-              2px;transform: translate(-50%, -50%);background: {event.background};left:
-              {event.position};"
-            />
-          {/if}
+        {#each markersOptIn ? [] : customEvents as event}
+          <div
+            title={event.name}
+            style="width: 10px;height: 5px;position: absolute;top:
+            2px;transform: translate(-50%, -50%);background: {event.background};left:
+            {event.position};"
+          />
         {/each}
-
-        <div class="rr-progress__handler" style="left: {percentage}" />
+        {#if hasMarkerLayer}
+          <div class="rr-progress__handler-target" style="left: {percentage}" aria-hidden="true" />
+          <TimelineMarkers
+            bind:coversCaptions={captionsCovered}
+            markers={displayMarkers}
+            positionOf={markerPosition}
+            active={activeTimelineMarker}
+            defaultColor={timelineMarkerColor}
+            on:select={({ detail }) => selectTimelineMarker(detail)}
+            on:focus-timeline={() => progressSlider.focus()}
+          />
+        {/if}
+        <div class="rr-progress__handler" class:rr-progress__handler--markers={hasMarkerLayer} style="left: {percentage}" />
       </div>
       {#if toolbar.kind === 'classic'}
         <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
@@ -1367,21 +1424,19 @@
         bind:activityVisible
         bind:layers
         {allowedLayers}
-        {hasAnnotations}
+        {hasCaptions}
+        {hasMarkers}
         speed={replaySpeed}
         {speedOption}
-        annotations={toolbarShowsAnnotations}
+        captions={showCaptions}
+        markers={showMarkers}
         bind:skipInactive
         on:toggle={toggle}
         on:fullscreen={() => dispatch('fullscreen')}
         on:download={downloadRecording}
         on:speed={(event) => setSpeed(event.detail)}
-        on:annotations={(event) => {
-          toolbarAnnotations = event.detail
-            ? 'follow-captions'
-            : 'hidden-by-toolbar';
-          showCaptions = event.detail;
-        }}
+        on:captions={(event) => (showCaptions = event.detail)}
+        on:markers={(event) => (showMarkers = event.detail)}
         on:jump={(event) => jump(event.detail < 0 ? -1 : 1)}
       />
     {:else}

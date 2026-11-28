@@ -31,7 +31,8 @@
   export let totalTime: number;
   export let speed: number;
   export let speedOption: number[];
-  export let annotations: boolean;
+  export let captions: boolean;
+  export let markers: boolean;
   export let skipInactive: boolean;
   export let hasActivity = false;
   export let activityVisible = true;
@@ -54,7 +55,8 @@
     ['mouse','Mouse movement',0.17], ['clicks','Clicks',1],
     ['navigation','Page changes',1],
   ] as const;
-  export let hasAnnotations: boolean;
+  export let hasCaptions: boolean;
+  export let hasMarkers: boolean;
   export let startedAt: number;
   export let recordingTimeZone: string | undefined = undefined;
   const dispatch = createEventDispatcher();
@@ -69,15 +71,15 @@
     ((panel.panel === 'speed' && controls.speed === false) ||
       (panel.panel === 'settings' && controls.settings === false) ||
       (panel.panel === 'activityGraph' &&
-        (!hasActivity || activityControl === 'excluded')) ||
+        (!(hasActivity || hasMarkers) || activityControl === 'excluded')) ||
       (panel.panel === 'download' && !showDownload))
   )
     panel = { kind: 'closed' };
   $: minSpeed = Math.min(...speedOption);
   $: maxSpeed = Math.max(...speedOption);
-  function changeAnnotations(event: Event) {
+  function change(setting: 'captions' | 'markers', event: Event) {
     if (event.target instanceof HTMLInputElement)
-      dispatch('annotations', event.target.checked);
+      dispatch(setting, event.target.checked);
   }
   function changeSpeed(value: number) {
     dispatch('speed', Math.max(minSpeed, Math.min(maxSpeed, value)));
@@ -192,14 +194,13 @@
     {container}
     bind:active={panel}
   >
-    {#if hasAnnotations}
-      <label for={switchId + '-annotations'} class="rr-setting"
-        ><span>Annotations<small>Captions and timeline notes</small></span
-        ><ToolbarSwitch
-          id={switchId + '-annotations'}
-          label="Annotations"
-          checked={annotations}
-          on:change={changeAnnotations}
+    {#if hasCaptions}
+      <label for={switchId + '-captions'} class="rr-setting"
+        ><span>Captions</span><ToolbarSwitch
+          id={switchId + '-captions'}
+          label="Captions"
+          checked={captions}
+          on:change={(event) => change('captions', event)}
         /></label
       >
     {/if}
@@ -212,7 +213,7 @@
     >
   </ControlPopover>
   {/if}
-  {#if hasActivity && activityControl === 'included'}
+  {#if (hasActivity || hasMarkers) && activityControl === 'included'}
     <ControlPopover
       {icons}
       label="Timeline activity"
@@ -220,6 +221,7 @@
       {container}
       bind:active={panel}
     >
+      {#if hasActivity}
       <label for={switchId + '-activity'} class="rr-setting rr-activity-toggle"
         ><span
           ><strong>Activity graph</strong><small
@@ -263,6 +265,17 @@
           {/each}
         </div>
       {/if}
+      {/if}
+    {#if hasMarkers}
+      <label for={switchId + '-markers'} class="rr-setting"
+        ><span>Timeline markers</span><ToolbarSwitch
+          id={switchId + '-markers'}
+          label="Timeline markers"
+          checked={markers}
+          on:change={(event) => change('markers', event)}
+        /></label
+      >
+    {/if}
     </ControlPopover>
   {/if}
   {#if showDownload}
@@ -502,7 +515,8 @@
     outline: 2px solid var(--rr-focus);
     outline-offset: -2px;
   }
-  .rr-setting + .rr-setting {
+  .rr-setting + .rr-setting,
+  .rr-layer-list + .rr-setting {
     margin-top: 12px;
     padding-top: 12px;
     border-top: 1px solid var(--rr-line);

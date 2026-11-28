@@ -55,7 +55,50 @@ export type PlayerFeatures = {
      * hide each one.
      */
     activityGraph?: boolean | { layers?: ActivityLayer[] };
+    /**
+     * Markers on the timeline. Recorded `timelineMarker` annotations always
+     * show; `items` adds the host's own, which never change the recording.
+     */
+    markers?: {
+      /**
+       * Default marker color, as a CSS color. Falls back to the
+       * `timelineMarkerColor` prop, then rgb(73, 80, 246).
+       */
+      color?: string;
+      /** The host's markers. Replace them with `setTimelineMarkers()`. */
+      items?: readonly TimelineMarker[];
+      /**
+       * The ID of the host marker to highlight, or null. It stands taller.
+       * Change it with `setActiveTimelineMarker()`.
+       */
+      active?: string | null;
+      /**
+       * Called when a recorded or host marker is selected, before the player
+       * seeks to it. `preventDefault()` cancels the seek.
+       */
+      onSelect?: (selection: TimelineMarkerSelection) => void;
+    };
   };
+};
+
+/** An application-owned point on the replay timeline. Text is always plain text. */
+export type TimelineMarker = {
+  /** Nonempty ID, unique among this player's external markers. */
+  id: string;
+  /** Milliseconds from recording start, matching goto(). Must be finite and nonnegative. */
+  timeOffset: number;
+  text: string;
+  /** Accessible name and panel heading. Defaults to "Timeline marker". */
+  label?: string;
+  /** A CSS color. Defaults to `markers.color`. */
+  color?: string;
+};
+
+/** Delivered synchronously before default seeking; cancel to implement your own action. */
+export type TimelineMarkerSelection = Readonly<TimelineMarker> & {
+  readonly source: 'recorded' | 'external';
+  readonly defaultPrevented: boolean;
+  preventDefault(): void;
 };
 
 /** A download the host provides, opened from the toolbar's Download menu. */

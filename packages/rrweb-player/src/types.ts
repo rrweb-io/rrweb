@@ -7,7 +7,10 @@ import type {
   PlayerFeatures,
   PlayerIcons,
   JumpEvent,
+  TimelineMarker,
 } from './features';
+
+export type { TimelineMarker, TimelineMarkerSelection } from './features';
 
 export type RRwebPlayerOptions = {
   target: HTMLElement;
@@ -99,6 +102,7 @@ export type RRwebPlayerOptions = {
     tags?: Record<string, string>;
     /**
      * Color of timeline marker annotations, as a valid CSS color string.
+     * `features.timeline.markers.color` takes precedence.
      * @defaultValue `rgb(73, 80, 246)`
      */
     timelineMarkerColor?: string;
@@ -113,6 +117,10 @@ export type RRwebPlayerOptions = {
 export type RRwebPlayerExpose = {
   /** Jump back or forward by `features.jump.seconds` (default 10). */
   jump: (direction: 'back' | 'forward') => void;
+  /** Replace all external markers. Pass [] to remove them. Invalid input throws atomically. */
+  setTimelineMarkers: (markers: readonly TimelineMarker[]) => void;
+  /** Set the active external ID; does not seek or change playback. */
+  setActiveTimelineMarker: (id: string | null) => void;
   addEventListener: {
     (event: 'ui-jump', handler: (detail: JumpEvent) => unknown): () => void;
     (event: string, handler: (detail: unknown) => unknown): void;

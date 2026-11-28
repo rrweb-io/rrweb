@@ -2,7 +2,6 @@
   "name": "rrweb-player",
   "version": "2.2.2",
   "devDependencies": {
-    "@rrweb/types": "^2.2.2",
     "@sveltejs/adapter-auto": "^3.0.0",
     "@sveltejs/kit": "^3.0.0",
     "@sveltejs/package": "^2.0.0",
@@ -11,23 +10,28 @@
     "@typescript-eslint/parser": "^7.0.0",
     "eslint-plugin-svelte": "^2.37.0",
     "prettier-plugin-svelte": "^3.1.2",
-    "svelte": "^4.2.14",
     "svelte-check": "^3.4.3",
     "svelte-preprocess": "^5.0.3",
     "svelte2tsx": "^0.7.30",
     "tslib": "^2.0.0",
     "vite": "^8.3.6",
-    "vitest": "^1.6.1"
+    "vitest": "^1.6.1",
+    "playwright": "1.61.1"
   },
   "dependencies": {
     "@tsconfig/svelte": "^1.0.0",
     "@rrweb/replay": "^2.2.2",
-    "@rrweb/packer": "^2.2.2"
+    "@rrweb/packer": "^2.2.2",
+    "@rrweb/types": "^2.2.2",
+    "svelte": "^4.2.14",
+    "rrweb-snapshot": "^2.2.2"
   },
   "scripts": {
     "dev": "vite build --watch",
     "build": "vite build",
-    "test": "yarn build && vitest run",
+    "test": "yarn test:types && vitest run",
+    "test:browser": "yarn build && node test/timeline-markers.browser.mjs",
+    "test:types": "node test/public-types.mjs",
     "prepublishOnly": "yarn build",
     "start": "vite",
     "check-types": "svelte-check --tsconfig ./tsconfig.json",

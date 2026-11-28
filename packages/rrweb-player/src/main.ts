@@ -1,11 +1,17 @@
 import _Player from './Player.svelte';
 import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 import type { SvelteComponent } from 'svelte';
+import { markersOption } from './timeline-options';
 
 // A clean build initially sees Svelte's generic declaration for this import.
 const PlayerComponent = _Player as new (
   options: RRwebPlayerOptions,
 ) => SvelteComponent<RRwebPlayerOptions['props']> & RRwebPlayerExpose;
+
+type Props = RRwebPlayerOptions['props'];
+type MarkerOption = NonNullable<
+  NonNullable<Props['features']>['timeline']
+>['markers'];
 
 export class Player extends PlayerComponent {
   constructor(
@@ -14,10 +20,25 @@ export class Player extends PlayerComponent {
       data?: RRwebPlayerOptions['props'];
     } & RRwebPlayerOptions,
   ) {
-    super({
-      target: options.target,
-      props: options.data || options.props,
-    });
+    const props = options.data || options.props;
+    super({ target: options.target, props });
+    // Apply the new marker object synchronously so the next public method sees it.
+    const optionOf = (features: Props['features']): MarkerOption => {
+      const setting = markersOption(features?.timeline?.markers);
+      return setting.kind === 'on' ? setting.option : undefined;
+    };
+    let applied = optionOf(props.features);
+    const set = this.$set.bind(this);
+    this.$set = (next: Partial<Props>) => {
+      const markers = optionOf(next.features);
+      if (!('features' in next) || markers === applied) return set(next);
+      this.setTimelineMarkers(
+        markers?.items === undefined ? [] : markers.items,
+      );
+      set(next);
+      applied = markers;
+      this.setActiveTimelineMarker(markers?.active ?? null);
+    };
   }
 }
 
@@ -35,3 +56,4 @@ export type {
   JumpEvent,
   ActivityLayer,
 } from './features';
+export type { TimelineMarker, TimelineMarkerSelection } from './types';

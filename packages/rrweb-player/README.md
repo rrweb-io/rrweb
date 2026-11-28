@@ -78,7 +78,7 @@ new rrwebPlayer({
 | speedOption         | [1, 2, 4, 8]     | speed options in UI                                                                                               |
 | showCaptions        | true             | display timed captions from annotation events; viewers can toggle them with CC                                    |
 | showController      | true             | whether to show the controller UI                                                                                 |
-| timelineMarkerColor | rgb(73, 80, 246) | color of timeline marker annotations                                                                              |
+| timelineMarkerColor | rgb(73, 80, 246) | color of timeline markers when `features.timeline.markers.color` is unset                                         |
 | tags                | {}               | customize the custom events style with a key-value map                                                            |
 | inactiveColor       | #D4D4D4          | Customize the color of inactive periods indicator in the progress bar with a valid CSS color string.              |
 | ...                 | -                | all the [rrweb Replayer options](https://github.com/rrweb-io/rrweb/blob/main/guide.md#options-1) will be bypassed |
@@ -165,9 +165,11 @@ toolbar. It is off unless you turn it on.
   current and total time.
 - A speed panel with a slider over the `speedOption` range and a button for
   each `speedOption` value.
-- A settings panel with Skip inactive and, when the recording has captions
-  or timeline notes, an Annotations switch that shows or hides both together.
-  It starts in the state `showCaptions` gives it.
+- A settings panel with Skip inactive and, when the recording has captions,
+  a Captions switch that starts in the state `showCaptions` gives it.
+- A Timeline activity panel, shown when there is an activity graph or
+  markers. It has the activity graph switches and, when there are markers, a
+  Timeline markers switch.
 - Fullscreen.
 
 The panels open on hover and stay open on click. They keep keyboard focus,
@@ -309,14 +311,119 @@ record.addAnnotation({ type: 'caption', text: '' });
 ```
 
 Captions persist until replaced or cleared with `''` or `false`.
-`timelineMarkerColor` controls annotation marker colors independently of custom
-event `tags`. Text is plain text; HTML is not interpreted.
+`features.timeline.markers.color`, or the older `timelineMarkerColor` prop,
+sets annotation marker colors independently of custom event `tags`. Text is
+plain text; HTML is not interpreted.
 
 Tab to the playback position slider to seek with the arrow keys in five-second
 steps, or use Home/End to jump to the start/end.
 
 See the [annotation recipe](../../docs/recipes/annotations.md)
 for replay callbacks, keyboard interactions, seeking, and TypeScript usage.
+
+## Your own timeline markers
+
+`features.timeline.markers` adds point markers without changing the recording.
+They use the same panels, grouping and selection behavior as recorded
+`timelineMarker` annotations. Captions and custom-event tags remain independent.
+
+```ts
+import rrwebPlayer, { type TimelineMarker } from 'rrweb-player';
+
+const markers: TimelineMarker[] = [
+  {
+    id: 'action:42',
+    timeOffset: 4200,
+    label: 'Step 2',
+    text: 'Opened the settings panel',
+    color: '#f59e0b',
+  },
+];
+const player = new rrwebPlayer({
+  target: document.getElementById('replay')!,
+  props: {
+    events,
+    features: {
+      timeline: {
+        markers: {
+          color: '#4950f6',
+          items: markers,
+          active: null,
+          onSelect(selection) {
+            if (selection.source !== 'external') return;
+            selection.preventDefault();
+            // The application can also select evidence or update its sidebar here.
+            player.goto(Math.max(0, selection.timeOffset - 300), true);
+          },
+        },
+      },
+    },
+  },
+});
+
+// Replace the external collection whenever analysis arrives or is regenerated.
+player.setTimelineMarkers(markers);
+player.setActiveTimelineMarker('action:42'); // highlight only; does not seek
+player.setActiveTimelineMarker(null);
+player.setTimelineMarkers([]); // recorded annotations remain visible
+```
+
+`TimelineMarker` has `id`, `timeOffset`, and `text`, with optional `label` and
+`color`. Offsets are **milliseconds from the recording start**, the same origin
+as `goto()` and `getMetaData().startTime`. They are not absolute timestamps or
+seconds. Negative and nonfinite offsets are rejected. Positions and default
+seeks clamp to the recording boundaries, including zero-duration recordings;
+the selection payload retains the original offset. Markers past the current end
+remain stored, so their positions update if more recorded events arrive.
+
+IDs must be nonempty strings unique within one player's external collection.
+Reusing an ID updates that marker; omitting an ID removes it. The setter replaces
+the whole collection, validates it before applying changes, and copies its
+values. Duplicate IDs or invalid fields throw `TypeError` without changing the
+current collection. Mutating an input object later has no effect. Use another
+replacement to add, update, or remove markers. The public player's
+`$set()` with a new `features.timeline.markers` object follows the same
+synchronous validation and copying, and resets the active marker to that
+object's `active`. Passing the same object again keeps what the setters
+changed since. Removing the active marker clears its highlight. An unknown active ID has no visible effect. Applications with
+multiple marker producers should combine their lists and namespace their IDs.
+
+`label` defaults to "Timeline marker" and names the button/panel. `text` is the
+panel content. Both are plain text. `color` is a CSS color and falls back to
+`markers.color`, then `timelineMarkerColor`. An active external marker stands taller than the others and gets
+`aria-current`. The application decides which ID is
+active, including any narration lead-in, using its existing playback listeners.
+
+`onSelect` receives a `TimelineMarkerSelection`: the marker fields,
+`source` (`'recorded'` or `'external'`), `defaultPrevented`, and `preventDefault()`.
+Recorded IDs are opaque and scoped separately from external IDs; they remain
+stable for each occurrence of the same recorded event object during this player's
+lifetime. Repeated event references remain separate markers. Treat
+`(source, id)` as the identity. Selection runs synchronously before seeking.
+Without cancellation, selecting either source seeks to its exact offset and
+preserves play/pause state. Call `preventDefault()` synchronously to replace
+that action; returning a value or a Promise does not cancel it.
+
+The player groups points less than 9 pixels from the first point of each group,
+recalculating on resize. Markers follow the timeline's mapping, so with
+`compressInactive` they sit where the compressed timeline draws their time.
+The toolbar's Timeline markers switch hides every marker, yours included; its
+Captions switch hides captions only. With `features.timeline.markers` set, recorded custom events show as
+markers too, labelled with their tag and colored by `tags`; without it they
+stay small bars. Markers hang just below the track, clear of the activity
+graph and its click marks above it. A stack of up to three shows each as a thin tick
+side by side, in its own color; a larger stack shows two and counts the rest,
+as in "+3". The active marker is always among the ticks shown and stands
+taller. Hovering a stack shows its list, with a button for every member and the
+current one labelled Current, so the pointer can move up and pick one. Keyboard
+focus on a stack shows a summary; Enter or a click opens the list with focus on
+its first member. Picking one closes the list and returns focus to the stack; a
+single marker plays at once. Tab navigates the buttons, Enter/Space selects,
+and Escape dismisses the panel and returns focus to the tick. Long lists scroll, and so does a long preview: with a marker focused, the up
+and down arrows, Page Up, Page Down, Home and End scroll its preview. Recorded and external markers can share groups,
+but replacing external markers never removes recorded annotations or alters the
+recording's event order or evidence indexes. The player does not turn markers
+into captions, infer narration steps, or store application evidence links.
 
 ## Methods on the rrwebPlayer component
 

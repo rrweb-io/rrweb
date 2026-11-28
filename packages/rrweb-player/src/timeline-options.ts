@@ -44,3 +44,14 @@ export function activityGraphOption(
   const layers = typeof option === 'object' ? option.layers : undefined;
   return { kind: 'on', allowedLayers: layers ?? ALL_ACTIVITY_LAYERS };
 }
+
+export type MarkersOption =
+  | { kind: 'off' }
+  | { kind: 'on'; option: NonNullable<TimelineOptions['markers']> };
+
+/** Setting `markers` at all opts in, also to custom events as markers. */
+export function markersOption(
+  option: TimelineOptions['markers'],
+): MarkersOption {
+  return option === undefined ? { kind: 'off' } : { kind: 'on', option };
+}

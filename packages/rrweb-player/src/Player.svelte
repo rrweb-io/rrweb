@@ -14,11 +14,15 @@
     type Playback,
   } from './utils';
   import Controller from './Controller.svelte';
+  import { activeMarkerOf, copyTimelineMarkers, markerItemsOf } from './timeline-markers';
+  import type { ActiveMarker } from './timeline-markers';
+  import { markersOption, type MarkersOption } from './timeline-options';
   import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type {
     PlayerControls,
     PlayerFeatures,
+    TimelineMarker,
     PlayerIcons,
     JumpEvent,
   } from './features';
@@ -66,12 +70,32 @@
   export let showController: NonNullable<RRwebPlayerOptions['props']['showController']> = true;
   export let showCaptions: NonNullable<RRwebPlayerOptions['props']['showCaptions']> = true;
   export let timelineMarkerColor: NonNullable<RRwebPlayerOptions['props']['timelineMarkerColor']> = 'rgb(73, 80, 246)';
+  // Apply new host markers through the public setters so methods see a synchronous update.
+  const optionOf = (setting: MarkersOption) => setting.kind === 'on' ? setting.option : undefined;
+  const initialOption = optionOf(markersOption(features?.timeline?.markers));
+  let externalMarkers: TimelineMarker[] = markerItemsOf(initialOption);
+  let activeTimelineMarker: ActiveMarker = activeMarkerOf(initialOption?.active);
+  $: markerColor = optionOf(markersOption(features?.timeline?.markers))?.color ?? timelineMarkerColor;
+
+  export const setTimelineMarkers: RRwebPlayerExpose['setTimelineMarkers'] = (markers) => {
+    const replacement = copyTimelineMarkers(markers);
+    externalMarkers = replacement;
+    const active = activeTimelineMarker;
+    if (active.kind === 'requested' && !replacement.some(({ id }) => id === active.id))
+      activeTimelineMarker = { kind: 'none' };
+  };
+  export const setActiveTimelineMarker: RRwebPlayerExpose['setActiveTimelineMarker'] = (id) => {
+    activeTimelineMarker = activeMarkerOf(id);
+  };
+
   export let tags: NonNullable<RRwebPlayerOptions['props']['tags']> = {};
   // color of inactive periods indicator
   export let inactiveColor: NonNullable<RRwebPlayerOptions['props']['inactiveColor']> = '#D4D4D4';
 
   let replayer: Replayer;
   let captionText: string | undefined;
+  // Reports whether an open marker panel overlaps the caption area.
+  let captionsCovered = false;
 
   export const getMirror = () => replayer.getMirror();
 
@@ -558,13 +582,16 @@
       on:ui-jump={({ detail }) => [...jumpListeners].forEach(listener => listener(detail))}
       {replayer}
       bind:captionText
+      bind:captionsCovered
       bind:showCaptions
       {showController}
       {autoPlay}
       {speedOption}
       {skipInactive}
       {tags}
-      {timelineMarkerColor}
+      timelineMarkerColor={markerColor}
+      timelineMarkers={externalMarkers}
+      {activeTimelineMarker}
       {inactiveColor}
       on:fullscreen={() => toggleFullscreen()}
     />
