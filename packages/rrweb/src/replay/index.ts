@@ -28,6 +28,7 @@ import type {
   Mirror as RRDOMMirror,
 } from 'rrdom';
 import * as mittProxy from 'mitt';
+import { adaptiveSkipSpeed } from './inactivity';
 import { Timer, addDelay, getEarliestTimestamp, type SkipEnd } from './timer';
 import {
   createPlayerService,
@@ -167,6 +168,10 @@ type Skip =
       announcement: SkipAnnouncement;
     };
 type Skipping = Extract<Skip, { kind: 'skipping' }>;
+
+function skipSpeedMode(config: playerConfig): 'classic' | 'adaptive' {
+  return config.adaptiveSkip === true ? 'adaptive' : 'classic';
+}
 
 function indicatesTouchDevice(e: eventWithTime) {
   return (
@@ -1099,10 +1104,13 @@ export class Replayer {
         break;
       }
     }
-    const speed = Math.min(
-      Math.round(length / SKIP_TIME_INTERVAL),
-      this.config.maxSpeed,
-    );
+    const speed =
+      skipSpeedMode(this.config) === 'adaptive'
+        ? adaptiveSkipSpeed(length, this.config.speed, this.config.maxSpeed)
+        : Math.min(
+            Math.round(length / SKIP_TIME_INTERVAL),
+            this.config.maxSpeed,
+          );
     const previous = this.skip;
     // Commit before notifying speed listeners because a listener may end or replace the
     // skip.
