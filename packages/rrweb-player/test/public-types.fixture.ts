@@ -1,6 +1,7 @@
 import Player, {
   type TimelineMarker,
   type TimelineMarkerSelection,
+  type TimelineMarkerKind,
 } from '../dist/rrweb-player';
 declare const player: Player;
 const markers: TimelineMarker[] = [{ id: 'a', timeOffset: 100, text: 'A' }];
@@ -35,3 +36,30 @@ const setterIsTyped: IsAny<typeof player.setTimelineMarkers> = false;
 const gotoIsTyped: IsAny<typeof player.goto> = false;
 declare const selection: TimelineMarkerSelection;
 selection.preventDefault();
+player.setTimelineMarkers([
+  { id: 'r', timeOffset: 100, endOffset: 900, text: 'Range' },
+]);
+const chapters: TimelineMarkerKind = { label: 'Chapters', display: 'chapter' };
+player.$set({
+  features: {
+    timeline: {
+      markers: {
+        kinds: {
+          chapters,
+          pageview: { label: 'Page views', display: 'dot', hidden: true },
+        },
+        items: [
+          {
+            id: 'k',
+            timeOffset: 0,
+            endOffset: 500,
+            text: 'Intro',
+            kind: 'chapters',
+          },
+        ],
+      },
+    },
+  },
+});
+// @ts-expect-error a kind is drawn as a tick, a dot or a chapter
+const wrongDisplay: TimelineMarkerKind = { label: 'X', display: 'square' };

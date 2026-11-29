@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
-import { EventType } from '@rrweb/types';
+import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import { Replayer } from '@rrweb/replay';
 import Player from '../src/main';
@@ -43,6 +43,10 @@ async function mount(props = {}) {
   await tick();
   return player;
 }
+/** Where a captured pointer's events, and the click after it, arrive. */
+const markerLayer = () =>
+  target.querySelector<HTMLElement>('.rr-timeline-markers')!;
+
 function button(text: string) {
   const found = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
     (el) => el.getAttribute('aria-label') === `Timeline marker: ${text}`,
@@ -513,12 +517,15 @@ describe('features.timeline.markers', () => {
     expect(tick_('Host').style.background).toBe('rgb(255, 0, 0)');
   });
 
-  it('hides every marker with the toolbar markers setting, and shows them again', async () => {
+  it('hides markers by kind with the toolbar switches, and shows them again', async () => {
     await mount({
       features: {
         toolbar: true,
         timeline: {
-          markers: { items: [{ id: 'one', timeOffset: 4000, text: 'Host' }] },
+          markers: {
+            kinds: { bug: { label: 'Bug' } },
+            items: [{ id: 'one', timeOffset: 4000, text: 'Host' }],
+          },
         },
       },
     });
@@ -526,15 +533,22 @@ describe('features.timeline.markers', () => {
       .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
       .click();
     await tick();
-    const annotations = target.querySelector<HTMLInputElement>(
-      '[aria-label="Timeline markers"]',
+    const notes = target.querySelector<HTMLInputElement>(
+      '[aria-label="Notes"]',
+    )!;
+    const customEvents = target.querySelector<HTMLInputElement>(
+      '[aria-label="Custom events"]',
     )!;
     const markers = () => target.querySelectorAll('.rr-custom-event').length;
     expect(markers()).toBe(3);
-    annotations.click();
+    notes.click();
+    await tick();
+    expect(markers()).toBe(1);
+    customEvents.click();
     await tick();
     expect(markers()).toBe(0);
-    annotations.click();
+    notes.click();
+    customEvents.click();
     await tick();
     expect(markers()).toBe(3);
   });
@@ -556,6 +570,8 @@ describe('features.timeline.markers', () => {
     expect(
       target.querySelector('[aria-label="Timeline markers"]'),
     ).not.toBeNull();
+    expect(target.querySelector('[aria-label="Notes"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Custom events"]')).toBeNull();
     expect(target.querySelector('[aria-label="Captions"]')).toBeNull();
     target
       .querySelector<HTMLButtonElement>('[aria-label="Replay settings"]')!
@@ -929,6 +945,268 @@ it("closes a stack's list after a pick and returns focus to the stack", async ()
   trigger.focus();
   await tick();
   expect(target.querySelector('[role="tooltip"]')).not.toBeNull();
+});
+
+describe('range markers', () => {
+  // The timeline is 1000px wide here, so 100px is a tenth of the recording,
+  // one second of its ten.
+  const wide = () =>
+    vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ left: 0, width: 1000, top: 0, height: 20 } as DOMRect);
+  const pointer = (
+    type: string,
+    clientX: number,
+    on: EventTarget = markerLayer(),
+  ) =>
+    on.dispatchEvent(
+      new PointerEvent(type, { clientX, button: 0, bubbles: true }),
+    );
+  const lane = () =>
+    target.querySelector<HTMLElement>('.rr-timeline-markers__lane');
+  const range = {
+    id: 'slow',
+    timeOffset: 2000,
+    endOffset: 6000,
+    text: 'Slow search',
+  };
+
+  it('draw a range marker across its section, apart from point markers nearby', async () => {
+    await mount({
+      features: {
+        timeline: {
+          markers: {
+            items: [range, { id: 'near', timeOffset: 2000, text: 'Near' }],
+          },
+        },
+      },
+    });
+    const container = button('Slow search').parentElement!;
+    expect(container.style.left).toBe('20%');
+    expect(container.style.width).toBe('40%');
+    expect(container.querySelector('.rr-custom-event__range')).not.toBeNull();
+    expect(await reach('Near')).toBeTruthy();
+  });
+
+  it('reject a range that ends before it starts', async () => {
+    await mount();
+    expect(() =>
+      player.setTimelineMarkers([{ ...range, endOffset: 2000 }]),
+    ).toThrow(TypeError);
+  });
+});
+
+describe('range markers', () => {
+  const lineOf = (text: string) => button(text).parentElement!.style.top;
+  const depth = () =>
+    target
+      .querySelector<HTMLElement>('.rr-controller')!
+      .style.getPropertyValue('--rr-marker-depth');
+  const mountRanges = (items: object[]) =>
+    mount({ features: { timeline: { markers: { items } } } });
+
+  it('take the first row below the track they fit in, and grow the controls by each row', async () => {
+    await mountRanges([
+      { id: 'a', timeOffset: 1000, endOffset: 4000, text: 'A' },
+      { id: 'b', timeOffset: 3000, endOffset: 6000, text: 'B' },
+      { id: 'c', timeOffset: 5000, endOffset: 8000, text: 'C' },
+    ]);
+    // B overlaps A, so it takes the second row. C starts after A ends.
+    expect(['A', 'B', 'C'].map(lineOf)).toEqual(['2px', '20px', '2px']);
+    // The default 576px replay, 80px of controls and two 18px rows.
+    expect(depth()).toBe('36px');
+    expect(target.querySelector<HTMLElement>('.rr-player')!.style.height).toBe(
+      `${576 + 80 + 36}px`,
+    );
+  });
+
+  it('grow the controls by four rows at most, the rest scrolling', async () => {
+    await mountRanges(
+      [0, 1, 2, 3, 4, 5].map((index) => ({
+        id: `r${index}`,
+        timeOffset: 1000,
+        endOffset: 6000,
+        text: `R${index}`,
+      })),
+    );
+    expect(lineOf('R5')).toBe(`${5 * 18 + 2}px`);
+    expect(depth()).toBe(`${4 * 18}px`);
+    expect(
+      target.querySelector<HTMLElement>('.rr-timeline-markers__rows-extent')!.style.height,
+    ).toBe(`${6 * 18}px`);
+  });
+
+  it('show their text along the bar', async () => {
+    await mountRanges([
+      { id: 'a', timeOffset: 1000, endOffset: 4000, text: 'Slow search' },
+    ]);
+    expect(
+      button('Slow search').querySelector('.rr-custom-event__range-title')!
+        .textContent,
+    ).toBe('Slow search');
+  });
+
+  it('sit just under the track while no point markers show', async () => {
+    // A recording with nothing that shows as a point marker.
+    const events = [
+      recording[0],
+      {
+        type: EventType.IncrementalSnapshot,
+        timestamp: start + 10000,
+        data: {
+          source: IncrementalSource.MouseMove,
+          positions: [{ x: 0, y: 0, id: 1, timeOffset: 0 }],
+        },
+      },
+    ] as eventWithTime[];
+    await mount({
+      events,
+      features: {
+        timeline: {
+          markers: {
+            items: [{ id: 'a', timeOffset: 1000, endOffset: 4000, text: 'A' }],
+          },
+        },
+      },
+    });
+    const lane = () => markerLayer().style.getPropertyValue('--rr-marker-lane');
+    expect(lane()).toBe('4px');
+    expect(depth()).toBe('2px');
+    player.setTimelineMarkers([
+      { id: 'a', timeOffset: 1000, endOffset: 4000, text: 'A' },
+      { id: 'p', timeOffset: 8000, text: 'Point' },
+    ]);
+    await tick();
+    expect(lane()).toBe('20px');
+    expect(depth()).toBe('18px');
+  });
+
+  it('write their text dark on light bars and light on dark ones', async () => {
+    await mountRanges([
+      { id: 'a', timeOffset: 1000, endOffset: 3000, text: 'Light', color: '#fdba74' },
+      { id: 'b', timeOffset: 4000, endOffset: 6000, text: 'Dark', color: 'rgb(30, 58, 138)' },
+      // Nearly clear, so the white controls show through.
+      { id: 'c', timeOffset: 7000, endOffset: 9000, text: 'Faint', color: 'rgba(0, 0, 0, 0.05)' },
+    ]);
+    const dark = (text: string) =>
+      button(text)
+        .querySelector('.rr-custom-event__range-title')!
+        .classList.contains('rr-custom-event__range-title--dark');
+    expect([dark('Light'), dark('Dark'), dark('Faint')]).toEqual([true, false, true]);
+    player.setTimelineMarkers([
+      { id: 'a', timeOffset: 1000, endOffset: 3000, text: 'Light', color: '#1e3a8a' },
+    ]);
+    await tick();
+    expect(dark('Light')).toBe(false);
+  });
+
+  it('let the pointer cross a range on the way to another range\'s panel', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.useFakeTimers();
+    try {
+      await mountRanges([
+        { id: 'a', timeOffset: 1000, endOffset: 6000, text: 'Outer' },
+        { id: 'b', timeOffset: 2000, endOffset: 5000, text: 'Inner' },
+      ]);
+      const panel = () => target.querySelector<HTMLElement>('[role="tooltip"]');
+      const fire = (text: string, type: string) =>
+        button(text).dispatchEvent(new MouseEvent(type));
+      // Inner sits in the second row, so its panel above the track lies
+      // past Outer.
+      fire('Inner', 'mouseenter');
+      await tick();
+      fire('Inner', 'mouseleave');
+      fire('Outer', 'mouseenter');
+      fire('Outer', 'mouseleave');
+      panel()!.dispatchEvent(new MouseEvent('mouseenter'));
+      vi.advanceTimersByTime(1000);
+      await tick();
+      expect(panel()!.textContent).toContain('Inner');
+      // A pointer that stays on the crossed range shows its own panel.
+      panel()!.dispatchEvent(new MouseEvent('mouseleave'));
+      fire('Outer', 'mouseenter');
+      vi.advanceTimersByTime(300);
+      await tick();
+      expect(panel()!.textContent).toContain('Outer');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('move a range that would cover a point placed with them to the next row', async () => {
+    const features = (placement: 'ranges' | 'below') => ({
+      timeline: {
+        markers: {
+          kinds: { tag: { label: 'Tags', placement } },
+          items: [
+            { id: 't', kind: 'tag', timeOffset: 3000, text: 'Moment' },
+            { id: 'r', kind: 'tag', timeOffset: 2000, endOffset: 6000, text: 'Section' },
+          ],
+        },
+      },
+    });
+    const row = () =>
+      target.querySelector<HTMLElement>('[aria-label="Tags: Section"]')!
+        .parentElement!.style.top;
+    await mount({ features: features('ranges') });
+    expect(row()).toBe('20px');
+    expect(depth()).toBe('36px');
+    // A point below the track leaves the first row to the range.
+    player.$set({ features: features('below') });
+    await tick();
+    expect(row()).toBe('2px');
+  });
+
+  it('scroll points placed with them together with the bars', async () => {
+    await mount({
+      features: {
+        timeline: {
+          markers: {
+            kinds: { tag: { label: 'Tags', placement: 'ranges' as const } },
+            items: [{ id: 't', kind: 'tag', timeOffset: 1000, text: 'Moment' }],
+          },
+        },
+      },
+    });
+    expect(
+      target
+        .querySelector('[aria-label="Tags: Moment"]')!
+        .closest('.rr-timeline-markers__rows-content'),
+    ).not.toBeNull();
+  });
+
+  it('keep a range at or past the end in view, at its minimum width', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    await mountRanges([
+      { id: 'late', timeOffset: 12000, endOffset: 14000, text: 'Late' },
+    ]);
+    const bar = button('Late').parentElement!;
+    // 8px of 1000px, ending at the end of the timeline.
+    expect(parseFloat(bar.style.left)).toBeCloseTo(99.2);
+    expect(parseFloat(bar.style.width)).toBeCloseTo(0.8);
+  });
+
+  it("hold a kind's points placed with them, even with no ranges", async () => {
+    await mount({
+      features: {
+        timeline: {
+          markers: {
+            kinds: { tag: { label: 'Tags', placement: 'ranges' as const } },
+            items: [{ id: 't', kind: 'tag', timeOffset: 1000, text: 'Moment' }],
+          },
+        },
+      },
+    });
+    expect(
+      target
+        .querySelector('[aria-label="Tags: Moment"]')!
+        .parentElement!.classList.contains('rr-custom-event-container--ranges'),
+    ).toBe(true);
+    expect(depth()).toBe('18px');
+    player.setTimelineMarkers([]);
+    await tick();
+    expect(depth()).toBe('0px');
+  });
 });
 
 describe("a stack's list", () => {
@@ -1352,6 +1630,775 @@ describe('the panel as the markers change', () => {
     });
     button('A').click();
     expect(goto).not.toHaveBeenCalled();
+  });
+});
+
+describe('marker kinds', () => {
+  const kinds = {
+    chapter: { label: 'Chapters', display: 'chapter' as const },
+    pageview: {
+      label: 'Page views',
+      color: '#378add',
+      display: 'dot' as const,
+    },
+    error: { label: 'Errors', color: '#e24b4a', hidden: true },
+  };
+  const items = [
+    {
+      id: 'c1',
+      kind: 'chapter',
+      timeOffset: 0,
+      endOffset: 4000,
+      text: 'Browse',
+    },
+    {
+      id: 'c2',
+      kind: 'chapter',
+      timeOffset: 4000,
+      endOffset: 10000,
+      text: 'Checkout',
+    },
+    { id: 'p1', kind: 'pageview', timeOffset: 1000, text: '/home' },
+    { id: 'e1', kind: 'error', timeOffset: 6000, text: 'TypeError' },
+    { id: 'n1', timeOffset: 8000, text: 'Plain note' },
+  ];
+  const mountKinds = (props: object = {}) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    return mount({
+      features: { toolbar: true, timeline: { markers: { items, kinds } } },
+      ...props,
+    });
+  };
+  const switches = () =>
+    [
+      ...target.querySelectorAll<HTMLInputElement>(
+        '.rr-toolbar [role="switch"]',
+      ),
+    ].map((input) => [input.getAttribute('aria-label'), input.checked]);
+
+  it("place a kind's point markers below the track, on it or above it", async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    await mount({
+      features: {
+        timeline: {
+          markers: {
+            kinds: {
+              pageview: { label: 'Page views', placement: 'track' as const },
+              error: { label: 'Errors', placement: 'above' as const },
+            },
+            items: [
+              { id: 'p1', kind: 'pageview', timeOffset: 1000, text: '/home' },
+              { id: 'e1', kind: 'error', timeOffset: 1000, text: 'TypeError' },
+              { id: 'n1', timeOffset: 1000, text: 'Plain note' },
+            ],
+          },
+        },
+      },
+    });
+    const placementOf = (label: string) =>
+      [
+        ...target.querySelector(`[aria-label="${label}"]`)!.parentElement!
+          .classList,
+      ].find((name) => name.startsWith('rr-custom-event-container--'));
+    expect(placementOf('Page views: /home')).toBe(
+      'rr-custom-event-container--track',
+    );
+    expect(placementOf('Errors: TypeError')).toBe(
+      'rr-custom-event-container--above',
+    );
+    expect(placementOf('Timeline marker: Plain note')).toBe(
+      'rr-custom-event-container--below',
+    );
+    const room = () =>
+      target
+        .querySelector<HTMLElement>('.rr-controller')!
+        .style.getPropertyValue('--rr-marker-above');
+    expect(room()).toBe('20px');
+    target
+      .querySelector('[aria-label="Errors: TypeError"]')!
+      .dispatchEvent(new MouseEvent('mouseenter'));
+    await tick();
+    expect(
+      target
+        .querySelector<HTMLElement>('[role="tooltip"]')!
+        .style.getPropertyValue('--rr-marker-raised'),
+    ).toBe('20px');
+    target
+      .querySelector('[aria-label="Errors: TypeError"]')!
+      .dispatchEvent(new MouseEvent('mouseleave'));
+    target
+      .querySelector('[aria-label="Page views: /home"]')!
+      .dispatchEvent(new MouseEvent('mouseenter'));
+    await tick();
+    expect(
+      target
+        .querySelector<HTMLElement>('[role="tooltip"]')!
+        .style.getPropertyValue('--rr-marker-raised'),
+    ).toBe('');
+    player.setTimelineMarkers([
+      { id: 'p1', kind: 'pageview', timeOffset: 1000, text: '/home' },
+    ]);
+    await tick();
+    expect(room()).toBe('0px');
+  });
+
+  it('offer a switch per kind, the host kinds first, with hidden kinds off', async () => {
+    await mountKinds();
+    target
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .click();
+    await tick();
+    expect(
+      switches().filter(
+        ([label]) =>
+          label !== 'Activity graph' &&
+          !String(label).match(/^(Input|Scroll|Mouse|Clicks|Page changes)/),
+      ),
+    ).toEqual([
+      ['Timeline markers', true],
+      ['Chapters', true],
+      ['Page views', true],
+      ['Errors', false],
+      ['Notes', true],
+      ['Custom events', true],
+    ]);
+    const error = () =>
+      target.querySelector('[aria-label="Errors: TypeError"]');
+    expect(error()).toBeNull();
+    target
+      .querySelector<HTMLInputElement>('[role="switch"][aria-label="Errors"]')!
+      .click();
+    await tick();
+    expect(error()).not.toBeNull();
+    target
+      .querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Page views"]',
+      )!
+      .click();
+    await tick();
+    expect(target.querySelector('[aria-label="Page views: /home"]')).toBeNull();
+    target
+      .querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Timeline markers"]',
+      )!
+      .click();
+    await tick();
+    expect(
+      target.querySelectorAll('.rr-timeline-markers .rr-custom-event'),
+    ).toHaveLength(0);
+    expect(
+      target.querySelector('[role="switch"][aria-label="Chapters"]'),
+    ).toBeNull();
+    target
+      .querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Timeline markers"]',
+      )!
+      .click();
+    await tick();
+    expect(target.querySelector('[aria-label="Page views: /home"]')).toBeNull();
+    expect(
+      target.querySelector('[aria-label="Errors: TypeError"]'),
+    ).not.toBeNull();
+  });
+
+  it('give markers their kind’s label, color and look, unless they set their own', async () => {
+    await mountKinds({ features: { timeline: { markers: { items, kinds } } } });
+    const pageview = target.querySelector<HTMLButtonElement>(
+      '[aria-label="Page views: /home"]',
+    )!;
+    const tick0 = pageview.querySelector<HTMLElement>(
+      '.rr-custom-event__tick',
+    )!;
+    expect(tick0.classList.contains('rr-custom-event__tick--dot')).toBe(true);
+    expect(tick0.style.background).toBe('#378add');
+    expect(
+      target.querySelector('[aria-label="Errors: TypeError"]'),
+    ).not.toBeNull();
+    expect(
+      target.querySelector('[aria-label="Timeline marker: Plain note"]'),
+    ).not.toBeNull();
+  });
+
+  it('draw chapters as segments of the track, named by the seek preview', async () => {
+    await mount({
+      features: { timeline: { seekPreview: true, markers: { items, kinds } } },
+    });
+    const segments = [
+      ...target.querySelectorAll<HTMLElement>('.rr-timeline-markers__chapter'),
+    ];
+    expect(segments).toHaveLength(2);
+    expect(
+      target.querySelector('.rr-timeline-markers__chapter button'),
+    ).toBeNull();
+    expect(
+      target.querySelector('.rr-timeline-markers__rows-content'),
+    ).toBeNull();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      width: 1000,
+      top: 0,
+      height: 12,
+    } as DOMRect);
+    target.querySelector('.rr-progress')!.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: 500,
+        pointerType: 'mouse',
+        bubbles: true,
+      }),
+    );
+    await tick();
+    expect(
+      target.querySelector(
+        '.rr-progress > .rr-seek-preview .rr-seek-preview__title',
+      )?.textContent,
+    ).toBe('Checkout');
+    expect(
+      segments.map((segment) =>
+        segment.classList.contains('rr-timeline-markers__chapter--hovered'),
+      ),
+    ).toEqual([false, true]);
+  });
+
+  it('name every chapter for screen readers, without the toolbar or room for a title', async () => {
+    // A narrow track leaves no room for titles.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(40);
+    await mount({ features: { timeline: { markers: { items, kinds } } } });
+    expect(target.querySelector('.rr-timeline-markers__chapter-title')).toBeNull();
+    expect(
+      [...target.querySelectorAll('.rr-timeline-markers__chapter-name')].map((name) => name.textContent),
+    ).toEqual(['Chapters: Browse', 'Chapters: Checkout']);
+  });
+
+  it('give a chapter inside another the title and the highlight there', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    await mount({
+      features: {
+        timeline: {
+          seekPreview: true,
+          markers: {
+            kinds,
+            items: [
+              { id: 'a', kind: 'chapter', timeOffset: 0, endOffset: 10000, text: 'Whole' },
+              { id: 'b', kind: 'chapter', timeOffset: 2000, endOffset: 4000, text: 'Inner' },
+            ],
+          },
+        },
+      },
+    });
+    const titles = [
+      ...target.querySelectorAll<HTMLElement>('.rr-timeline-markers__chapter-title'),
+    ].map((title) => [title.textContent, title.style.left, title.style.width]);
+    expect(titles).toEqual([
+      ['Whole', '0%', '20%'],
+      ['Inner', '20%', '20%'],
+    ]);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      width: 1000,
+      top: 0,
+      height: 12,
+    } as DOMRect);
+    target.querySelector('.rr-progress')!.dispatchEvent(
+      new PointerEvent('pointermove', { clientX: 300, pointerType: 'mouse', bubbles: true }),
+    );
+    await tick();
+    expect(
+      [...target.querySelectorAll('.rr-timeline-markers__chapter')].map((segment) =>
+        segment.classList.contains('rr-timeline-markers__chapter--hovered'),
+      ),
+    ).toEqual([false, true]);
+  });
+
+  it('make room above the track for the titles of chapters alone', async () => {
+    const chaptersOnly = (chapterTitles?: object) =>
+      mount({
+        features: {
+          timeline: {
+            markers: {
+              kinds,
+              ...(chapterTitles ? { chapterTitles } : {}),
+              items: [
+                { id: 'a', kind: 'chapter', timeOffset: 0, endOffset: 4000, text: 'Browse' },
+                { id: 'b', kind: 'chapter', timeOffset: 4000, endOffset: 10000, text: 'Checkout' },
+              ],
+            },
+          },
+        },
+      });
+    const raised = () =>
+      target.querySelector('.rr-timeline')!.classList.contains('rr-timeline--raised');
+    await chaptersOnly();
+    expect(raised()).toBe(true);
+    player.$destroy();
+    await chaptersOnly({ timeline: false });
+    expect(raised()).toBe(false);
+  });
+
+  describe('chapter titles', () => {
+    const titles = () =>
+      [
+        ...target.querySelectorAll<HTMLElement>(
+          '.rr-timeline-markers__chapter-title',
+        ),
+      ].map((title) => [
+        title.textContent,
+        title.classList.contains('current'),
+      ]);
+    const chapterButton = () =>
+      target.querySelector('.rr-toolbar button[aria-label^="Chapters"]');
+    const room = () =>
+      target
+        .querySelector<HTMLElement>('.rr-controller')!
+        .style.getPropertyValue('--rr-marker-above');
+    const mountTitles = (chapterTitles?: object, trackWidth = 1000) => {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(
+        trackWidth,
+      );
+      return mount({
+        features: {
+          toolbar: true,
+          timeline: { markers: { items, kinds, chapterTitles } },
+        },
+      });
+    };
+
+    it('title each chapter above the track and name the current one in the toolbar', async () => {
+      await mountTitles();
+      expect(titles()).toEqual([
+        ['Browse', true],
+        ['Checkout', false],
+      ]);
+      expect(chapterButton()).not.toBeNull();
+      expect(room()).toBe('16px');
+      player.goto(5000, false);
+      await tick();
+      expect(titles()).toEqual([
+        ['Browse', false],
+        ['Checkout', true],
+      ]);
+    });
+
+    it('leave out a title too narrow to read', async () => {
+      // Browse spans 40% of a 100px track, under the 48px a title needs.
+      await mountTitles(undefined, 100);
+      expect(titles().map(([text]) => text)).toEqual(['Checkout']);
+    });
+
+    it('turn the titles on the timeline off on their own', async () => {
+      await mountTitles({ timeline: false });
+      expect(titles()).toEqual([]);
+      expect(room()).toBe('0px');
+      expect(chapterButton()).not.toBeNull();
+    });
+
+    it('turn the chapter in the toolbar off on its own', async () => {
+      await mountTitles({ toolbar: false });
+      expect(chapterButton()).toBeNull();
+      expect(titles().map(([text]) => text)).toEqual(['Browse', 'Checkout']);
+    });
+  });
+
+  it('name the chapter alone in a seek preview without the time', async () => {
+    await mount({
+      features: {
+        timeline: {
+          seekPreview: { time: false },
+          markers: {
+            items: [
+              {
+                id: 'c1',
+                kind: 'chapter',
+                timeOffset: 0,
+                endOffset: 4000,
+                text: 'Browse',
+              },
+            ],
+            kinds,
+          },
+        },
+      },
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      width: 1000,
+      top: 0,
+      height: 12,
+    } as DOMRect);
+    const hover = async (x: number) => {
+      target.querySelector('.rr-progress')!.dispatchEvent(
+        new PointerEvent('pointermove', {
+          clientX: x,
+          pointerType: 'mouse',
+          bubbles: true,
+        }),
+      );
+      await tick();
+    };
+    const preview = () =>
+      target.querySelector('.rr-progress > .rr-seek-preview');
+    await hover(200);
+    expect(preview()).not.toBeNull();
+    expect(preview()!.querySelector('.rr-seek-preview__box')?.textContent).toBe(
+      'Browse',
+    );
+    expect(preview()!.querySelector('.rr-seek-preview__time')).toBeNull();
+    await hover(800);
+    expect(preview()).not.toBeNull();
+    expect(preview()!.querySelector('.rr-seek-preview__box')).toBeNull();
+  });
+
+  it('thicken the chapter under the pointer without the seek preview', async () => {
+    // The documented chapter setup, with seekPreview left out.
+    await mount({ features: { timeline: { markers: { items, kinds } } } });
+    const segments = [
+      ...target.querySelectorAll<HTMLElement>('.rr-timeline-markers__chapter'),
+    ];
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      width: 1000,
+      top: 0,
+      height: 12,
+    } as DOMRect);
+    target.querySelector('.rr-progress')!.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: 500,
+        pointerType: 'mouse',
+        bubbles: true,
+      }),
+    );
+    await tick();
+    expect(
+      segments.map((segment) =>
+        segment.classList.contains('rr-timeline-markers__chapter--hovered'),
+      ),
+    ).toEqual([false, true]);
+    expect(target.querySelector('.rr-seek-preview')).toBeNull();
+    target
+      .querySelector('.rr-progress')!
+      .dispatchEvent(new PointerEvent('pointerleave'));
+    await tick();
+    expect(
+      segments.some((segment) =>
+        segment.classList.contains('rr-timeline-markers__chapter--hovered'),
+      ),
+    ).toBe(false);
+  });
+
+  it('name the chapter that still covers the playhead past a shorter one inside it', async () => {
+    await mount({
+      features: {
+        toolbar: true,
+        timeline: {
+          markers: {
+            kinds,
+            items: [
+              { id: 'a', kind: 'chapter', timeOffset: 0, endOffset: 10000, text: 'Whole' },
+              { id: 'b', kind: 'chapter', timeOffset: 2000, endOffset: 4000, text: 'Inner' },
+            ],
+          },
+        },
+      },
+    });
+    const current = () =>
+      target
+        .querySelector('.rr-toolbar button[aria-label^="Chapters"]')!
+        .getAttribute('aria-label');
+    player.goto(3000, false);
+    await tick();
+    expect(current()).toBe('Chapters, current: Inner');
+    player.goto(5000, false);
+    await tick();
+    expect(current()).toBe('Chapters, current: Whole');
+  });
+
+  it('name the chapter the playhead is in beside the time, and go to the start of a picked one', async () => {
+    const selected: TimelineMarkerSelection[] = [];
+    await mount({
+      features: {
+        toolbar: true,
+        timeline: {
+          markers: {
+            items,
+            kinds,
+            onSelect: (selection: TimelineMarkerSelection) =>
+              selected.push(selection),
+          },
+        },
+      },
+    });
+    const trigger = () =>
+      target.querySelector<HTMLButtonElement>(
+        '.rr-toolbar button[aria-label^="Chapters"]',
+      )!;
+    expect(trigger().getAttribute('aria-label')).toBe(
+      'Chapters, current: Browse',
+    );
+    expect(trigger().textContent).toBe('Browse');
+    player.goto(5000, false);
+    await tick();
+    expect(trigger().getAttribute('aria-label')).toBe(
+      'Chapters, current: Checkout',
+    );
+    trigger().click();
+    await tick();
+    const rows = [
+      ...target.querySelectorAll<HTMLButtonElement>(
+        '.rr-control-panel .rr-chapter',
+      ),
+    ];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      '00:00Browse',
+      '00:04Checkout',
+    ]);
+    expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual([
+      null,
+      'true',
+    ]);
+    rows[0].click();
+    await tick();
+    expect(selected.map(({ id, kind }) => [id, kind])).toEqual([
+      ['c1', 'chapter'],
+    ]);
+    expect(target.querySelector('.rr-control-panel')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+    expect(trigger().getAttribute('aria-label')).toBe(
+      'Chapters, current: Browse',
+    );
+  });
+
+  it('keep a long chapter title within the track, the time still shown', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    await mount({
+      features: {
+        timeline: {
+          seekPreview: true,
+          markers: {
+            kinds,
+            items: [
+              {
+                id: 'c',
+                kind: 'chapter',
+                timeOffset: 0,
+                endOffset: 10000,
+                text: 'A very long chapter title '.repeat(8),
+              },
+            ],
+          },
+        },
+      },
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      width: 300,
+      top: 0,
+      height: 12,
+    } as DOMRect);
+    target.querySelector('.rr-progress')!.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: 150,
+        pointerType: 'mouse',
+        bubbles: true,
+      }),
+    );
+    await tick();
+    await tick();
+    const box = target.querySelector<HTMLElement>(
+      '.rr-progress > .rr-seek-preview .rr-seek-preview__box',
+    )!;
+    expect(box.style.maxWidth).toBe('300px');
+    expect(box.querySelector('.rr-seek-preview__time')?.textContent).toMatch(
+      /^\d\d:\d\d$/,
+    );
+  });
+
+  it('hide the markers of a kind declared hidden after they show', async () => {
+    const features = (kinds: object) => ({
+      toolbar: true,
+      timeline: {
+        markers: {
+          kinds,
+          items: [{ id: 'e', kind: 'error', timeOffset: 4000, text: 'TypeError' }],
+        },
+      },
+    });
+    await mount({ features: features({}) });
+    const marker = () => target.querySelector('[aria-label$=": TypeError"]');
+    expect(marker()).not.toBeNull();
+    player.$set({ features: features({ error: { label: 'Errors', hidden: true } }) });
+    await tick();
+    expect(marker()).toBeNull();
+  });
+
+  it('offer a way back on for a sole kind that starts hidden', async () => {
+    await mount({
+      // No recorded notes or custom events: the host's kind is the only one.
+      events: [
+        ...recording.filter(
+          (event) =>
+            event.type !== EventType.Annotation &&
+            event.type !== EventType.Custom,
+        ),
+        {
+          type: EventType.IncrementalSnapshot,
+          timestamp: start + 10000,
+          data: {
+            source: 1,
+            positions: [{ x: 1, y: 1, id: 1, timeOffset: 0 }],
+          },
+        } as eventWithTime,
+      ],
+      features: {
+        toolbar: true,
+        timeline: {
+          markers: {
+            kinds: { error: { label: 'Errors', hidden: true } },
+            items: [
+              { id: 'e', kind: 'error', timeOffset: 4000, text: 'TypeError' },
+            ],
+          },
+        },
+      },
+    });
+    target
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .click();
+    await tick();
+    const errors = target.querySelector<HTMLInputElement>(
+      '[role="switch"][aria-label="Errors"]',
+    );
+    expect(errors?.checked).toBe(false);
+    errors!.click();
+    await tick();
+    expect(
+      target.querySelector('[aria-label="Errors: TypeError"]'),
+    ).not.toBeNull();
+    expect(target.querySelector('[role="switch"][aria-label="Errors"]')).toBe(
+      errors,
+    );
+  });
+
+  it('keep the switch of a kind the viewer hid when the other kinds go away', async () => {
+    await mount({
+      events: [
+        ...recording.filter(
+          (event) =>
+            event.type !== EventType.Annotation &&
+            event.type !== EventType.Custom,
+        ),
+        {
+          type: EventType.IncrementalSnapshot,
+          timestamp: start + 10000,
+          data: {
+            source: 1,
+            positions: [{ x: 1, y: 1, id: 1, timeOffset: 0 }],
+          },
+        } as eventWithTime,
+      ],
+      features: {
+        toolbar: true,
+        timeline: {
+          markers: {
+            kinds: { a: { label: 'Alpha' }, b: { label: 'Beta' } },
+            items: [
+              { id: 'a1', kind: 'a', timeOffset: 3000, text: 'A' },
+              { id: 'b1', kind: 'b', timeOffset: 6000, text: 'B' },
+            ],
+          },
+        },
+      },
+    });
+    target
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .click();
+    await tick();
+    const alpha = () =>
+      target.querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Alpha"]',
+      );
+    alpha()!.click();
+    await tick();
+    player.setTimelineMarkers([
+      { id: 'a1', kind: 'a', timeOffset: 3000, text: 'A' },
+    ]);
+    await tick();
+    expect(alpha()?.checked).toBe(false);
+    const sw = alpha()!;
+    sw.click();
+    await tick();
+    expect(target.querySelector('[aria-label="Alpha: A"]')).not.toBeNull();
+    expect(alpha()).toBe(sw);
+  });
+
+  it('make room in a stack for dots, wider than ticks and wider still when active', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    await mount({
+      features: {
+        timeline: {
+          markers: {
+            kinds,
+            active: 'p2',
+            items: ['p1', 'p2', 'p3'].map((id) => ({
+              id,
+              kind: 'pageview',
+              timeOffset: 5000,
+              text: id,
+            })),
+          },
+        },
+      },
+    });
+    const stack = target.querySelector<HTMLButtonElement>(
+      '[aria-label="3 timeline markers: p1"], [aria-label^="3 "]',
+    )!;
+    // Two 7px dots, a 10px active one and two 2px gaps.
+    expect(stack.parentElement!.style.width).toBe('28px');
+    expect(stack.querySelectorAll('.rr-custom-event__tick--dot')).toHaveLength(
+      3,
+    );
+  });
+
+  it('keep host kinds apart from the built-in ones, whatever their names', async () => {
+    await mount({
+      features: {
+        toolbar: true,
+        timeline: {
+          markers: {
+            kinds: {
+              'builtin:notes': { label: 'Mine', hidden: true },
+              'rr-notes': { label: 'Also mine' },
+            },
+            items: [
+              { id: 'a', kind: 'builtin:notes', timeOffset: 3000, text: 'A' },
+              { id: 'b', kind: 'rr-notes', timeOffset: 6000, text: 'B' },
+            ],
+          },
+        },
+      },
+    });
+    target
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .click();
+    await tick();
+    expect(
+      ['Mine', 'Also mine', 'Notes'].map(
+        (label) =>
+          target.querySelector<HTMLInputElement>(
+            `[role="switch"][aria-label="${label}"]`,
+          )?.checked,
+      ),
+    ).toEqual([false, true, true]);
+    expect(target.querySelector('[aria-label="Mine: A"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Also mine: B"]')).not.toBeNull();
+  });
+
+  it('reject a kind that is not a string', async () => {
+    await mount();
+    expect(() =>
+      player.setTimelineMarkers([
+        { id: 'x', timeOffset: 1, text: 'X', kind: 3 as unknown as string },
+      ]),
+    ).toThrow(TypeError);
   });
 });
 

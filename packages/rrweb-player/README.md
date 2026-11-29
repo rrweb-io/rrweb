@@ -168,8 +168,9 @@ toolbar. It is off unless you turn it on.
 - A settings panel with Skip inactive and, when the recording has captions,
   a Captions switch that starts in the state `showCaptions` gives it.
 - A Timeline activity panel, shown when there is an activity graph or
-  markers. It has the activity graph switches and, when there are markers, a
-  Timeline markers switch.
+  markers. It has the activity graph switches and a Timeline markers switch,
+  with a switch for each kind of marker under it when there are several (see
+  Kinds of markers).
 - Fullscreen.
 
 The panels open on hover and stay open on click. They keep keyboard focus,
@@ -407,8 +408,8 @@ that action; returning a value or a Promise does not cancel it.
 The player groups points less than 9 pixels from the first point of each group,
 recalculating on resize. Markers follow the timeline's mapping, so with
 `compressInactive` they sit where the compressed timeline draws their time.
-The toolbar's Timeline markers switch hides every marker, yours included; its
-Captions switch hides captions only. With `features.timeline.markers` set, recorded custom events show as
+The toolbar's Timeline markers switch hides every marker, and the switches
+under it hide one kind each; its Captions switch hides captions only. With `features.timeline.markers` set, recorded custom events show as
 markers too, labelled with their tag and colored by `tags`; without it they
 stay small bars. Markers hang just below the track, clear of the activity
 graph and its click marks above it. A stack of up to three shows each as a thin tick
@@ -424,6 +425,75 @@ and down arrows, Page Up, Page Down, Home and End scroll its preview. Recorded a
 but replacing external markers never removes recorded annotations or alters the
 recording's event order or evidence indexes. The player does not turn markers
 into captions, infer narration steps, or store application evidence links.
+
+### Range markers
+
+A marker with an `endOffset` covers a section of the recording instead of a
+point: a bar from `timeOffset` to `endOffset`, in rows below the point markers,
+with its `text` along the bar. Each range takes the first row it fits in, so
+ranges that overlap sit in rows of their own, and the controls grow by a row
+each time one is needed, up to four rows; further rows scroll. Clicking a range selects it like a point marker.
+
+### Kinds of markers
+
+Give your markers a `kind` and describe each kind in `markers.kinds`. Each kind
+gets its own switch under Timeline markers in the toolbar's Timeline activity
+panel, with a swatch in its color and shape, and its label and color apply to
+its markers unless they set their own:
+
+```ts
+features: {
+  toolbar: true,
+  timeline: {
+    markers: {
+      kinds: {
+        chapter: { label: 'Chapters', display: 'chapter' },
+        pageview: { label: 'Page views', color: '#378add', display: 'dot' },
+        error: { label: 'Errors', color: '#e24b4a', hidden: true },
+      },
+      items: [
+        { id: 'c1', kind: 'chapter', timeOffset: 0, endOffset: 40000, text: 'Browse' },
+        { id: 'p1', kind: 'pageview', timeOffset: 1200, text: '/pricing' },
+        { id: 'e1', kind: 'error', timeOffset: 18000, text: 'TypeError' },
+      ],
+    },
+  },
+},
+```
+
+`display` sets how a kind's markers are drawn:
+
+- `tick`, the default: a thin tick below the track.
+- `dot`: a small circle, so the kind reads apart from ticks by shape.
+- `chapter`: the kind's range markers part the track into segments, each
+  titled above its segment. A title is cut short to its segment and left out
+  when the segment is too narrow to read it, and the current chapter's title
+  is bold. The segment under the pointer thickens, and the seek
+  preview names it. With `seekPreview: { time: false }`, the seek preview shows
+  the chapter name alone. With `features.toolbar`, the name of the chapter being
+  played shows beside the time; it opens a list of the chapters, and picking
+  one goes to its start (through `onSelect`, like any marker), playing or
+  paused as before. Segments
+  take the track's own colors, so a chapter kind's `color` shows only in its
+  switch.
+
+`features.timeline.markers.chapterTitles` turns either place a chapter's name
+shows off on its own: `{ toolbar: false }` leaves the name out of the toolbar,
+and `{ timeline: false }` leaves the titles off the timeline.
+
+`placement` sets where a kind's point markers sit: `below` the track (the
+default), on the `track`, centered on its line, `above` it, or in the first row
+of range markers (`ranges`), for example to keep the points and sections a viewer
+tags together. Markers above the track share that space with the activity
+graph and the seek preview, which cover them while they show. Markers stack
+only with others in the same place. A point in the first range row keeps its
+spot there, and a range that would cover it takes a row below.
+
+`hidden: true` starts a kind switched off in the toolbar; without the toolbar
+every kind shows. Markers without a known kind, and recorded notes, are Notes,
+and recorded custom events are Custom events. The switches for each kind show
+when there is more than one kind. Markers of
+different kinds less than 9 pixels apart still share a stack.
 
 ## Methods on the rrwebPlayer component
 

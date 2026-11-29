@@ -494,7 +494,7 @@ it('drops the seek preview when the controller is hidden and shown again', async
   expect(target.querySelector('.rr-seek-preview__box')).toBeNull();
 });
 
-it('drops the seek preview when the track resizes and keeps its box on the track', async () => {
+it('drops the seek preview when the track resizes and keeps its time centered on the line', async () => {
   // The track and the marker layer each observe their size.
   const callbacks: (() => void)[] = [];
   const resized = () => callbacks.forEach((callback) => callback());
@@ -538,22 +538,13 @@ it('drops the seek preview when the track resizes and keeps its box on the track
       target.querySelector<HTMLElement>('.rr-seek-preview')!.style.left;
     move(0);
     await tick();
-    expect([anchor(), box()!.style.transform]).toEqual([
-      '0%',
-      'translateX(0%)',
-    ]);
+    expect([anchor(), box()!.style.transform]).toEqual(['0%', '']);
     move(150);
     await tick();
-    expect([anchor(), box()!.style.transform]).toEqual([
-      '25%',
-      'translateX(-25%)',
-    ]);
+    expect([anchor(), box()!.style.transform]).toEqual(['25%', '']);
     move(600);
     await tick();
-    expect([anchor(), box()!.style.transform]).toEqual([
-      '100%',
-      'translateX(-100%)',
-    ]);
+    expect([anchor(), box()!.style.transform]).toEqual(['100%', '']);
     // The observer's first report is the size the track already had.
     resized();
     await tick();

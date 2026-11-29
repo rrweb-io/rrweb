@@ -10,7 +10,11 @@ import type {
   TimelineMarker,
 } from './features';
 
-export type { TimelineMarker, TimelineMarkerSelection } from './features';
+export type {
+  TimelineMarker,
+  TimelineMarkerKind,
+  TimelineMarkerSelection,
+} from './features';
 
 export type RRwebPlayerOptions = {
   target: HTMLElement;

@@ -77,6 +77,19 @@ export type PlayerFeatures = {
        * seeks to it. `preventDefault()` cancels the seek.
        */
       onSelect?: (selection: TimelineMarkerSelection) => void;
+      /**
+       * Configure toolbar visibility, label, color and placement by kind. Recorded notes
+       * and unknown kinds use Notes.
+       */
+      kinds?: Record<string, TimelineMarkerKind>;
+      /**
+       * Where chapter names show, both on unless turned off: `toolbar` names
+       * the chapter being played beside the time, and opens the list of
+       * chapters; `timeline` titles each chapter above its segment of the
+       * track. The seek preview names the chapter under the pointer either
+       * way.
+       */
+      chapterTitles?: { toolbar?: boolean; timeline?: boolean };
     };
   };
 };
@@ -87,11 +100,19 @@ export type TimelineMarker = {
   id: string;
   /** Milliseconds from recording start, matching goto(). Must be finite and nonnegative. */
   timeOffset: number;
+  /**
+   * Makes this a range marker covering a section of the recording: where it
+   * ends, in milliseconds from recording start. Must be greater than
+   * `timeOffset`. Leave it out for a point marker.
+   */
+  endOffset?: number;
   text: string;
   /** Accessible name and panel heading. Defaults to "Timeline marker". */
   label?: string;
-  /** A CSS color. Defaults to `markers.color`. */
+  /** A CSS color. Defaults to its kind's color, then `markers.color`. */
   color?: string;
+  /** A key in `markers.kinds`, for its switch, label, color and look. */
+  kind?: string;
 };
 
 /** Delivered synchronously before default seeking; cancel to implement your own action. */
@@ -99,6 +120,29 @@ export type TimelineMarkerSelection = Readonly<TimelineMarker> & {
   readonly source: 'recorded' | 'external';
   readonly defaultPrevented: boolean;
   preventDefault(): void;
+};
+
+export type TimelineMarkerKind = {
+  /** The name of its switch in the toolbar, such as "Errors". */
+  label: string;
+  /** Its markers' color unless they set their own. */
+  color?: string;
+  /**
+   * How its markers are drawn: `tick` (the default) or `dot` for points, or
+   * `chapter` to draw its range markers as segments of the track, with the
+   * current chapter named in the toolbar.
+   */
+  display?: 'tick' | 'dot' | 'chapter';
+  /**
+   * Where its point markers sit: `below` the track (the default), on the
+   * `track`, centered on its line, `above` it, or in the first row of
+   * range markers below the others (`ranges`). Markers above the track share that
+   * space with the activity graph and the seek preview, which cover them
+   * while they show.
+   */
+  placement?: 'below' | 'track' | 'above' | 'ranges';
+  /** Starts switched off in the toolbar. Viewers can switch it on. */
+  hidden?: boolean;
 };
 
 /** A download the host provides, opened from the toolbar's Download menu. */

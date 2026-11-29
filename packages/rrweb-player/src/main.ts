@@ -56,4 +56,8 @@ export type {
   JumpEvent,
   ActivityLayer,
 } from './features';
-export type { TimelineMarker, TimelineMarkerSelection } from './types';
+export type {
+  TimelineMarker,
+  TimelineMarkerKind,
+  TimelineMarkerSelection,
+} from './types';

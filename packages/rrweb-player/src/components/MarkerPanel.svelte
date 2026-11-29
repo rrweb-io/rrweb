@@ -11,14 +11,18 @@
   export let active: ActiveMarker;
   export let defaultColor: string;
   export let element: HTMLDivElement | undefined = undefined;
+  /** How much higher it sits, above markers placed above the track, in pixels. */
+  export let raised = 0;
   $: mode = presentation === 'list' ? 'list' : 'preview';
   $: interactive = presentation !== 'focused-preview';
 
-  const dispatch = createEventDispatcher<{ choose: DisplayTimelineMarker }>();
+  const dispatch = createEventDispatcher<{
+    choose: DisplayTimelineMarker;
+  }>();
   $: alignment = position < 20 ? 'left' : position > 80 ? 'right' : 'center';
 </script>
 
-<!-- Keep focus in the list on press so selecting a marker cannot reopen its preview. -->
+<!-- Keep focus in the panel on press so removing or selecting a marker cannot reopen its preview. -->
 <!-- svelte-ignore a11y-no-noninteractive-tabindex a11y-no-static-element-interactions -->
 <div
   bind:this={element}
@@ -27,17 +31,18 @@
   class:left={alignment === 'left'}
   class:right={alignment === 'right'}
   style:left={`${position}%`}
+  style:--rr-marker-raised={raised ? `${raised}px` : undefined}
   role={mode === 'list' ? 'dialog' : 'tooltip'}
   aria-label={groupLabel(markers)}
   tabindex={mode === 'list' ? -1 : undefined}
   on:mouseenter
   on:mouseleave
 >
-  {#if markers.length === 1}<strong>{groupLabel(markers)}</strong>{/if}
-  {#if markers.length === 1 && mode === 'preview'}
-    <span class="rr-custom-event__text">{markers[0].text}</span>
-  {:else}
-    {#each markers as item (markerKey(item))}
+  {#each markers as item (markerKey(item))}
+    <div
+      class="rr-custom-event__row"
+      class:rr-custom-event__row--current={isActive(item, active)}
+    >
       {#if mode === 'list'}
         <button
           type="button"
@@ -49,39 +54,37 @@
           on:click={() => dispatch('choose', item)}
         >
           <span class="rr-custom-event__choice-tick" style:background={item.color ?? defaultColor} />
-          <span class="rr-custom-event__choice-text">
-            <strong>{markerLabel(item)}</strong>
-            <span class="rr-custom-event__text">{item.text}</span>
-          </span>
+          <strong class="rr-custom-event__title">{markerLabel(item)}</strong>
           {#if isActive(item, active)}<span class="rr-custom-event__current">Current</span>{/if}
+          <span class="rr-custom-event__text">{item.text}</span>
         </button>
       {:else}
         <div class="rr-custom-event__choice" aria-current={isActive(item, active) ? 'true' : undefined}>
           <span class="rr-custom-event__choice-tick" style:background={item.color ?? defaultColor} />
-          <span class="rr-custom-event__choice-text">
-            <strong>{markerLabel(item)}</strong>
-            <span class="rr-custom-event__text">{item.text}</span>
-          </span>
+          <strong class="rr-custom-event__title">{markerLabel(item)}</strong>
           {#if isActive(item, active)}<span class="rr-custom-event__current">Current</span>{/if}
+          <span class="rr-custom-event__text">{item.text}</span>
         </div>
       {/if}
-    {/each}
-  {/if}
+    </div>
+  {/each}
 </div>
 
 <style>
   /* One panel for every marker, a fixed gap above the track, clear of the
-     playhead and the ends of a range. */
+     playhead and the ends of a range. It is as wide as its content, up to the
+     player's limit. */
   .rr-custom-event__timeline-marker-panel {
     position: absolute;
-    bottom: calc(100% + var(--rr-marker-panel-gap));
+    bottom: calc(100% + var(--rr-marker-panel-gap) + var(--rr-marker-raised, 0px));
     transform: translateX(-50%);
     z-index: 5;
-    width: var(--rr-timeline-marker-panel-width, 280px);
+    width: max-content;
+    max-width: var(--rr-timeline-marker-panel-width, 280px);
     max-height: var(--rr-timeline-marker-panel-height, 240px);
     overflow-y: auto;
     box-sizing: border-box;
-    padding: 12px 14px;
+    padding: 4px;
     border-radius: 6px;
     background: #242936;
     color: #fff;
@@ -97,18 +100,24 @@
   .rr-custom-event__timeline-marker-panel.left { transform: none; }
   .rr-custom-event__timeline-marker-panel.right { transform: translateX(-100%); }
 
-  .rr-custom-event__timeline-marker-panel strong { display: block; margin-bottom: 4px; }
-  .rr-custom-event__text { display: block; white-space: pre-wrap; }
-
+  .rr-custom-event__row { position: relative; border-radius: 4px; }
+  .rr-custom-event__row + .rr-custom-event__row { margin-top: 2px; }
+  .rr-custom-event__row:hover,
+  .rr-custom-event__row:focus-within { background: #343a49; }
+  .rr-custom-event__row--current,
+  .rr-custom-event__row--current:hover,
+  .rr-custom-event__row--current:focus-within { background: #4b5366; }
   .rr-custom-event__choice {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 8px;
+    grid-template-columns: 3px minmax(0, 1fr) auto;
+    grid-template-areas: 'tick title pill' 'tick text text';
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 2px;
     width: 100%;
     box-sizing: border-box;
     border: 0;
-    border-radius: 3px;
+    border-radius: 4px;
     padding: 8px;
     background: transparent;
     color: inherit;
@@ -116,24 +125,34 @@
     text-align: left;
   }
   button.rr-custom-event__choice { cursor: pointer; }
-  .rr-custom-event__choice + .rr-custom-event__choice { margin-top: 4px; }
-  button.rr-custom-event__choice:hover,
-  button.rr-custom-event__choice:focus-visible { background: #343a49; }
   /* The stronger fill distinguishes the current marker without relying on color. */
-  .rr-custom-event__choice[aria-current='true'] { background: #4b5366; }
   .rr-custom-event__choice-tick {
-    width: 4px;
-    height: 16px;
-    margin-top: 3px;
+    grid-area: tick;
+    align-self: stretch;
     border-radius: 2px;
   }
+  .rr-custom-event__title {
+    grid-area: title;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .rr-custom-event__text {
+    grid-area: text;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 18px;
+    white-space: pre-wrap;
+  }
   .rr-custom-event__current {
-    padding: 0 6px;
+    grid-area: pill;
+    padding: 2px 8px;
     border-radius: 9px;
     background: #fff;
     color: #242936;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
-    line-height: 18px;
+    line-height: 14px;
   }
 </style>

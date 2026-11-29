@@ -7,6 +7,8 @@
   export let active: ActiveMarker;
   export let defaultColor: string;
   export let expanded: boolean;
+  /** Where the stack sits: below the track, on it, or above it. */
+  export let placement: 'below' | 'track' | 'above' | 'ranges' = 'below';
 
   $: first = group.markers[0];
   $: stacked = group.markers.length > 1;
@@ -26,7 +28,11 @@
   $: more = layout.counted ? group.markers.length - ticks.length : 0;
 </script>
 
-<div class="rr-custom-event-container" style:left={`${group.position}%`} style:width={`${hitWidth}px`}>
+<div
+  class="rr-custom-event-container rr-custom-event-container--{placement}"
+  style:left={`${group.position}%`}
+  style:width={`${hitWidth}px`}
+>
   <button
     type="button"
     class="rr-custom-event"
@@ -46,6 +52,7 @@
       <span
         class="rr-custom-event__tick"
         class:rr-custom-event__tick--active={item === activeMarker}
+        class:rr-custom-event__tick--dot={item.display === 'dot'}
         style:background={item.color ?? defaultColor}
       />
     {/each}
@@ -56,8 +63,6 @@
 </div>
 
 <style>
-  /* Point markers hang from the track's underside, clear of the activity
-     graph and its click marks above it. */
   .rr-custom-event-container {
     position: absolute;
     top: calc(100% + var(--rr-marker-gap));
@@ -65,6 +70,28 @@
     transform: translateX(-50%);
     z-index: 1;
   }
+  .rr-custom-event-container--track {
+    top: 50%;
+    height: 18px;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+  }
+  .rr-custom-event-container--track .rr-custom-event { align-items: center; }
+  .rr-custom-event-container--track .rr-custom-event__tick--dot { margin-top: 0; }
+  .rr-custom-event-container--ranges {
+    top: calc(100% + var(--rr-marker-gap) + var(--rr-marker-lane));
+    height: var(--rr-range-row);
+    z-index: 2;
+  }
+  .rr-custom-event-container--ranges .rr-custom-event { align-items: center; }
+  .rr-custom-event-container--ranges .rr-custom-event__tick--dot { margin-top: 0; }
+  .rr-custom-event-container--above {
+    top: auto;
+    bottom: calc(100% + var(--rr-marker-gap) + var(--rr-chapter-titles, 0px));
+    height: 20px;
+  }
+  .rr-custom-event-container--above .rr-custom-event { align-items: flex-end; }
+  .rr-custom-event-container--above .rr-custom-event__tick--dot { margin: 0 0 1px; }
 
   .rr-custom-event {
     display: flex;
@@ -94,6 +121,8 @@
   }
   /* Height distinguishes the active marker for viewers who cannot distinguish the colors. */
   .rr-custom-event__tick--active { height: 18px; }
+  .rr-custom-event__tick--dot { width: 7px; height: 7px; margin-top: 1px; border-radius: 50%; }
+  .rr-custom-event__tick--dot.rr-custom-event__tick--active { width: 10px; height: 10px; }
   .rr-custom-event__more {
     flex: none;
     margin-left: 1px;

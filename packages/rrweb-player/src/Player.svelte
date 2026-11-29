@@ -99,7 +99,8 @@
 
   export const getMirror = () => replayer.getMirror();
 
-  const controllerHeight = 80;
+  let markerDepth = 0;
+  $: controllerHeight = 80 + markerDepth;
   let player: HTMLElement;
   let frame: HTMLElement;
   // A drag or a cancelled press suppresses the click it ends in, once.
@@ -572,6 +573,7 @@
   {#if replayer}
     <Controller
       bind:this={controller}
+      bind:markerDepth
       {features}
       playerElement={player}
       {toolbar}
