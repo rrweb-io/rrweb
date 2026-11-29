@@ -3,6 +3,7 @@ import { OTHER_SITE_ERROR, ServiceName } from '~/types';
 import type {
   StartRecordPayload,
   Connection,
+  SiteMarkers,
   LastError,
   RecordedEvent,
   RecorderStatus,
@@ -31,6 +32,8 @@ export type RecorderDeps = {
   /** Called with the status after every change, for the toolbar badge. */
   onStatus: (status: RecorderStatus) => void;
   getConnection: () => Promise<Connection>;
+  /** The Options page's choice about sites' privacy markers. */
+  getSiteMarkers: () => Promise<SiteMarkers>;
   getTabUrl: (tabId: number) => Promise<string | undefined>;
   getTabTitle: (tabId: number) => Promise<string | undefined>;
   /** The tab's load status, such as 'loading' or 'complete'. */
@@ -315,6 +318,7 @@ export function createRecorder(deps: RecorderDeps) {
     const result = await startRecording({
       request,
       getConnection: deps.getConnection,
+      getSiteMarkers: deps.getSiteMarkers,
       getTabUrl: () => deps.getTabUrl(tabId),
       requestStart: async (config) => {
         // A page that stalls the injection, or a page script blocked by the

@@ -9,8 +9,16 @@ export type SyncData = {
   [SyncDataKey.settings]: Settings;
 };
 
+/**
+ * Whether recordings honour the privacy markers a site puts in its HTML:
+ * rrweb's rr-block, rr-mask and rr-ignore classes. respect: marked parts are
+ * left out, masked or not recorded as input. ignore: the person opted in to
+ * recording them as they appear.
+ */
+export type SiteMarkers = 'respect' | 'ignore';
+
 export type Settings = {
-  //
+  siteMarkers: SiteMarkers;
 };
 
 export enum LocalDataKey {
@@ -164,6 +172,8 @@ export type Session = {
    * possibly imported, so nothing is known about masking.
    */
   recordedAs?: SessionSource;
+  /** How the recording treated sites' privacy markers; none means respect. */
+  siteMarkers?: SiteMarkers;
 };
 
 // all service names for channel

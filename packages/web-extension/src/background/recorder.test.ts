@@ -11,12 +11,13 @@ import {
 } from './recorder';
 import { createBadge, BADGE_COLORS } from './badge';
 import type { RecorderDeps } from './recorder';
-import { ACCOUNT_CHANGED_ERROR, createSink } from './sinks';
+import { ACCOUNT_CHANGED_ERROR, NO_MARKER_CLASS, createSink } from './sinks';
 import type { SinkTarget } from './sinks';
 import { watchRecordedPages, RECORDED_PAGE_PORT } from './pageWatch';
 import { ServiceName } from '~/types';
 import type {
   CloudAccount,
+  SiteMarkers,
   RecorderStatus,
   Session,
   ShareResult,
@@ -94,6 +95,8 @@ function setup(initial: CloudAccount | null) {
     refuseNextPage: false,
     /** The tab navigates again while the recorder is injected, which fails. */
     navigateDuringInject: false,
+    /** The Options page's choice about sites' privacy markers. */
+    siteMarkers: 'respect' as SiteMarkers,
     /** The page stalls the injection, which never finishes. */
     injectHangs: false,
     /** Resolves when the injection finishes; immediately if unset. */
@@ -178,6 +181,7 @@ function setup(initial: CloudAccount | null) {
           : { name: 'not-connected' },
       ),
     getTabUrl: (tabId) => Promise.resolve(state.tabs[tabId]),
+    getSiteMarkers: () => Promise.resolve(state.siteMarkers),
     getCurrentTabId: () => Promise.resolve(state.currentTab),
     injectRecorder,
     requestToTab,
@@ -1606,6 +1610,23 @@ describe('createRecorder', () => {
       state: 'recording',
       destination: { name: 'organization', orgName: 'Acme' },
     });
+  });
+
+  it('records with the marker choice made when it started, through a resume', async () => {
+    const { recorder, state, requestToTab } = setup(null);
+    state.siteMarkers = 'ignore';
+    await recorder.start();
+    await recorder.pauseClicked();
+    // Changed on the Options page mid-recording: the next recording uses it.
+    state.siteMarkers = 'respect';
+    await recorder.resumeClicked();
+    const configs = requestToTab.mock.calls
+      .filter((c) => c[1] === ServiceName.StartRecord)
+      .map((c) => (c[2] as { config: { blockClass?: string } }).config);
+    expect(configs.map((c) => c.blockClass)).toEqual([
+      NO_MARKER_CLASS,
+      NO_MARKER_CLASS,
+    ]);
   });
 
   it('resumes with the same recording token', async () => {

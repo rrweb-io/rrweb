@@ -8,8 +8,10 @@ import type {
   RecordingKind,
   Session,
   ShareResult,
+  SiteMarkers,
   StartRequest,
 } from '~/types';
+import { NO_MARKER_CLASS } from '~/utils/settings';
 import type { addSession } from '~/utils/storage';
 
 /**
@@ -56,14 +58,27 @@ type SinkDeps = {
   recorderVersion: string;
 };
 
+export { NO_MARKER_CLASS };
+
 /**
  * Cloud recordings mask everything; offline keeps the rrweb defaults.
  * The recorder runs in the top frame only (it is injected through activeTab,
  * which covers the tab's own origin), so cross-origin iframes are not recorded.
+ * Ignoring site markers turns off only the site's own rr-block, rr-mask and
+ * rr-ignore classes: Cloud masking of typed input stays on.
  */
 export function recordConfigFor(
   kind: RecordingKind,
+  siteMarkers: SiteMarkers,
 ): recordOptions<eventWithTime> {
+  const markers: recordOptions<eventWithTime> =
+    siteMarkers === 'ignore'
+      ? {
+          blockClass: NO_MARKER_CLASS,
+          maskTextClass: NO_MARKER_CLASS,
+          ignoreClass: NO_MARKER_CLASS,
+        }
+      : {};
   return kind === 'cloud'
     ? {
         recordCrossOriginIframes: false,
@@ -73,14 +88,19 @@ export function recordConfigFor(
         maskTextSelector: '[contenteditable]:not([contenteditable="false"])',
         slimDOMOptions: 'all',
         inlineStylesheet: true,
+        ...markers,
       }
-    : { recordCrossOriginIframes: false };
+    : { recordCrossOriginIframes: false, ...markers };
 }
 
 /** What startRecording decided to record into. */
-export type SinkTarget =
+export type SinkTarget = (
   | { kind: 'offline' }
-  | { kind: 'cloud'; account: CloudAccount };
+  | { kind: 'cloud'; account: CloudAccount }
+) & {
+  /** Read once at start, so a resume or next page records the same way. */
+  siteMarkers: SiteMarkers;
+};
 
 /** The hostname a cloud recording is filed under, if the page has one. */
 export function hostnameOf(url: string | undefined): string | undefined {
@@ -103,7 +123,7 @@ export function createSink(target: SinkTarget, deps: SinkDeps): RecordingSink {
       target.kind === 'cloud'
         ? { name: 'organization', orgName: target.account.orgName }
         : { name: 'stored-only' },
-    recordConfig: recordConfigFor(target.kind),
+    recordConfig: recordConfigFor(target.kind, target.siteMarkers),
     add: (event) => {
       events.push(event);
     },
@@ -122,6 +142,7 @@ export function createSink(target: SinkTarget, deps: SinkDeps): RecordingSink {
         modifyTimestamp: now,
         recorderVersion: deps.recorderVersion,
         recordedAs: target.kind,
+        siteMarkers: target.siteMarkers,
       };
       await deps.addSession(session, events);
       const openUrl = deps.getURL(sessionPage(session.id));
@@ -197,6 +218,7 @@ export async function startRecording(deps: {
   request: unknown;
   getConnection: () => Promise<Connection>;
   getTabUrl: () => Promise<string | undefined>;
+  getSiteMarkers: () => Promise<SiteMarkers>;
   requestStart: (
     config: recordOptions<eventWithTime>,
   ) => Promise<{ startTimestamp: number }>;
@@ -205,7 +227,8 @@ export async function startRecording(deps: {
   const request = parseStartRequest(deps.request);
   if (request === 'invalid')
     return { state: 'refused', errorMessage: INVALID_START_ERROR };
-  let target: SinkTarget = { kind: 'offline' };
+  const siteMarkers = await deps.getSiteMarkers();
+  let target: SinkTarget = { kind: 'offline', siteMarkers };
   if (request.mode === 'cloud') {
     const account = checkStoredAccount(await deps.getConnection(), request);
     if (account === 'changed')
@@ -213,12 +236,12 @@ export async function startRecording(deps: {
     const domain = hostnameOf(await deps.getTabUrl());
     if (domain === undefined)
       return { state: 'refused', errorMessage: NO_HOSTNAME_ERROR };
-    target = { kind: 'cloud', account };
+    target = { kind: 'cloud', account, siteMarkers };
   }
   let startTimestamp: number;
   try {
     ({ startTimestamp } = await deps.requestStart(
-      recordConfigFor(target.kind),
+      recordConfigFor(target.kind, target.siteMarkers),
     ));
   } catch (error) {
     return { state: 'refused', errorMessage: (error as Error).message };

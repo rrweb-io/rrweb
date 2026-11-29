@@ -16,7 +16,7 @@ const account: CloudAccount = {
 };
 const connected: Connection = { name: 'connected', account };
 const notConnected: Connection = { name: 'not-connected' };
-const cloud = { kind: 'cloud', account } as const;
+const cloud = { kind: 'cloud', account, siteMarkers: 'respect' } as const;
 /** What the connected popup sends for this account. */
 const cloudRequest = { mode: 'cloud', orgId: 'org_1' } as const;
 const event = (timestamp: number) => ({ timestamp } as eventWithTime);
@@ -54,7 +54,7 @@ describe('createSink', () => {
 
   it('offline finish stores the session and uploads nothing', async () => {
     const deps = makeDeps();
-    const sink = createSink({ kind: 'offline' }, deps);
+    const sink = createSink({ kind: 'offline', siteMarkers: 'respect' }, deps);
     expect(sink.destination).toEqual({ name: 'stored-only' });
     expect(sink.recordConfig).toEqual({ recordCrossOriginIframes: false });
     sink.add(event(1));
@@ -164,6 +164,19 @@ describe('createSink', () => {
   });
 });
 
+describe('a recording made with site markers ignored', () => {
+  it('stores that choice with the session, for the player', async () => {
+    const deps = makeDeps();
+    const sink = createSink({ kind: 'offline', siteMarkers: 'ignore' }, deps);
+    sink.add(event(1));
+    await sink.finish('Title');
+    const [session] = deps.addSession.mock.calls[0] as unknown as [
+      { siteMarkers?: string },
+    ];
+    expect(session.siteMarkers).toBe('ignore');
+  });
+});
+
 describe('startRecording', () => {
   it('uses the account read before the tab confirmed', async () => {
     const deps = makeDeps();
@@ -172,6 +185,7 @@ describe('startRecording', () => {
       request: cloudRequest,
       getConnection: () => Promise.resolve(current),
       getTabUrl: () => Promise.resolve('https://example.com/a'),
+      getSiteMarkers: () => Promise.resolve('respect'),
       requestStart: () => {
         // the account changes while the tab is confirming
         current = {
@@ -199,6 +213,7 @@ describe('startRecording', () => {
       request: cloudRequest,
       getConnection: () => Promise.resolve(connected),
       getTabUrl: () => Promise.resolve('https://example.com/a'),
+      getSiteMarkers: () => Promise.resolve('respect'),
       requestStart,
       createSink: (target) => createSink(target, deps),
     });
@@ -218,6 +233,7 @@ describe('startRecording', () => {
       request: { mode: 'offline' },
       getConnection: () => Promise.resolve(notConnected),
       getTabUrl: () => Promise.resolve('https://example.com/a'),
+      getSiteMarkers: () => Promise.resolve('respect'),
       requestStart,
       createSink: (target) => createSink(target, deps),
     });
@@ -232,6 +248,7 @@ describe('startRecording', () => {
       request: cloudRequest,
       getConnection: () => Promise.resolve(connected),
       getTabUrl: () => Promise.resolve('https://example.com/a'),
+      getSiteMarkers: () => Promise.resolve('respect'),
       requestStart: () => Promise.reject(new Error('cannot record here')),
       createSink: createSinkSpy,
     });
@@ -249,6 +266,7 @@ describe('startRecording', () => {
         request: cloudRequest,
         getConnection: () => Promise.resolve(connected),
         getTabUrl: () => Promise.resolve(url),
+        getSiteMarkers: () => Promise.resolve('respect'),
         requestStart,
         createSink: (target) => createSink(target, deps),
       });
@@ -266,6 +284,7 @@ describe('startRecording', () => {
       request: { mode: 'offline' },
       getConnection: () => Promise.resolve(notConnected),
       getTabUrl: () => Promise.resolve(undefined),
+      getSiteMarkers: () => Promise.resolve('respect'),
       requestStart: () => Promise.resolve({ startTimestamp: 7 }),
       createSink: (target) => createSink(target, deps),
     });
@@ -281,6 +300,7 @@ describe('startRecording', () => {
       request: { mode: 'offline' },
       getConnection: () => Promise.resolve(connected),
       getTabUrl: () => Promise.resolve('https://example.com/a'),
+      getSiteMarkers: () => Promise.resolve('respect'),
       requestStart,
       createSink: (target) => createSink(target, deps),
     });
@@ -304,6 +324,7 @@ describe('startRecording', () => {
         request: cloudRequest,
         getConnection: () => Promise.resolve(current),
         getTabUrl: () => Promise.resolve('https://example.com/a'),
+        getSiteMarkers: () => Promise.resolve('respect'),
         requestStart,
         createSink: (target) => createSink(target, deps),
       });
@@ -320,6 +341,7 @@ describe('startRecording', () => {
       request: cloudRequest,
       getConnection: () => Promise.resolve(connected),
       getTabUrl: () => Promise.resolve('https://example.com/a'),
+      getSiteMarkers: () => Promise.resolve('respect'),
       requestStart: () => Promise.resolve({ startTimestamp: 1 }),
       createSink: (target) => createSink(target, deps),
     });
@@ -348,6 +370,7 @@ describe('startRecording', () => {
         request,
         getConnection,
         getTabUrl: () => Promise.resolve('https://example.com/a'),
+        getSiteMarkers: () => Promise.resolve('respect'),
         requestStart,
         createSink: (target) => createSink(target, deps),
       });

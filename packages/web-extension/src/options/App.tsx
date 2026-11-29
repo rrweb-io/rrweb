@@ -1,10 +1,13 @@
+import { useState } from 'react';
 import { config, connectUrl, signUpUrl } from '~/config';
 import { disconnect, useConnection } from '~/utils/useConnection';
+import { saveSettings, useSettings } from '~/utils/useSettings';
 import {
   AccountLoading,
   AccountPage,
   ConnectedAccount,
   NotConnectedAccount,
+  SiteMarkersSetting,
 } from './AccountViews';
 
 export default function App() {
@@ -12,6 +15,7 @@ export default function App() {
     return (
       <AccountPage>
         <NotConnectedAccount offer={{ name: 'unavailable' }} />
+        <RecordingSettings />
       </AccountPage>
     );
   return <CloudAccount />;
@@ -42,6 +46,37 @@ function CloudAccount() {
           }}
         />
       )}
+      <RecordingSettings />
     </AccountPage>
+  );
+}
+
+function RecordingSettings() {
+  const view = useSettings();
+  const [save, setSave] = useState<'idle' | 'failed'>('idle');
+  // The switch is disabled until the stored choice is known.
+  if (view.name !== 'loaded')
+    return (
+      <SiteMarkersSetting
+        value={view.name}
+        save={save}
+        cloud={config.cloudEnabled}
+        onChange={() => undefined}
+      />
+    );
+  return (
+    <SiteMarkersSetting
+      value={view.settings.siteMarkers}
+      save={save}
+      cloud={config.cloudEnabled}
+      onChange={(siteMarkers) => {
+        setSave('idle');
+        // The switch shows the stored value, which changes once this lands.
+        saveSettings({ ...view.settings, siteMarkers }).catch((e) => {
+          console.error('Could not save the setting:', e);
+          setSave('failed');
+        });
+      }}
+    />
   );
 }

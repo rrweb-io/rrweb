@@ -7,6 +7,7 @@ import { Box, Flex, Heading, Link } from '@chakra-ui/react';
 import { getEvents, getSession } from '~/utils/storage';
 import type { SessionSource } from '~/types';
 import { recordingKindOf } from '~/utils';
+import { NO_MARKER_CLASS } from '~/utils/settings';
 import { ShareAction } from './ShareAction';
 
 export default function Player() {
@@ -21,18 +22,23 @@ export default function Player() {
     if (!sessionId) return;
     let current = true;
     setRecordedAs(undefined);
-    getSession(sessionId)
-      .then((session) => {
-        if (!current) return;
-        setSessionName(session.name);
-        setRecordedAs(recordingKindOf(session));
-      })
-      .catch((err) => {
-        console.error(err);
-      });
-    getEvents(sessionId)
-      .then((events) => {
-        if (!events || !playerElRef.current) return;
+    setSessionName('');
+    // The title and Share show as soon as the session row loads, even when
+    // its events cannot be read.
+    const sessionRead = getSession(sessionId).catch((err) => {
+      console.error(err);
+      return undefined;
+    });
+    void sessionRead.then((session) => {
+      if (!current || !session) return;
+      setSessionName(session.name);
+      setRecordedAs(recordingKindOf(session));
+    });
+    // A recording whose session row is missing still plays, drawn with the
+    // markers honoured.
+    Promise.all([sessionRead, getEvents(sessionId)])
+      .then(([session, events]) => {
+        if (!current || !events || !playerElRef.current) return;
         if (playerRef.current) return;
 
         playerRef.current = new Replayer({
@@ -40,6 +46,10 @@ export default function Player() {
           props: {
             events,
             autoPlay: true,
+            // Content recorded despite a site's rr-block marker is drawn as
+            // recorded, without the blocked placeholder's fill over it.
+            blockClass:
+              session?.siteMarkers === 'ignore' ? NO_MARKER_CLASS : 'rr-block',
           },
         });
       })
@@ -52,6 +62,8 @@ export default function Player() {
       playerRef.current?.pause();
       // eslint-disable-next-line
       playerRef.current?.$destroy();
+      // The next session starts its own player.
+      playerRef.current = null;
     };
   }, [sessionId]);
 
