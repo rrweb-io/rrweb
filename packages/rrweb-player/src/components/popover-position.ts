@@ -20,11 +20,11 @@ export function observeAnchor(
   position: () => void,
 ) {
   position();
-  const resize =
-    typeof ResizeObserver === 'undefined'
-      ? undefined
-      // eslint-disable-next-line compat/compat -- The guard handles browsers without ResizeObserver.
-      : new ResizeObserver(position);
+  let resize: ResizeObserver | undefined;
+  if (typeof ResizeObserver !== 'undefined') {
+    // eslint-disable-next-line compat/compat -- ResizeObserver is optional.
+    resize = new ResizeObserver(position);
+  }
   resize?.observe(container);
   resize?.observe(trigger);
   const row = trigger.parentElement;
