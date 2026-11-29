@@ -423,6 +423,23 @@ iframe.contentDocument.querySelector('center').clientHeight
     assert(snapshot.includes('-webkit-background-clip: text;'));
   });
 
+  it('keeps a var() shorthand that a later longhand overrides', async () => {
+    const page: puppeteer.Page = await browser.newPage();
+    const rebuilt = (await page.evaluate(`${code}
+      document.head.innerHTML = '<style>.icon { --icon: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27/%3E"); mask: var(--icon); mask-size: 100%; }</style><style>.extra { mask: var(--icon); mask-size: 100%; }</style>';
+      document.body.innerHTML = '<div class="icon"></div><div class="added"></div>';
+      document.styleSheets[1].insertRule('.added { color: rgb(0, 128, 0); }');
+      const { iframe } = rrwebSnapshot.rebuildIntoSandboxedIframe(
+        rrwebSnapshot.snapshot(document), { root: document.body },
+      );
+      const style = (s) => iframe.contentWindow.getComputedStyle(iframe.contentDocument.querySelector(s));
+      [style('.icon').maskImage, style('.added').color];
+    `)) as string[];
+    // the first sheet comes from its text, the second (changed by insertRule) from .cssText
+    expect(rebuilt[0]).toContain('data:image/svg+xml');
+    expect(rebuilt[1]).toBe('rgb(0, 128, 0)');
+  });
+
   it('images with inline onload should work', async () => {
     const page: puppeteer.Page = await browser.newPage();
 
