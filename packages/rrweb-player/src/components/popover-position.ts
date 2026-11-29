@@ -23,6 +23,7 @@ export function observeAnchor(
   const resize =
     typeof ResizeObserver === 'undefined'
       ? undefined
+      // eslint-disable-next-line compat/compat -- The guard handles browsers without ResizeObserver.
       : new ResizeObserver(position);
   resize?.observe(container);
   resize?.observe(trigger);
