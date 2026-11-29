@@ -54,8 +54,10 @@ export function copyTimelineMarkers(
       (marker.label !== undefined && typeof marker.label !== 'string') ||
       (marker.color !== undefined && typeof marker.color !== 'string') ||
       (marker.movable !== undefined && typeof marker.movable !== 'boolean') ||
-      (marker.removable !== undefined && typeof marker.removable !== 'boolean') ||
-      (marker.renamable !== undefined && typeof marker.renamable !== 'boolean') ||
+      (marker.removable !== undefined &&
+        typeof marker.removable !== 'boolean') ||
+      (marker.renamable !== undefined &&
+        typeof marker.renamable !== 'boolean') ||
       (marker.kind !== undefined && typeof marker.kind !== 'string')
     )
       throw new TypeError(
@@ -162,13 +164,20 @@ export function stackWidth(
 }
 
 /** A color's red, green, blue (0 to 255) and alpha (0 to 1), from rgb(), rgba() or hex. */
-function channelsOf(color: string): [number, number, number, number] | undefined {
+function channelsOf(
+  color: string,
+): [number, number, number, number] | undefined {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
   if (hex) {
-    const [r, g, b] = (hex[1].length === 3 ? [...hex[1]].map((c) => c + c) : hex[1].match(/../g)!).map((c) => parseInt(c, 16));
+    const [r, g, b] = (
+      hex[1].length === 3 ? [...hex[1]].map((c) => c + c) : hex[1].match(/../g)!
+    ).map((c) => parseInt(c, 16));
     return [r, g, b, 1];
   }
-  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([\d.]+)(%?))?/i.exec(color.trim());
+  const rgb =
+    /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([\d.]+)(%?))?/i.exec(
+      color.trim(),
+    );
   if (!rgb) return undefined;
   const alpha = rgb[4] === undefined ? 1 : Number(rgb[4]) / (rgb[5] ? 100 : 1);
   return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), alpha];
@@ -179,27 +188,42 @@ function channelsOf(color: string): [number, number, number, number] | undefined
  * higher contrast, or `unknown` for a color other than rgb() or hex. A
  * translucent color is seen over `surface`, white unless given.
  */
-export function textOn(color: string, surface = '#fff'): 'dark' | 'light' | 'unknown' {
+export function textOn(
+  color: string,
+  surface = '#fff',
+): 'dark' | 'light' | 'unknown' {
   const top = channelsOf(color);
   if (!top) return 'unknown';
   const under = channelsOf(surface) ?? [255, 255, 255, 1];
-  const channels = [0, 1, 2].map((index) => top[index] * top[3] + under[index] * (1 - top[3]));
+  const channels = [0, 1, 2].map(
+    (index) => top[index] * top[3] + under[index] * (1 - top[3]),
+  );
   const [r, g, b] = channels.map((value) => {
     const c = value / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   // Against white and against the dark text (#1a1a1a, luminance about 0.01).
-  return (luminance + 0.05) / 0.06 > 1.05 / (luminance + 0.05) ? 'dark' : 'light';
+  return (luminance + 0.05) / 0.06 > 1.05 / (luminance + 0.05)
+    ? 'dark'
+    : 'light';
 }
 
 export type EditPermissions = { external: boolean; selection: boolean };
-export const allowsEdit = (marker: DisplayTimelineMarker, permissions: EditPermissions) =>
-  marker.source !== 'recorded' && permissions[marker.source];
-export const canRemove = (marker: DisplayTimelineMarker, permissions: EditPermissions) =>
-  allowsEdit(marker, permissions) && marker.removable !== false;
-export const canRename = (marker: DisplayTimelineMarker, permissions: EditPermissions) =>
-  allowsEdit(marker, permissions) && marker.renamable !== false;
+export const allowsEdit = (
+  marker: DisplayTimelineMarker,
+  permissions: EditPermissions,
+) => marker.source !== 'recorded' && permissions[marker.source];
+export const canRemove = (
+  marker: DisplayTimelineMarker,
+  permissions: EditPermissions,
+) => allowsEdit(marker, permissions) && marker.removable !== false;
+export const canRename = (
+  marker: DisplayTimelineMarker,
+  permissions: EditPermissions,
+) => allowsEdit(marker, permissions) && marker.renamable !== false;
 /** The keys a focused marker takes: Delete removes it, F2 renames it. */
 export const shortcutsOf = (removable: boolean, renamable: boolean) =>
-  [removable ? 'Delete' : '', renamable ? 'F2' : ''].filter(Boolean).join(' ') || undefined;
+  [removable ? 'Delete' : '', renamable ? 'F2' : '']
+    .filter(Boolean)
+    .join(' ') || undefined;

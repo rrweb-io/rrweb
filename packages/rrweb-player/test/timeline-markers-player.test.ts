@@ -993,7 +993,9 @@ describe('range markers', () => {
     await mount({
       features: {
         timeline: {
-          selection: { onCreate: (selection: unknown) => changes.push(selection) },
+          selection: {
+            onCreate: (selection: unknown) => changes.push(selection),
+          },
         },
       },
     });
@@ -1004,9 +1006,7 @@ describe('range markers', () => {
     pointer('pointerup', 300.06);
     markerLayer().click();
     // In whole milliseconds: 300.06px is 3000.6ms.
-    expect(changes).toEqual([
-      { timeOffset: 3001, endOffset: 7000 },
-    ]);
+    expect(changes).toEqual([{ timeOffset: 3001, endOffset: 7000 }]);
     expect(player.getReplayer().getCurrentTime()).toBe(before);
   });
 
@@ -1015,7 +1015,9 @@ describe('range markers', () => {
     await mount({
       features: {
         timeline: {
-          selection: { onCreate: (selection: unknown) => changes.push(selection) },
+          selection: {
+            onCreate: (selection: unknown) => changes.push(selection),
+          },
         },
       },
     });
@@ -1177,7 +1179,8 @@ describe('range markers', () => {
     expect(lineOf('R5')).toBe(`${5 * 18 + 2}px`);
     expect(depth()).toBe(`${4 * 18}px`);
     expect(
-      target.querySelector<HTMLElement>('.rr-timeline-markers__rows-extent')!.style.height,
+      target.querySelector<HTMLElement>('.rr-timeline-markers__rows-extent')!
+        .style.height,
     ).toBe(`${6 * 18}px`);
   });
 
@@ -1228,24 +1231,52 @@ describe('range markers', () => {
 
   it('write their text dark on light bars and light on dark ones', async () => {
     await mountRanges([
-      { id: 'a', timeOffset: 1000, endOffset: 3000, text: 'Light', color: '#fdba74' },
-      { id: 'b', timeOffset: 4000, endOffset: 6000, text: 'Dark', color: 'rgb(30, 58, 138)' },
+      {
+        id: 'a',
+        timeOffset: 1000,
+        endOffset: 3000,
+        text: 'Light',
+        color: '#fdba74',
+      },
+      {
+        id: 'b',
+        timeOffset: 4000,
+        endOffset: 6000,
+        text: 'Dark',
+        color: 'rgb(30, 58, 138)',
+      },
       // Nearly clear, so the white controls show through.
-      { id: 'c', timeOffset: 7000, endOffset: 9000, text: 'Faint', color: 'rgba(0, 0, 0, 0.05)' },
+      {
+        id: 'c',
+        timeOffset: 7000,
+        endOffset: 9000,
+        text: 'Faint',
+        color: 'rgba(0, 0, 0, 0.05)',
+      },
     ]);
     const dark = (text: string) =>
       button(text)
         .querySelector('.rr-custom-event__range-title')!
         .classList.contains('rr-custom-event__range-title--dark');
-    expect([dark('Light'), dark('Dark'), dark('Faint')]).toEqual([true, false, true]);
+    expect([dark('Light'), dark('Dark'), dark('Faint')]).toEqual([
+      true,
+      false,
+      true,
+    ]);
     player.setTimelineMarkers([
-      { id: 'a', timeOffset: 1000, endOffset: 3000, text: 'Light', color: '#1e3a8a' },
+      {
+        id: 'a',
+        timeOffset: 1000,
+        endOffset: 3000,
+        text: 'Light',
+        color: '#1e3a8a',
+      },
     ]);
     await tick();
     expect(dark('Light')).toBe(false);
   });
 
-  it('let the pointer cross a range on the way to another range\'s panel', async () => {
+  it("let the pointer cross a range on the way to another range's panel", async () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
     vi.useFakeTimers();
     try {
@@ -1285,7 +1316,13 @@ describe('range markers', () => {
           kinds: { tag: { label: 'Tags', placement } },
           items: [
             { id: 't', kind: 'tag', timeOffset: 3000, text: 'Moment' },
-            { id: 'r', kind: 'tag', timeOffset: 2000, endOffset: 6000, text: 'Section' },
+            {
+              id: 'r',
+              kind: 'tag',
+              timeOffset: 2000,
+              endOffset: 6000,
+              text: 'Section',
+            },
           ],
         },
       },
@@ -1716,7 +1753,6 @@ describe('range drags, guarded', () => {
     pointer('pointerup', 301);
   });
 
-
   it('end without a report when the host makes the dragged range unmovable', async () => {
     await mountRange();
     wide();
@@ -1811,10 +1847,12 @@ describe('range drags, guarded', () => {
         skipInactive: false,
         features: {
           timeline: {
-            selection: { onCreate: (selection: {
+            selection: {
+              onCreate: (selection: {
                 timeOffset: number;
                 endOffset: number;
-              }) => changes.push(selection) },
+              }) => changes.push(selection),
+            },
           },
         },
       },
@@ -1958,7 +1996,9 @@ describe('range drags, guarded', () => {
       features: {
         timeline: {
           compressInactive: true,
-          selection: { onCreate: (selection: unknown) => created.push(selection) },
+          selection: {
+            onCreate: (selection: unknown) => created.push(selection),
+          },
         },
       },
     });
@@ -2042,11 +2082,15 @@ describe('range drags, guarded', () => {
 
   it('offer the lane with the selection add-on alone, and never for onMarkerChange', async () => {
     await mount({
-      features: { timeline: { markers: { items: [range], onMarkerChange: () => {} } } },
+      features: {
+        timeline: { markers: { items: [range], onMarkerChange: () => {} } },
+      },
     });
     expect(target.querySelector('.rr-timeline-markers__lane')).toBeNull();
     player.$destroy();
-    await mount({ features: { timeline: { selection: { onCreate: () => {} } } } });
+    await mount({
+      features: { timeline: { selection: { onCreate: () => {} } } },
+    });
     expect(target.querySelector('.rr-timeline-markers__lane')).not.toBeNull();
     expect(target.querySelector('.rr-timeline--markers')).not.toBeNull();
   });
@@ -2130,7 +2174,9 @@ describe('range drags, guarded', () => {
     await mount({
       features: {
         timeline: {
-          selection: { onCreate: (selection: unknown) => outerChanges.push(selection) },
+          selection: {
+            onCreate: (selection: unknown) => outerChanges.push(selection),
+          },
         },
       },
     });
@@ -2162,7 +2208,9 @@ describe('range drags, guarded', () => {
     const inner = document.createElement('div');
     shadow.append(inner);
     const taking = mountInner(inner, {
-      selection: { onCreate: (selection: unknown) => innerChanges.push(selection) },
+      selection: {
+        onCreate: (selection: unknown) => innerChanges.push(selection),
+      },
     });
     try {
       await tick();
@@ -2222,9 +2270,7 @@ describe('range drags, guarded', () => {
     pointer('pointerup', 900, markerLayer(), 2);
     expect(changes).toEqual([]);
     pointer('pointerup', 300, markerLayer(), 1);
-    expect(changes).toEqual([
-      { timeOffset: 1000, endOffset: 3000 },
-    ]);
+    expect(changes).toEqual([{ timeOffset: 1000, endOffset: 3000 }]);
   });
 
   it('end without a report when the host replaces the dragged range', async () => {
@@ -2312,7 +2358,10 @@ describe('range drags, guarded', () => {
         {
           type: EventType.IncrementalSnapshot,
           timestamp: start + 1000,
-          data: { source: IncrementalSource.MouseMove, positions: [{ x: 0, y: 0, id: 1, timeOffset: 0 }] },
+          data: {
+            source: IncrementalSource.MouseMove,
+            positions: [{ x: 0, y: 0, id: 1, timeOffset: 0 }],
+          },
         },
         recording[2],
       ] as eventWithTime[],
@@ -2331,7 +2380,12 @@ describe('range drags, guarded', () => {
       timestamp: start + 10000,
       data: {
         source: IncrementalSource.MouseMove,
-        positions: [-9000, -6000, -3000, 0].map((timeOffset) => ({ x: 0, y: 0, id: 1, timeOffset })),
+        positions: [-9000, -6000, -3000, 0].map((timeOffset) => ({
+          x: 0,
+          y: 0,
+          id: 1,
+          timeOffset,
+        })),
       },
     } as eventWithTime);
     await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -3218,9 +3272,13 @@ describe('marker kinds', () => {
     // A narrow track leaves no room for titles.
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(40);
     await mount({ features: { timeline: { markers: { items, kinds } } } });
-    expect(target.querySelector('.rr-timeline-markers__chapter-title')).toBeNull();
     expect(
-      [...target.querySelectorAll('.rr-timeline-markers__chapter-name')].map((name) => name.textContent),
+      target.querySelector('.rr-timeline-markers__chapter-title'),
+    ).toBeNull();
+    expect(
+      [...target.querySelectorAll('.rr-timeline-markers__chapter-name')].map(
+        (name) => name.textContent,
+      ),
     ).toEqual(['Chapters: Browse', 'Chapters: Checkout']);
   });
 
@@ -3233,15 +3291,29 @@ describe('marker kinds', () => {
           markers: {
             kinds,
             items: [
-              { id: 'a', kind: 'chapter', timeOffset: 0, endOffset: 10000, text: 'Whole' },
-              { id: 'b', kind: 'chapter', timeOffset: 2000, endOffset: 4000, text: 'Inner' },
+              {
+                id: 'a',
+                kind: 'chapter',
+                timeOffset: 0,
+                endOffset: 10000,
+                text: 'Whole',
+              },
+              {
+                id: 'b',
+                kind: 'chapter',
+                timeOffset: 2000,
+                endOffset: 4000,
+                text: 'Inner',
+              },
             ],
           },
         },
       },
     });
     const titles = [
-      ...target.querySelectorAll<HTMLElement>('.rr-timeline-markers__chapter-title'),
+      ...target.querySelectorAll<HTMLElement>(
+        '.rr-timeline-markers__chapter-title',
+      ),
     ].map((title) => [title.textContent, title.style.left, title.style.width]);
     expect(titles).toEqual([
       ['Whole', '0%', '20%'],
@@ -3253,13 +3325,20 @@ describe('marker kinds', () => {
       top: 0,
       height: 12,
     } as DOMRect);
-    target.querySelector('.rr-progress')!.dispatchEvent(
-      new PointerEvent('pointermove', { clientX: 300, pointerType: 'mouse', bubbles: true }),
-    );
+    target
+      .querySelector('.rr-progress')!
+      .dispatchEvent(
+        new PointerEvent('pointermove', {
+          clientX: 300,
+          pointerType: 'mouse',
+          bubbles: true,
+        }),
+      );
     await tick();
     expect(
-      [...target.querySelectorAll('.rr-timeline-markers__chapter')].map((segment) =>
-        segment.classList.contains('rr-timeline-markers__chapter--hovered'),
+      [...target.querySelectorAll('.rr-timeline-markers__chapter')].map(
+        (segment) =>
+          segment.classList.contains('rr-timeline-markers__chapter--hovered'),
       ),
     ).toEqual([false, true]);
   });
@@ -3273,15 +3352,29 @@ describe('marker kinds', () => {
               kinds,
               ...(chapterTitles ? { chapterTitles } : {}),
               items: [
-                { id: 'a', kind: 'chapter', timeOffset: 0, endOffset: 4000, text: 'Browse' },
-                { id: 'b', kind: 'chapter', timeOffset: 4000, endOffset: 10000, text: 'Checkout' },
+                {
+                  id: 'a',
+                  kind: 'chapter',
+                  timeOffset: 0,
+                  endOffset: 4000,
+                  text: 'Browse',
+                },
+                {
+                  id: 'b',
+                  kind: 'chapter',
+                  timeOffset: 4000,
+                  endOffset: 10000,
+                  text: 'Checkout',
+                },
               ],
             },
           },
         },
       });
     const raised = () =>
-      target.querySelector('.rr-timeline')!.classList.contains('rr-timeline--raised');
+      target
+        .querySelector('.rr-timeline')!
+        .classList.contains('rr-timeline--raised');
     await chaptersOnly();
     expect(raised()).toBe(true);
     player.$destroy();
@@ -3447,8 +3540,20 @@ describe('marker kinds', () => {
           markers: {
             kinds,
             items: [
-              { id: 'a', kind: 'chapter', timeOffset: 0, endOffset: 10000, text: 'Whole' },
-              { id: 'b', kind: 'chapter', timeOffset: 2000, endOffset: 4000, text: 'Inner' },
+              {
+                id: 'a',
+                kind: 'chapter',
+                timeOffset: 0,
+                endOffset: 10000,
+                text: 'Whole',
+              },
+              {
+                id: 'b',
+                kind: 'chapter',
+                timeOffset: 2000,
+                endOffset: 4000,
+                text: 'Inner',
+              },
             ],
           },
         },
@@ -3629,7 +3734,9 @@ describe('marker kinds', () => {
         toolbar: true,
         timeline: {
           selection: {
-            items: [{ id: 's', timeOffset: 2000, endOffset: 4000, text: 'Picked' }],
+            items: [
+              { id: 's', timeOffset: 2000, endOffset: 4000, text: 'Picked' },
+            ],
             onCreate: () => {},
           },
         },
@@ -3642,7 +3749,9 @@ describe('marker kinds', () => {
       .click();
     await tick();
     const selection = () =>
-      target.querySelector<HTMLInputElement>('[role="switch"][aria-label="Selection"]')!;
+      target.querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Selection"]',
+      )!;
     selection().click();
     await tick();
     expect(lane()).toBeNull();
@@ -3702,14 +3811,18 @@ describe('marker kinds', () => {
       timeline: {
         markers: {
           kinds,
-          items: [{ id: 'e', kind: 'error', timeOffset: 4000, text: 'TypeError' }],
+          items: [
+            { id: 'e', kind: 'error', timeOffset: 4000, text: 'TypeError' },
+          ],
         },
       },
     });
     await mount({ features: features({}) });
     const marker = () => target.querySelector('[aria-label$=": TypeError"]');
     expect(marker()).not.toBeNull();
-    player.$set({ features: features({ error: { label: 'Errors', hidden: true } }) });
+    player.$set({
+      features: features({ error: { label: 'Errors', hidden: true } }),
+    });
     await tick();
     expect(marker()).toBeNull();
   });
@@ -3947,7 +4060,9 @@ describe('renaming markers', () => {
     button('Checkout').dispatchEvent(new MouseEvent('mouseenter'));
     await tick();
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Edit Timeline marker: Checkout"]')!
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="Edit Timeline marker: Checkout"]',
+      )!
       .click();
     await tick();
   };
@@ -3957,7 +4072,11 @@ describe('renaming markers', () => {
   };
   const key = (name: string) =>
     field()!.dispatchEvent(
-      new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', {
+        key: name,
+        bubbles: true,
+        cancelable: true,
+      }),
     );
 
   it('report the new text on Enter', async () => {
@@ -3967,7 +4086,9 @@ describe('renaming markers', () => {
     type('  Paid checkout ');
     key('Enter');
     await tick();
-    expect(changes).toEqual([{ type: 'rename', id: 'h', text: 'Paid checkout' }]);
+    expect(changes).toEqual([
+      { type: 'rename', id: 'h', text: 'Paid checkout' },
+    ]);
     expect(field()).toBeNull();
   });
 
@@ -3985,7 +4106,9 @@ describe('renaming markers', () => {
         .querySelector('[aria-label^="Edit Timeline marker"]')!
         .hasAttribute('tabindex'),
     ).toBe(false);
-    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    row.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
     await tick();
     expect(target.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -3997,10 +4120,14 @@ describe('renaming markers', () => {
     marker.focus();
     await tick();
     // With its preview dismissed, F2 still opens the panel.
-    marker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    marker.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
     await tick();
     expect(target.querySelector('[role="tooltip"]')).toBeNull();
-    marker.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
+    marker.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'F2', bubbles: true }),
+    );
     await tick();
     expect(document.activeElement).toBe(field());
     type('Paid');
@@ -4017,7 +4144,9 @@ describe('renaming markers', () => {
       new DOMRect(0, 0, 240, 60),
     );
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Edit Timeline marker: Checkout"]')!
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="Edit Timeline marker: Checkout"]',
+      )!
       .click();
     await tick();
     expect(panel.style.minWidth).toBe('240px');
@@ -4053,11 +4182,15 @@ describe('renaming markers', () => {
       },
     });
     target
-      .querySelector('[aria-label^="Timeline markers"], [aria-haspopup="dialog"]')!
+      .querySelector(
+        '[aria-label^="Timeline markers"], [aria-haspopup="dialog"]',
+      )!
       .dispatchEvent(new MouseEvent('mouseenter'));
     await tick();
     const edit = (text: string) =>
-      target.querySelector<HTMLButtonElement>(`[aria-label="Edit Timeline marker: ${text}"]`)!;
+      target.querySelector<HTMLButtonElement>(
+        `[aria-label="Edit Timeline marker: ${text}"]`,
+      )!;
     edit('First').click();
     await tick();
     type('Draft');
@@ -4074,11 +4207,15 @@ describe('renaming markers', () => {
     const confirm = target.querySelector<HTMLButtonElement>(
       '[aria-label^="Confirm new text for Timeline marker"]',
     )!;
-    field()!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: confirm }));
+    field()!.dispatchEvent(
+      new FocusEvent('focusout', { bubbles: true, relatedTarget: confirm }),
+    );
     await tick();
     expect(field()).not.toBeNull();
     expect(changes).toEqual([]);
-    confirm.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    confirm.dispatchEvent(
+      new FocusEvent('focusout', { bubbles: true, relatedTarget: null }),
+    );
     await tick();
     expect(changes).toEqual([{ type: 'rename', id: 'h', text: 'Paid' }]);
   });
@@ -4096,7 +4233,13 @@ describe('renaming markers', () => {
     } as DOMRect);
     target
       .querySelector('.rr-timeline-markers__lane')!
-      .dispatchEvent(new PointerEvent('pointerdown', { clientX: 100, button: 0, bubbles: true }));
+      .dispatchEvent(
+        new PointerEvent('pointerdown', {
+          clientX: 100,
+          button: 0,
+          bubbles: true,
+        }),
+      );
     await tick();
     expect(changes).toEqual([{ type: 'rename', id: 'h', text: 'Paid' }]);
   });
@@ -4170,8 +4313,14 @@ describe('the selection add-on', () => {
     vi
       .spyOn(Element.prototype, 'getBoundingClientRect')
       .mockReturnValue({ left: 0, width: 1000, top: 0, height: 20 } as DOMRect);
-  const pointer = (type: string, clientX: number, on: EventTarget = markerLayer()) =>
-    on.dispatchEvent(new PointerEvent(type, { clientX, button: 0, bubbles: true }));
+  const pointer = (
+    type: string,
+    clientX: number,
+    on: EventTarget = markerLayer(),
+  ) =>
+    on.dispatchEvent(
+      new PointerEvent(type, { clientX, button: 0, bubbles: true }),
+    );
 
   it('report a dragged section to onCreate alone, never to onMarkerChange', async () => {
     const created: unknown[] = [];
@@ -4179,13 +4328,21 @@ describe('the selection add-on', () => {
     await mount({
       features: {
         timeline: {
-          markers: { onMarkerChange: (change: unknown) => changed.push(change) },
-          selection: { onCreate: (selection: unknown) => created.push(selection) },
+          markers: {
+            onMarkerChange: (change: unknown) => changed.push(change),
+          },
+          selection: {
+            onCreate: (selection: unknown) => created.push(selection),
+          },
         },
       },
     });
     wide();
-    pointer('pointerdown', 300, target.querySelector('.rr-timeline-markers__lane')!);
+    pointer(
+      'pointerdown',
+      300,
+      target.querySelector('.rr-timeline-markers__lane')!,
+    );
     pointer('pointermove', 600);
     pointer('pointerup', 600);
     expect(created).toEqual([{ timeOffset: 3000, endOffset: 6000 }]);
@@ -4199,38 +4356,79 @@ describe('the selection add-on', () => {
       items: [{ id: 'p', timeOffset: 3000, text: 'Moment' }],
     };
     await mount({ features: { timeline: { selection } } });
-    player.$set({ features: { timeline: {
-      selection,
-      markers: { kinds: { selection: { label: 'Host', placement: 'above' } } },
-    } } });
+    player.$set({
+      features: {
+        timeline: {
+          selection,
+          markers: {
+            kinds: { selection: { label: 'Host', placement: 'above' } },
+          },
+        },
+      },
+    });
     await tick();
     player.setTimelineMarkers([
       { id: 'p', kind: 'selection', timeOffset: 6500, text: 'Host moment' },
     ]);
     await tick();
-    expect(target.querySelector('[aria-label="Host: Host moment"]')).not.toBeNull();
-    const point = target.querySelector<HTMLElement>('[aria-label="Picks: Moment"]')!;
-    expect(point.parentElement!.classList.contains('rr-custom-event-container--ranges')).toBe(true);
-    expect(point.querySelector<HTMLElement>('.rr-custom-event__tick')!.style.background).toBe(
-      '#123456',
-    );
+    expect(
+      target.querySelector('[aria-label="Host: Host moment"]'),
+    ).not.toBeNull();
+    const point = target.querySelector<HTMLElement>(
+      '[aria-label="Picks: Moment"]',
+    )!;
+    expect(
+      point.parentElement!.classList.contains(
+        'rr-custom-event-container--ranges',
+      ),
+    ).toBe(true);
+    expect(
+      point.querySelector<HTMLElement>('.rr-custom-event__tick')!.style
+        .background,
+    ).toBe('#123456');
   });
 
   it('keeps selection creation available when the viewer hides timeline markers', async () => {
     const onCreate = vi.fn();
-    await mount({ features: { toolbar: true, timeline: { markers: { color: '#ff0000' }, selection: { onCreate, color: '#123456' } } } });
-    target.querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!.click();
+    await mount({
+      features: {
+        toolbar: true,
+        timeline: {
+          markers: { color: '#ff0000' },
+          selection: { onCreate, color: '#123456' },
+        },
+      },
+    });
+    target
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .click();
     await tick();
-    target.querySelector<HTMLInputElement>('[role="switch"][aria-label="Timeline markers"]')!.click();
+    target
+      .querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Timeline markers"]',
+      )!
+      .click();
     await tick();
-    expect(target.querySelector('[role="switch"][aria-label="Selection"]')).not.toBeNull();
+    expect(
+      target.querySelector('[role="switch"][aria-label="Selection"]'),
+    ).not.toBeNull();
     wide();
-    pointer('pointerdown', 300, target.querySelector('.rr-timeline-markers__lane')!);
+    pointer(
+      'pointerdown',
+      300,
+      target.querySelector('.rr-timeline-markers__lane')!,
+    );
     pointer('pointermove', 500);
     await tick();
-    expect(target.querySelector<HTMLElement>('.rr-timeline-markers__draft')!.style.background).toBe('#123456');
+    expect(
+      target.querySelector<HTMLElement>('.rr-timeline-markers__draft')!.style
+        .background,
+    ).toBe('#123456');
     pointer('pointerup', 500);
-    expect(onCreate).toHaveBeenCalledWith({ timeOffset: 3000, endOffset: 5000 });
+    expect(onCreate).toHaveBeenCalledWith({
+      timeOffset: 3000,
+      endOffset: 5000,
+    });
   });
 
   it('routes edits and removals by source when a marker and a selection share an ID', async () => {
@@ -4238,21 +4436,46 @@ describe('the selection add-on', () => {
     const onRemove = vi.fn();
     const onMarkerChange = vi.fn();
     const removeMarker = vi.fn();
-    await mount({ features: { timeline: {
-      markers: { items: [{ id: 'x', timeOffset: 8000, text: 'Host' }], onMarkerChange, onRemove: removeMarker },
-      selection: { items: [{ id: 'x', timeOffset: 2000, endOffset: 4000, text: 'Saved' }], onChange, onRemove },
-    } } });
+    await mount({
+      features: {
+        timeline: {
+          markers: {
+            items: [{ id: 'x', timeOffset: 8000, text: 'Host' }],
+            onMarkerChange,
+            onRemove: removeMarker,
+          },
+          selection: {
+            items: [
+              { id: 'x', timeOffset: 2000, endOffset: 4000, text: 'Saved' },
+            ],
+            onChange,
+            onRemove,
+          },
+        },
+      },
+    });
     wide();
-    const saved = target.querySelector<HTMLButtonElement>('[aria-label="Selection: Saved"]')!;
+    const saved = target.querySelector<HTMLButtonElement>(
+      '[aria-label="Selection: Saved"]',
+    )!;
     pointer('pointerdown', 300, saved);
     pointer('pointermove', 500);
     pointer('pointerup', 500);
-    expect(onChange).toHaveBeenCalledWith({ id: 'x', type: 'adjust', timeOffset: 4000, endOffset: 6000 });
+    expect(onChange).toHaveBeenCalledWith({
+      id: 'x',
+      type: 'adjust',
+      timeOffset: 4000,
+      endOffset: 6000,
+    });
     expect(onMarkerChange).not.toHaveBeenCalled();
-    saved.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    saved.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }),
+    );
     expect(onRemove).toHaveBeenCalledWith({ id: 'x' });
     expect(removeMarker).not.toHaveBeenCalled();
-    button('Host').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    button('Host').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }),
+    );
     expect(removeMarker).toHaveBeenCalledWith({ id: 'x' });
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
@@ -4263,7 +4486,11 @@ describe('the selection add-on', () => {
     await mount({ features });
     wide();
     const clickLane = () => {
-      pointer('pointerdown', 300, target.querySelector('.rr-timeline-markers__lane')!);
+      pointer(
+        'pointerdown',
+        300,
+        target.querySelector('.rr-timeline-markers__lane')!,
+      );
       pointer('pointerup', 300);
     };
     clickLane();
@@ -4283,7 +4510,9 @@ describe('the selection add-on', () => {
       features: {
         timeline: {
           markers: {
-            items: [{ id: 'r', timeOffset: 2000, endOffset: 6000, text: 'Range' }],
+            items: [
+              { id: 'r', timeOffset: 2000, endOffset: 6000, text: 'Range' },
+            ],
             onMarkerChange: (change: unknown) => changed.push(change),
           },
         },
@@ -4293,39 +4522,65 @@ describe('the selection add-on', () => {
     pointer('pointerdown', 300, button('Range'));
     pointer('pointermove', 500);
     pointer('pointerup', 500);
-    expect(changed).toEqual([{ type: 'adjust', id: 'r', timeOffset: 4000, endOffset: 8000 }]);
+    expect(changed).toEqual([
+      { type: 'adjust', id: 'r', timeOffset: 4000, endOffset: 8000 },
+    ]);
   });
   it('keep a selection lane with nothing selected yet, with a tooltip saying what it does', async () => {
-    await mount({ features: { timeline: { selection: { onCreate: () => {} } } } });
-    const rows = target.querySelector<HTMLElement>('.rr-timeline-markers__rows-content')!;
+    await mount({
+      features: { timeline: { selection: { onCreate: () => {} } } },
+    });
+    const rows = target.querySelector<HTMLElement>(
+      '.rr-timeline-markers__rows-content',
+    )!;
     expect(
-      target.querySelector<HTMLElement>('.rr-controller')!.style.getPropertyValue('--rr-marker-depth'),
+      target
+        .querySelector<HTMLElement>('.rr-controller')!
+        .style.getPropertyValue('--rr-marker-depth'),
     ).not.toBe('0px');
     expect(rows.title).toBe('Drag to select, double-click to mark');
-    expect(target.querySelector<HTMLElement>('.rr-timeline-markers__lane')!.title).toBe(
-      'Drag to select, double-click to mark',
-    );
-    player.$set({ features: { timeline: { selection: {
-      onCreate: () => {},
-      items: [
-        { id: 's', timeOffset: 2000, endOffset: 4000, text: 'Picked' },
-        { id: 'p', timeOffset: 7000, text: 'Moment' },
-      ],
-    } } } });
+    expect(
+      target.querySelector<HTMLElement>('.rr-timeline-markers__lane')!.title,
+    ).toBe('Drag to select, double-click to mark');
+    player.$set({
+      features: {
+        timeline: {
+          selection: {
+            onCreate: () => {},
+            items: [
+              { id: 's', timeOffset: 2000, endOffset: 4000, text: 'Picked' },
+              { id: 'p', timeOffset: 7000, text: 'Moment' },
+            ],
+          },
+        },
+      },
+    });
     await tick();
     for (const label of ['Selection: Picked', 'Selection: Moment'])
-      expect(target.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.getAttribute('title')).toBe('');
+      expect(
+        target
+          .querySelector<HTMLElement>(`[aria-label="${label}"]`)!
+          .getAttribute('title'),
+      ).toBe('');
   });
 
   it('give no tooltip where viewers cannot select', async () => {
     await mount({
       features: {
         timeline: {
-          markers: { items: [{ id: 'r', timeOffset: 2000, endOffset: 6000, text: 'Range' }] },
+          markers: {
+            items: [
+              { id: 'r', timeOffset: 2000, endOffset: 6000, text: 'Range' },
+            ],
+          },
         },
       },
     });
-    expect(target.querySelector<HTMLElement>('.rr-timeline-markers__rows-content')!.hasAttribute('title')).toBe(false);
+    expect(
+      target
+        .querySelector<HTMLElement>('.rr-timeline-markers__rows-content')!
+        .hasAttribute('title'),
+    ).toBe(false);
   });
 });
 
@@ -4345,16 +4600,26 @@ describe('scrolled rows', () => {
         },
       },
     });
-    const rows = target.querySelector<HTMLElement>('.rr-timeline-markers__rows-content')!;
+    const rows = target.querySelector<HTMLElement>(
+      '.rr-timeline-markers__rows-content',
+    )!;
     rows.scrollTop = 18;
-    rows.dispatchEvent(new PointerEvent('pointerdown', { clientX: 800, button: 0, bubbles: true }));
+    rows.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        clientX: 800,
+        button: 0,
+        bubbles: true,
+      }),
+    );
     expect(rows.scrollTop).toBe(18);
   });
 });
 
 describe('the selection add-on, with no markers option', () => {
   it('leave recorded custom events as bars', async () => {
-    await mount({ features: { timeline: { selection: { onCreate: () => {} } } } });
+    await mount({
+      features: { timeline: { selection: { onCreate: () => {} } } },
+    });
     expect(target.querySelector('[aria-label="Custom event: end"]')).toBeNull();
     expect(target.querySelector('.rr-timeline [title="end"]')).not.toBeNull();
   });
@@ -4365,19 +4630,30 @@ describe('the selection add-on, with no markers option', () => {
         toolbar: true,
         timeline: {
           selection: {
-            items: [{ id: 's', timeOffset: 2000, endOffset: 4000, text: 'Picked' }],
+            items: [
+              { id: 's', timeOffset: 2000, endOffset: 4000, text: 'Picked' },
+            ],
             onCreate: () => {},
           },
         },
       },
     });
-    target.querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!.click();
+    target
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .click();
     await tick();
     const selection = () =>
-      target.querySelector<HTMLInputElement>('[role="switch"][aria-label="Selection"]');
+      target.querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Selection"]',
+      );
     selection()!.click();
     await tick();
-    player.$set({ features: { toolbar: true, timeline: { selection: { items: [], onCreate: () => {} } } } });
+    player.$set({
+      features: {
+        toolbar: true,
+        timeline: { selection: { items: [], onCreate: () => {} } },
+      },
+    });
     await tick();
     expect(selection()).not.toBeNull();
     selection()!.click();
@@ -4407,7 +4683,9 @@ describe('the selection add-on, with no markers option', () => {
       top: 0,
       height: 20,
     } as DOMRect);
-    const rows = target.querySelector<HTMLElement>('.rr-timeline-markers__rows-content')!;
+    const rows = target.querySelector<HTMLElement>(
+      '.rr-timeline-markers__rows-content',
+    )!;
     const press = (type: string, clientX: number) =>
       (type === 'pointerdown' ? rows : markerLayer()).dispatchEvent(
         new PointerEvent(type, { clientX, button: 0, bubbles: true }),
@@ -4443,27 +4721,36 @@ describe('per-marker opt-outs', () => {
     });
     const kept = button('Kept');
     expect(kept.getAttribute('aria-keyshortcuts')).toBe('F2');
-    kept.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    kept.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }),
+    );
     expect(removed).toEqual([]);
     kept.dispatchEvent(new MouseEvent('mouseenter'));
     await tick();
     expect(target.querySelector('[aria-label^="Remove "]')).toBeNull();
-    expect(target.querySelector('[aria-label="Edit Timeline marker: Kept"]')).not.toBeNull();
+    expect(
+      target.querySelector('[aria-label="Edit Timeline marker: Kept"]'),
+    ).not.toBeNull();
     kept.dispatchEvent(new MouseEvent('mouseleave'));
     const named = button('Named');
     expect(named.getAttribute('aria-keyshortcuts')).toBe('Delete');
     named.dispatchEvent(new MouseEvent('mouseenter'));
     await tick();
-    expect(target.querySelector('[aria-label="Edit Timeline marker: Named"]')).toBeNull();
-    expect(target.querySelector('[aria-label="Remove Timeline marker: Named"]')).not.toBeNull();
+    expect(
+      target.querySelector('[aria-label="Edit Timeline marker: Named"]'),
+    ).toBeNull();
+    expect(
+      target.querySelector('[aria-label="Remove Timeline marker: Named"]'),
+    ).not.toBeNull();
   });
 
   it('reject removable or renamable that is not a boolean', async () => {
     await mount();
     for (const flag of ['removable', 'renamable'])
       expect(() =>
-        player.setTimelineMarkers([{ id: 'x', timeOffset: 0, text: 'X', [flag]: 'no' } as never]),
+        player.setTimelineMarkers([
+          { id: 'x', timeOffset: 0, text: 'X', [flag]: 'no' } as never,
+        ]),
       ).toThrow(TypeError);
   });
 });
-

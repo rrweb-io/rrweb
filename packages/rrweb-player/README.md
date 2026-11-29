@@ -492,8 +492,13 @@ const selection = {
   label: 'Friction',
   color: '#f5a524',
   onCreate({ timeOffset, endOffset }: TimelineSelection) {
-    items = [...items, { id: crypto.randomUUID(), text: 'Friction', timeOffset, endOffset }];
-    player.$set({ features: { timeline: { selection: { ...selection, items } } } });
+    items = [
+      ...items,
+      { id: crypto.randomUUID(), text: 'Friction', timeOffset, endOffset },
+    ];
+    player.$set({
+      features: { timeline: { selection: { ...selection, items } } },
+    });
   },
 };
 const player = new rrwebPlayer({
