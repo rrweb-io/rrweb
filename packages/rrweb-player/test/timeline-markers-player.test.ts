@@ -1032,7 +1032,8 @@ describe('range markers', () => {
     expect(lineOf('R5')).toBe(`${5 * 18 + 2}px`);
     expect(depth()).toBe(`${4 * 18}px`);
     expect(
-      target.querySelector<HTMLElement>('.rr-timeline-markers__rows-extent')!.style.height,
+      target.querySelector<HTMLElement>('.rr-timeline-markers__rows-extent')!
+        .style.height,
     ).toBe(`${6 * 18}px`);
   });
 
@@ -1083,24 +1084,52 @@ describe('range markers', () => {
 
   it('write their text dark on light bars and light on dark ones', async () => {
     await mountRanges([
-      { id: 'a', timeOffset: 1000, endOffset: 3000, text: 'Light', color: '#fdba74' },
-      { id: 'b', timeOffset: 4000, endOffset: 6000, text: 'Dark', color: 'rgb(30, 58, 138)' },
+      {
+        id: 'a',
+        timeOffset: 1000,
+        endOffset: 3000,
+        text: 'Light',
+        color: '#fdba74',
+      },
+      {
+        id: 'b',
+        timeOffset: 4000,
+        endOffset: 6000,
+        text: 'Dark',
+        color: 'rgb(30, 58, 138)',
+      },
       // Nearly clear, so the white controls show through.
-      { id: 'c', timeOffset: 7000, endOffset: 9000, text: 'Faint', color: 'rgba(0, 0, 0, 0.05)' },
+      {
+        id: 'c',
+        timeOffset: 7000,
+        endOffset: 9000,
+        text: 'Faint',
+        color: 'rgba(0, 0, 0, 0.05)',
+      },
     ]);
     const dark = (text: string) =>
       button(text)
         .querySelector('.rr-custom-event__range-title')!
         .classList.contains('rr-custom-event__range-title--dark');
-    expect([dark('Light'), dark('Dark'), dark('Faint')]).toEqual([true, false, true]);
+    expect([dark('Light'), dark('Dark'), dark('Faint')]).toEqual([
+      true,
+      false,
+      true,
+    ]);
     player.setTimelineMarkers([
-      { id: 'a', timeOffset: 1000, endOffset: 3000, text: 'Light', color: '#1e3a8a' },
+      {
+        id: 'a',
+        timeOffset: 1000,
+        endOffset: 3000,
+        text: 'Light',
+        color: '#1e3a8a',
+      },
     ]);
     await tick();
     expect(dark('Light')).toBe(false);
   });
 
-  it('let the pointer cross a range on the way to another range\'s panel', async () => {
+  it("let the pointer cross a range on the way to another range's panel", async () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
     vi.useFakeTimers();
     try {
@@ -1140,7 +1169,13 @@ describe('range markers', () => {
           kinds: { tag: { label: 'Tags', placement } },
           items: [
             { id: 't', kind: 'tag', timeOffset: 3000, text: 'Moment' },
-            { id: 'r', kind: 'tag', timeOffset: 2000, endOffset: 6000, text: 'Section' },
+            {
+              id: 'r',
+              kind: 'tag',
+              timeOffset: 2000,
+              endOffset: 6000,
+              text: 'Section',
+            },
           ],
         },
       },
@@ -1863,9 +1898,13 @@ describe('marker kinds', () => {
     // A narrow track leaves no room for titles.
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(40);
     await mount({ features: { timeline: { markers: { items, kinds } } } });
-    expect(target.querySelector('.rr-timeline-markers__chapter-title')).toBeNull();
     expect(
-      [...target.querySelectorAll('.rr-timeline-markers__chapter-name')].map((name) => name.textContent),
+      target.querySelector('.rr-timeline-markers__chapter-title'),
+    ).toBeNull();
+    expect(
+      [...target.querySelectorAll('.rr-timeline-markers__chapter-name')].map(
+        (name) => name.textContent,
+      ),
     ).toEqual(['Chapters: Browse', 'Chapters: Checkout']);
   });
 
@@ -1878,15 +1917,29 @@ describe('marker kinds', () => {
           markers: {
             kinds,
             items: [
-              { id: 'a', kind: 'chapter', timeOffset: 0, endOffset: 10000, text: 'Whole' },
-              { id: 'b', kind: 'chapter', timeOffset: 2000, endOffset: 4000, text: 'Inner' },
+              {
+                id: 'a',
+                kind: 'chapter',
+                timeOffset: 0,
+                endOffset: 10000,
+                text: 'Whole',
+              },
+              {
+                id: 'b',
+                kind: 'chapter',
+                timeOffset: 2000,
+                endOffset: 4000,
+                text: 'Inner',
+              },
             ],
           },
         },
       },
     });
     const titles = [
-      ...target.querySelectorAll<HTMLElement>('.rr-timeline-markers__chapter-title'),
+      ...target.querySelectorAll<HTMLElement>(
+        '.rr-timeline-markers__chapter-title',
+      ),
     ].map((title) => [title.textContent, title.style.left, title.style.width]);
     expect(titles).toEqual([
       ['Whole', '0%', '20%'],
@@ -1898,13 +1951,20 @@ describe('marker kinds', () => {
       top: 0,
       height: 12,
     } as DOMRect);
-    target.querySelector('.rr-progress')!.dispatchEvent(
-      new PointerEvent('pointermove', { clientX: 300, pointerType: 'mouse', bubbles: true }),
-    );
+    target
+      .querySelector('.rr-progress')!
+      .dispatchEvent(
+        new PointerEvent('pointermove', {
+          clientX: 300,
+          pointerType: 'mouse',
+          bubbles: true,
+        }),
+      );
     await tick();
     expect(
-      [...target.querySelectorAll('.rr-timeline-markers__chapter')].map((segment) =>
-        segment.classList.contains('rr-timeline-markers__chapter--hovered'),
+      [...target.querySelectorAll('.rr-timeline-markers__chapter')].map(
+        (segment) =>
+          segment.classList.contains('rr-timeline-markers__chapter--hovered'),
       ),
     ).toEqual([false, true]);
   });
@@ -1918,15 +1978,29 @@ describe('marker kinds', () => {
               kinds,
               ...(chapterTitles ? { chapterTitles } : {}),
               items: [
-                { id: 'a', kind: 'chapter', timeOffset: 0, endOffset: 4000, text: 'Browse' },
-                { id: 'b', kind: 'chapter', timeOffset: 4000, endOffset: 10000, text: 'Checkout' },
+                {
+                  id: 'a',
+                  kind: 'chapter',
+                  timeOffset: 0,
+                  endOffset: 4000,
+                  text: 'Browse',
+                },
+                {
+                  id: 'b',
+                  kind: 'chapter',
+                  timeOffset: 4000,
+                  endOffset: 10000,
+                  text: 'Checkout',
+                },
               ],
             },
           },
         },
       });
     const raised = () =>
-      target.querySelector('.rr-timeline')!.classList.contains('rr-timeline--raised');
+      target
+        .querySelector('.rr-timeline')!
+        .classList.contains('rr-timeline--raised');
     await chaptersOnly();
     expect(raised()).toBe(true);
     player.$destroy();
@@ -2092,8 +2166,20 @@ describe('marker kinds', () => {
           markers: {
             kinds,
             items: [
-              { id: 'a', kind: 'chapter', timeOffset: 0, endOffset: 10000, text: 'Whole' },
-              { id: 'b', kind: 'chapter', timeOffset: 2000, endOffset: 4000, text: 'Inner' },
+              {
+                id: 'a',
+                kind: 'chapter',
+                timeOffset: 0,
+                endOffset: 10000,
+                text: 'Whole',
+              },
+              {
+                id: 'b',
+                kind: 'chapter',
+                timeOffset: 2000,
+                endOffset: 4000,
+                text: 'Inner',
+              },
             ],
           },
         },
@@ -2218,14 +2304,18 @@ describe('marker kinds', () => {
       timeline: {
         markers: {
           kinds,
-          items: [{ id: 'e', kind: 'error', timeOffset: 4000, text: 'TypeError' }],
+          items: [
+            { id: 'e', kind: 'error', timeOffset: 4000, text: 'TypeError' },
+          ],
         },
       },
     });
     await mount({ features: features({}) });
     const marker = () => target.querySelector('[aria-label$=": TypeError"]');
     expect(marker()).not.toBeNull();
-    player.$set({ features: features({ error: { label: 'Errors', hidden: true } }) });
+    player.$set({
+      features: features({ error: { label: 'Errors', hidden: true } }),
+    });
     await tick();
     expect(marker()).toBeNull();
   });
