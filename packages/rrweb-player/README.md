@@ -426,13 +426,87 @@ but replacing external markers never removes recorded annotations or alters the
 recording's event order or evidence indexes. The player does not turn markers
 into captions, infer narration steps, or store application evidence links.
 
-### Range markers
+### Range markers, and viewers adding markers
 
 A marker with an `endOffset` covers a section of the recording instead of a
 point: a bar from `timeOffset` to `endOffset`, in rows below the point markers,
 with its `text` along the bar. Each range takes the first row it fits in, so
 ranges that overlap sit in rows of their own, and the controls grow by a row
 each time one is needed, up to four rows; further rows scroll. Clicking a range selects it like a point marker.
+
+Set `onMarkerChange` to let viewers adjust your markers:
+
+- Dragging either end of one of your range markers moves that end, and
+  dragging its bar moves the whole range.
+- The edit button in one of your markers' panels, above the trash can, or F2
+  on the focused marker, turns its text into a field. The checkmark that takes
+  the edit button's place, Enter or leaving the field reports a `rename`
+  change with the new text, and Escape keeps the old one.
+
+The player only reports the change: an `adjust` change carries the new ends
+in whole milliseconds, and a `rename` change the new `text`. Update the
+marker yourself:
+
+```ts
+onMarkerChange(change) {
+  markers = markers.map((marker) =>
+    marker.id !== change.id
+      ? marker
+      : change.type === 'rename'
+        ? { ...marker, text: change.text }
+        : { ...marker, timeOffset: change.timeOffset, endOffset: change.endOffset },
+  );
+  player.setTimelineMarkers(markers);
+},
+```
+
+While a drag lasts, the bar itself follows the pointer, and a line from each
+end runs up through the track with the time it stands for.
+
+One of your markers can opt out of each edit: `movable: false` keeps viewers
+from moving or resizing it, `renamable: false` from renaming it, and
+`removable: false` from removing it with `onRemove`. They can still select it.
+Range markers themselves are reachable and selectable by keyboard like point
+markers.
+
+### Selection
+
+`features.timeline.selection` lets viewers select points and sections of the
+recording, for example to tag where a user struggled. It works on its own,
+with or without `markers`:
+
+- A double-click in the lane below the track adds a point there, and M adds
+  one at the playhead while focus is in the player.
+- Dragging in the lane selects a section.
+
+A selection lane shows below the track even before anything is selected.
+Hovering it tints it, and its tooltip says what a drag or a double-click
+there does. A single click in the lane still seeks, as on the track. The
+player reports each selection to `onCreate` in whole milliseconds. A point
+has no `endOffset`. Give it an ID and text and pass it back in `selection.items`.
+Selections have their own IDs, color, label and toolbar switch.
+
+```ts
+let items: TimelineMarker[] = [];
+const selection = {
+  label: 'Friction',
+  color: '#f5a524',
+  onCreate({ timeOffset, endOffset }: TimelineSelection) {
+    items = [...items, { id: crypto.randomUUID(), text: 'Friction', timeOffset, endOffset }];
+    player.$set({ features: { timeline: { selection: { ...selection, items } } } });
+  },
+};
+const player = new rrwebPlayer({
+  target: document.body,
+  props: { events, features: { timeline: { selection } } },
+});
+```
+
+Hiding selections also turns off creation. To display saved selections without
+allowing new ones, pass `selection.items` and omit `onCreate`. Use
+`selection.onChange` for adjustments and renames, and `selection.onRemove`
+for removals. Apply those edits to your saved items. Marker callbacks apply
+only to markers.
 
 ### Kinds of markers
 
@@ -473,9 +547,9 @@ features: {
   the chapter name alone. With `features.toolbar`, the name of the chapter being
   played shows beside the time; it opens a list of the chapters, and picking
   one goes to its start (through `onSelect`, like any marker), playing or
-  paused as before. Segments
-  take the track's own colors, so a chapter kind's `color` shows only in its
-  switch.
+  paused as before. With `onRemove`, Delete or the trash can in that list
+  removes a chapter. Viewers cannot drag chapters. Segments take the track's
+  own colors, so a chapter kind's `color` shows only in its switch.
 
 `features.timeline.markers.chapterTitles` turns either place a chapter's name
 shows off on its own: `{ toolbar: false }` leaves the name out of the toolbar,
@@ -494,6 +568,20 @@ every kind shows. Markers without a known kind, and recorded notes, are Notes,
 and recorded custom events are Custom events. The switches for each kind show
 when there is more than one kind. Markers of
 different kinds less than 9 pixels apart still share a stack.
+
+### Removing markers
+
+Set `onRemove` to let viewers remove your markers. A viewer presses Delete or
+Backspace on a focused marker, or clicks Remove in its panel. Recorded markers
+always stay. The player reports the marker's ID; drop the marker
+yourself:
+
+```ts
+onRemove({ id }) {
+  markers = markers.filter((marker) => marker.id !== id);
+  player.setTimelineMarkers(markers);
+},
+```
 
 ## Methods on the rrwebPlayer component
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { groupLabel, isActive, markerKey, stackTicks, stackWidth, ticksShown } from '../timeline-markers';
+  import { groupLabel, isActive, markerKey, stackTicks, stackWidth, ticksShown, shortcutsOf } from '../timeline-markers';
   import type { ActiveMarker, TimelineMarkerGroup } from '../timeline-markers';
 
   export let group: TimelineMarkerGroup;
@@ -7,6 +7,8 @@
   export let active: ActiveMarker;
   export let defaultColor: string;
   export let expanded: boolean;
+  export let removable = false;
+  export let renamable = false;
   /** Where the stack sits: below the track, on it, or above it. */
   export let placement: 'below' | 'track' | 'above' | 'ranges' = 'below';
 
@@ -37,9 +39,11 @@
     type="button"
     class="rr-custom-event"
     aria-label={`${groupLabel(group.markers)}: ${first.text}`}
+    title=""
     aria-current={activeMarker ? 'true' : undefined}
     aria-haspopup={stacked ? 'dialog' : undefined}
     aria-expanded={stacked ? expanded : undefined}
+    aria-keyshortcuts={shortcutsOf(removable, renamable)}
     data-marker-key={markerKey(first)}
     on:mousedown|preventDefault
     on:click

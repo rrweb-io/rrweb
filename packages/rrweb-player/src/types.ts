@@ -13,7 +13,10 @@ import type {
 export type {
   TimelineMarker,
   TimelineMarkerKind,
+  TimelineMarkerRemoval,
   TimelineMarkerSelection,
+  TimelineMarkerChange,
+  TimelineSelection,
 } from './features';
 
 export type RRwebPlayerOptions = {
