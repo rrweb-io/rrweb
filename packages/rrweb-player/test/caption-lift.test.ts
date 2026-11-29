@@ -45,6 +45,8 @@ const browser = await puppeteer.launch({
 });
 try {
   const page = await browser.newPage();
+  await page.bringToFront();
+  await page.setViewport({ width: 1200, height: 800 });
   await page.setContent(
     '<style>' + readFileSync(dist + 'style.css', 'utf8') + '</style><div id="target"></div>',
   );
@@ -63,9 +65,13 @@ try {
         document.querySelector('.rr-player__viewport').getBoundingClientRect().top,
     );
   const resting = await top();
-  await page.focus('.rr-custom-event');
+  const panel = '.rr-custom-event__timeline-marker-panel';
+  await page.hover('button.rr-custom-event[aria-haspopup="dialog"]');
+  await page.waitForSelector(panel, { visible: true, timeout: 5000 });
+  await page.waitForSelector('.rr-player__caption--raised', { timeout: 5000 });
   const open = await top();
   await page.keyboard.press('Escape');
+  await page.waitForSelector(panel, { hidden: true, timeout: 5000 });
   const dismissed = await top();
   console.log(JSON.stringify({ resting, open, dismissed }));
 } finally {
