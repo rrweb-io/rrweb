@@ -183,11 +183,7 @@ export class Replayer {
   private cursorOverlay: CursorOverlay = { kind: 'dot' };
   private pointer: Pointer = initialPointer;
   private touchEmulation: TouchEmulation = { kind: 'no-touch' };
-  private ripple:
-    | { kind: 'absent' }
-    | { kind: 'installed'; dark: HTMLElement; light: HTMLElement } = {
-    kind: 'absent',
-  };
+  private rippleLayer: HTMLDivElement | null = null;
   // Flush applies the DOM changes for a seek before the cursor style is read.
   private cursorReadiness: 'seeking' | 'ready' = 'ready';
   private replayEnd: 'not-reached' | 'reached' = 'not-reached';
@@ -828,8 +824,8 @@ export class Replayer {
 
     this.mouse = document.createElement('div');
     this.mouse.classList.add('replayer-mouse');
-    this.applyClickEffect();
     this.wrapper.appendChild(this.mouse);
+    this.applyClickEffect();
     // Use the pack's default arrow until a pointer event supplies a target.
     if (this.cursorMode().mode === 'state') this.updateCursor();
 
@@ -873,6 +869,7 @@ export class Replayer {
   private applyEventsSynchronously = (events: Array<eventWithTime>) => {
     // the player emits Flush right after this
     this.cursorReadiness = 'seeking';
+    this.rippleLayer?.replaceChildren();
     // a full snapshot holds no pointer, so a seek from one takes the pointer
     // from the events before it
     const checkout = events.find((e) => e.type === EventType.FullSnapshot);
@@ -1473,11 +1470,9 @@ export class Replayer {
                  * triggers the 'click' css animation in styles/style.css
                  */
                 this.mouse.classList.remove('active');
-                this.setRipplePhase('idle');
                 void this.mouse.offsetWidth;
                 this.mouse.classList.add('active');
-                if (this.ripple.kind === 'installed')
-                  this.setRipplePhase('animating');
+                this.showClickRipple();
               } else if (d.type === MouseInteractions.TouchStart) {
                 void this.mouse.offsetWidth; // needed for the position update of moveAndHover to apply without the .touch-active transition
                 this.mouse.classList.add('touch-active');
@@ -2462,34 +2457,30 @@ export class Replayer {
     return cursorMode(this.config.cursor);
   }
 
-  // The ripple adds two rings to the existing click animation.
   private applyClickEffect() {
-    const ripple = this.cursorMode().click === 'ripple';
-    if (!ripple && this.ripple.kind === 'installed') {
-      this.ripple.dark.remove();
-      this.ripple.light.remove();
-      this.ripple = { kind: 'absent' };
-      this.setRipplePhase('idle');
-    } else if (ripple && this.ripple.kind === 'absent') {
-      const ring = () => {
-        const el = document.createElement('span');
-        el.className = 'replayer-mouse__ripple';
-        return this.mouse.appendChild(el);
-      };
-      const dark = ring();
-      const light = ring();
-      // the light ring starts later, so it ends the ripple
-      light.addEventListener('animationend', () => this.setRipplePhase('idle'));
-      this.ripple = { kind: 'installed', dark, light };
+    if (this.cursorMode().click !== 'ripple') {
+      this.rippleLayer?.remove();
+      this.rippleLayer = null;
+    } else if (!this.rippleLayer) {
+      this.rippleLayer = document.createElement('div');
+      this.rippleLayer.className = 'replayer-ripples';
+      this.mouse.before(this.rippleLayer);
     }
   }
 
-  // Newly mounted rings stay idle until a recorded click starts their animation.
-  private setRipplePhase(phase: 'idle' | 'animating') {
-    this.mouse.classList.toggle(
-      'replayer-mouse--rippling',
-      phase === 'animating',
-    );
+  private showClickRipple() {
+    if (!this.rippleLayer) return;
+    const wave = document.createElement('span');
+    wave.className = 'replayer-mouse__ripple';
+    // moveAndHover has already mapped the click into wrapper coordinates.
+    wave.style.left = this.mouse.style.left;
+    wave.style.top = this.mouse.style.top;
+    const remove = () => wave.remove();
+    wave.addEventListener('animationend', remove, { once: true });
+    wave.addEventListener('animationcancel', remove, { once: true });
+    this.rippleLayer.appendChild(wave);
+    // Hosts can omit the replayer stylesheet or disable its animations.
+    if (wave.getAnimations?.().length === 0) remove();
   }
 
   private applyCursorMode() {
