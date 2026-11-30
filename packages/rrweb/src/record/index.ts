@@ -1,5 +1,6 @@
 import {
   createMirror,
+  type MaskInputFn,
   type MaskInputOptions,
   slimDOMDefaults,
   snapshot,
@@ -67,9 +68,17 @@ try {
 }
 
 const mirror = createMirror();
+
+const maskStrongInput: MaskInputFn = (text, element) => {
+  const maxLength = (element as HTMLInputElement | HTMLTextAreaElement)
+    .maxLength;
+  return text ? '*'.repeat(maxLength >= 0 ? Math.min(8, maxLength) : 8) : '';
+};
+
 function record<T = eventWithTime>(
   options: recordOptions<T> = {},
 ): listenerHandler | undefined {
+  let { maskAllInputs, maskInputOptions: inputTypes, maskInputFn } = options;
   const {
     emit,
     checkoutEveryNms,
@@ -81,10 +90,8 @@ function record<T = eventWithTime>(
     maskTextClass = 'rr-mask',
     maskTextSelector = null,
     inlineStylesheet = true,
-    maskAllInputs,
-    maskInputOptions: _maskInputOptions,
+    privacy,
     slimDOMOptions: _slimDOMOptions,
-    maskInputFn,
     maskTextFn,
     hooks,
     packFn,
@@ -141,6 +148,13 @@ function record<T = eventWithTime>(
   // reset mirror in case `record` this was called earlier
   mirror.reset();
 
+  // If privacy is provided, override other options
+  if (privacy) {
+    const masking = privacy.masking ?? 'strong';
+    maskAllInputs = masking !== false;
+    inputTypes = {};
+    maskInputFn = masking === 'strong' ? maskStrongInput : undefined;
+  }
   const maskInputOptions: MaskInputOptions =
     maskAllInputs === true
       ? {
@@ -161,9 +175,7 @@ function record<T = eventWithTime>(
           select: true,
           password: true,
         }
-      : _maskInputOptions !== undefined
-      ? _maskInputOptions
-      : { password: true };
+      : inputTypes ?? { password: true };
 
   const slimDOMOptions = slimDOMDefaults(_slimDOMOptions);
 
