@@ -289,12 +289,7 @@ export function maskInputValue({
     if (maskInputFn) {
       text = maskInputFn(text, element);
     } else {
-      const maxLength = (element as HTMLInputElement).maxLength;
-      if (text) {
-        text = '*'.repeat(maxLength >= 0 ? Math.min(8, maxLength) : 8);
-      } else {
-        text = '';
-      }
+      text = '*'.repeat(text.length);
     }
   }
   return text;
