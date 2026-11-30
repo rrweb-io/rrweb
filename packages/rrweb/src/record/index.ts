@@ -5,6 +5,7 @@ import {
   createMirror,
 } from 'rrweb-snapshot';
 import { initObservers, mutationBuffers } from './observer';
+import { isUserInteraction, heldWhileFrozen } from './freeze';
 import {
   on,
   getWindowWidth,
@@ -47,6 +48,24 @@ let wrappedEmit!: (e: eventWithoutTime, isCheckout?: boolean) => void;
 let takeFullSnapshot!: (isCheckout?: boolean) => void;
 let canvasManager!: CanvasManager;
 let recording = false;
+let frozen = false;
+const heldWhileFrozenEvents: eventWithTime[] = [];
+
+function unfreezeEmit() {
+  frozen = false;
+  canvasManager.unfreeze();
+  for (const buf of mutationBuffers) {
+    if (buf.isFrozen()) {
+      buf.unfreeze();
+    } else {
+      break; // just need to check one as they all get frozen together
+    }
+  }
+  while (heldWhileFrozenEvents.length) {
+    const held = heldWhileFrozenEvents.shift();
+    if (held) wrappedEmit(held);
+  }
+}
 
 // Multiple tools (i.e. MooTools, Prototype.js) override Array.from and drop support for the 2nd parameter
 // Try to pull a clean implementation from a newly created iframe
@@ -186,22 +205,12 @@ function record<T = eventWithTime>(
   wrappedEmit = (r: eventWithoutTime, isCheckout?: boolean) => {
     const e = r as eventWithTime;
     e.timestamp = nowTimestamp();
-    if (
-      e.type !== EventType.FullSnapshot &&
-      !(
-        e.type === EventType.IncrementalSnapshot &&
-        e.data.source === IncrementalSource.Mutation
-      )
-    ) {
-      // we've got a user initiated event so if we've been frozen we first need
-      // to apply all DOM changes that have been buffering during paused state
-      canvasManager.unfreeze();
-      for (const buf of mutationBuffers) {
-        if (buf.isFrozen()) {
-          buf.unfreeze();
-        } else {
-          break; // just need to check one as they all get frozen together
-        }
+    if (frozen) {
+      if (isUserInteraction(e)) {
+        unfreezeEmit();
+      } else if (heldWhileFrozen(e)) {
+        heldWhileFrozenEvents.push(e);
+        return;
       }
     }
 
@@ -671,8 +680,15 @@ record.addAnnotation = (annotation: annotationData) => {
 };
 
 record.freezePage = () => {
+  frozen = true;
   canvasManager.freeze();
   mutationBuffers.forEach((buf) => buf.freeze());
+};
+
+record.unfreezePage = () => {
+  if (frozen) {
+    unfreezeEmit();
+  }
 };
 
 record.takeFullSnapshot = (isCheckout?: boolean) => {

@@ -876,6 +876,94 @@ describe('record', function (this: ISuite) {
     await assertSnapshot(ctx.events);
   });
 
+  it('does not emit a stylesheet rule for a node added during the same freeze', async () => {
+    await ctx.page.evaluate(() => {
+      return new Promise<void>((resolve) => {
+        const { record, freezePage } = (window as unknown as IWindow).rrweb;
+        record({
+          emit: (window as unknown as IWindow).emit,
+        });
+        freezePage();
+        setTimeout(() => {
+          const style = document.createElement('style');
+          style.setAttribute('id', 'added-during-freeze');
+          document.head.appendChild(style);
+          (style.sheet as CSSStyleSheet).insertRule(
+            'body { color: rgb(1, 2, 3); }',
+            0,
+          );
+        }, 0);
+        setTimeout(() => {
+          document.body.click();
+        }, 20);
+        setTimeout(() => resolve(), 40);
+      });
+    });
+    await ctx.page.waitForTimeout(50);
+    await waitForRAF(ctx.page);
+
+    const styleRuleEvents = ctx.events.filter(
+      (e) =>
+        e.type === EventType.IncrementalSnapshot &&
+        e.data.source === IncrementalSource.StyleSheetRule,
+    ) as (eventWithTime & { data: styleSheetRuleData })[];
+
+    for (const event of styleRuleEvents) {
+      expect(event.data.id).toBeGreaterThan(0);
+    }
+
+    expect(JSON.stringify(ctx.events)).toContain('rgb(1, 2, 3)');
+  });
+
+  it('holds background style while frozen, passes custom events through, and flushes on interaction', async () => {
+    await ctx.page.evaluate(() => {
+      const { record, freezePage, addCustomEvent } = (
+        window as unknown as IWindow
+      ).rrweb;
+      const style = document.createElement('style');
+      style.id = 'frozen-sheet';
+      document.head.appendChild(style);
+      record({
+        emit: (window as unknown as IWindow).emit,
+      });
+      freezePage();
+      (
+        document.getElementById('frozen-sheet') as HTMLStyleElement
+      ).sheet!.insertRule('body { color: rgb(9, 9, 9); }', 0);
+      addCustomEvent('while-frozen', { ok: true });
+    });
+    await ctx.page.waitForTimeout(10);
+
+    const customWhileFrozen = ctx.events.filter(
+      (e) =>
+        e.type === EventType.Custom &&
+        (e.data as { tag?: string }).tag === 'while-frozen',
+    );
+    const styleBefore = ctx.events.filter(
+      (e) =>
+        e.type === EventType.IncrementalSnapshot &&
+        e.data.source === IncrementalSource.StyleSheetRule,
+    );
+    expect(customWhileFrozen.length).toEqual(1);
+    expect(styleBefore.length).toEqual(0);
+
+    await ctx.page.evaluate(() => {
+      document.body.click();
+    });
+    await waitForRAF(ctx.page);
+
+    const styleAfter = ctx.events.filter(
+      (e) =>
+        e.type === EventType.IncrementalSnapshot &&
+        e.data.source === IncrementalSource.StyleSheetRule,
+    ) as (eventWithTime & { data: styleSheetRuleData })[];
+    expect(styleAfter.length).toEqual(1);
+    expect(styleAfter[0].timestamp).toBeGreaterThanOrEqual(
+      customWhileFrozen[0].timestamp,
+    );
+    expect(JSON.stringify(styleAfter[0])).toContain('rgb(9, 9, 9)');
+  });
+
   describe('loading stylesheets', () => {
     let server: Server;
     let serverURL: string;
