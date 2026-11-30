@@ -52,6 +52,10 @@ export type recordOptions<T> = {
   ignoreSelector?: string;
   maskTextClass?: maskTextClass;
   maskTextSelector?: string;
+  /** Providing an empty object enables strong input masking. */
+  privacy?: {
+    masking?: 'strong' | 'per-character' | false;
+  };
   maskAllInputs?: boolean;
   maskInputOptions?: MaskInputOptions;
   maskInputFn?: MaskInputFn;
