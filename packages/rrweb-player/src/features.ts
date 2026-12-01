@@ -218,6 +218,11 @@ export type ZoomSelection =
   | { kind: 'magnification'; value: number }
   | { kind: 'true-size' };
 
+export function stepZoom(zoom: number, direction: -1 | 1, limit: number) {
+  const percent = Math.round(zoom * 100) + direction * 10;
+  return Math.max(1, Math.min(limit, percent / 100));
+}
+
 export function magnify(value: number): ZoomSelection {
   return value > 1 ? { kind: 'magnification', value } : { kind: 'fit' };
 }

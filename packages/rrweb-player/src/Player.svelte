@@ -5,6 +5,7 @@
   import type { eventWithTime } from '@rrweb/types';
   import {
     inlineCss,
+    highlightShortcut,
     openFullscreen,
     exitFullscreen,
     getFullscreenElement,
@@ -32,6 +33,7 @@
     jumpSeconds,
     jumpSettings,
     magnify,
+    stepZoom,
     toolbarSettings,
     zoomLimit,
     zoomSettings,
@@ -183,19 +185,27 @@
   // even if the host has just turned zoom off.
   let holdingFocus = false;
   $: if (!hasSurface) keepFocusInPlayer();
-  function fitOnEscape(event: KeyboardEvent) {
+  function onPlayerKeydown(event: KeyboardEvent) {
+    if (!['+', '=', '-', 'Escape'].includes(event.key) || event.defaultPrevented ||
+      !owns(keyOwner(event), player)) return;
+
+    if (event.key !== 'Escape') {
+      if (limit <= 1 || event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
+        event.composedPath().some((node) => node instanceof Element && node.matches(
+          'input:not([type="range"]), textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])',
+        ))) return;
+      event.preventDefault();
+      const next = stepZoom(zoom, event.key === '-' ? -1 : 1, limit);
+      if (next !== zoom) setZoom(next);
+      highlightShortcut(popoverTriggers(player, 'zoom').find((trigger) => owns(playerOf(trigger), player)));
+      return;
+    }
+
     // Escape closes an open panel in the player that owns it.
     const panelOpen = openPopovers(player).some((panel) =>
       owns(playerOf(panel), player),
     );
-    if (
-      event.key !== 'Escape' ||
-      selection.kind === 'fit' ||
-      panelOpen ||
-      event.defaultPrevented
-    )
-      return;
-    if (!owns(keyOwner(event), player)) return;
+    if (selection.kind === 'fit' || panelOpen) return;
     event.preventDefault();
     fit();
   }
@@ -412,8 +422,8 @@
   });
 
   onMount(() => {
-    player.addEventListener('keydown', fitOnEscape);
-    return () => player.removeEventListener('keydown', fitOnEscape);
+    player.addEventListener('keydown', onPlayerKeydown);
+    return () => player.removeEventListener('keydown', onPlayerKeydown);
   });
 
   onDestroy(() => {

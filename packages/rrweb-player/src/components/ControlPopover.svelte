@@ -23,6 +23,7 @@
   import type { Panel, PanelState } from './control-panel';
   export let icons: PlayerIcons = {};
   export let label: string;
+  export let keyShortcuts: string | undefined = undefined;
   export let icon: Panel;
   export let active: PanelState = { kind: 'closed' };
   $: open = active.kind !== 'closed' && active.panel === icon;
@@ -159,6 +160,7 @@
   bind:this={trigger}
   on:pointerdown={markInside}
   aria-label={label}
+  aria-keyshortcuts={keyShortcuts}
   data-rr-panel={icon}
   aria-haspopup="dialog"
   aria-expanded={open}

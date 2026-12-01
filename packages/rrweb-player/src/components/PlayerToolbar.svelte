@@ -16,7 +16,7 @@
     PlayerIcons,
   } from '../features';
   import type { PanelState } from './control-panel';
-  import { magnify, type ZoomSelection } from '../features';
+  import { magnify, stepZoom, type ZoomSelection } from '../features';
   export let recordingStartTime: boolean;
   export let jumpButtons: 'off' | 'on';
   export let download: DownloadSettings;
@@ -117,6 +117,14 @@
   // shortcuts cannot see that the key came from a slider, so stop it here.
   function keepSliderKeys(event: KeyboardEvent) {
     if (/^(Arrow|Home$|End$|Page)/.test(event.key)) event.stopPropagation();
+  }
+  function onZoomSliderKeydown(event: KeyboardEvent) {
+    keepSliderKeys(event);
+    const increase = event.key === 'ArrowRight' || event.key === 'ArrowUp';
+    if (!increase && event.key !== 'ArrowLeft' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const next = stepZoom(zoom, increase ? 1 : -1, maxZoom);
+    if (next !== zoom) choose(magnify(next));
   }
   const jumpLabel = (direction: 'Back' | 'Forward', value: number) =>
     `${direction} ${value} ${value === 1 ? 'second' : 'seconds'}`;
@@ -219,6 +227,7 @@
     <ControlPopover
       {icons}
       label={ZOOM_LABEL}
+      keyShortcuts="Plus = -"
       icon="zoom"
       {container}
       bind:active={panel}
@@ -239,7 +248,7 @@
             min="100"
             max={maxZoom * 100}
             step="1"
-            value={zoom * 100}
+            value={Math.round(zoom * 100)}
             aria-label="Replay zoom"
             aria-valuetext={atTrueSize
               ? 'True size'
@@ -250,7 +259,7 @@
             on:pointerup={release}
             on:pointercancel={cancel}
             on:input={(event) => slide(Number(event.currentTarget.value))}
-            on:keydown={keepSliderKeys}
+            on:keydown={onZoomSliderKeydown}
           />
           {#if canTrueSize}
             <span

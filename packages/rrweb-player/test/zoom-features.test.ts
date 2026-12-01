@@ -69,6 +69,27 @@ const zoomValue = () =>
 const zoomSlider = () =>
   target.querySelector<HTMLInputElement>('[aria-label="Replay zoom"]')!;
 
+it('uses 10-point keyboard zoom steps and preserves the native slider precision', async () => {
+  await mount({ toolbar: true, zoom: {} });
+  const trigger = target.querySelector<HTMLButtonElement>('[aria-label="Zoom"]')!;
+  const press = (element: HTMLElement, key: string) =>
+    element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+  expect(trigger.getAttribute('aria-keyshortcuts')).toBe('Plus = -');
+  expect(press(trigger, '+')).toBe(false);
+  await tick();
+  expect(replay().style.getPropertyValue('scale')).toBe('1.1');
+  await openZoomPanel();
+  const slider = target.querySelector<HTMLInputElement>('[aria-label="Replay zoom"]')!;
+  expect(slider.step).toBe('1');
+  expect(press(slider, 'ArrowRight')).toBe(false);
+  await tick();
+  expect(slider.value).toBe('120');
+  expect(press(slider, '-')).toBe(false);
+  await tick();
+  expect(slider.value).toBe('110');
+});
+
 async function openZoomPanel() {
   target.querySelector<HTMLButtonElement>('[aria-label="Zoom"]')!.click();
   await tick();
