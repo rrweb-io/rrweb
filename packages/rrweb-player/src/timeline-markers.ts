@@ -123,7 +123,9 @@ export function markerTimeDescription(marker: DisplayTimelineMarker): string {
 
 export function markerAccessibleName(marker: DisplayTimelineMarker): string {
   const label = `${markerLabel(marker)}: ${marker.text}`;
-  return `${label}${/[.!?]$/.test(label) ? ' ' : '. '}${markerTimeDescription(marker)}`;
+  return `${label}${/[.!?]$/.test(label) ? ' ' : '. '}${markerTimeDescription(
+    marker,
+  )}`;
 }
 
 export function groupLabel(markers: readonly DisplayTimelineMarker[]): string {
