@@ -223,10 +223,12 @@
 
   .rr-player__viewport {
     position: relative;
+    container: rrweb-player-viewport / size;
   }
 
   .rr-player__caption {
-    bottom: 24px;
+    --rr-player-caption-inset: 24px;
+    bottom: var(--rr-player-caption-inset);
     position: absolute;
     left: 8%;
     right: 8%;
@@ -240,7 +242,7 @@
     border-radius: 6px;
     background: rgba(24, 29, 40, 0.94);
     color: #fff;
-    font: 16px/1.5 system-ui, sans-serif;
+    font: 1em/1.5 system-ui, sans-serif;
     text-align: center;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -248,7 +250,7 @@
 
   .rr-player__caption--top,
   .rr-player__caption--raised {
-    top: 24px;
+    top: var(--rr-player-caption-inset);
     bottom: auto;
   }
 
@@ -266,6 +268,17 @@
   .rr-player__caption--right {
     margin-right: 0;
     text-align: right;
+  }
+
+  @container rrweb-player-viewport (max-width: 480px) or (max-height: 320px) {
+    .rr-player__caption {
+      --rr-player-caption-inset: 8px;
+      max-height: 33%;
+      max-height: min(33%, calc(4lh + 8px));
+      padding: 4px 8px;
+      font-size: clamp(14px, 0.875em, 18px);
+      line-height: 1.35;
+    }
   }
 
   .rr-player__frame {
@@ -294,7 +307,12 @@
 >
   <div class="rr-player__viewport" {style}>
     <div class="rr-player__frame" bind:this={frame} {style} />
-    <div role="status" aria-live="polite" aria-atomic="true">
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      style:font-size={caption.fontSize ?? '16px'}
+    >
       {#if shownCaption !== undefined}
         <div
           class="rr-player__caption"
@@ -303,7 +321,6 @@
           class:rr-player__caption--middle={captionRow === 'middle'}
           class:rr-player__caption--left={caption.position.endsWith('left')}
           class:rr-player__caption--right={caption.position.endsWith('right')}
-          style:font-size={caption.fontSize}
           style:color={caption.color}
           style:background={caption.background}
           style:text-shadow={caption.textShadow}>{shownCaption.text}</div>

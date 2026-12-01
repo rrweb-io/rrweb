@@ -739,7 +739,7 @@ describe('player annotations', () => {
     expect(caption?.classList.contains('rr-player__caption--top')).toBe(true);
     expect(caption?.classList.contains('rr-player__caption--right')).toBe(true);
     expect(caption?.classList.contains('rr-player__caption--left')).toBe(false);
-    expect(caption?.style.fontSize).toBe('24px');
+    expect(caption?.parentElement?.style.fontSize).toBe('24px');
     expect(caption?.style.color).toBe('yellow');
     expect(caption?.style.background).toBe('transparent');
     expect(caption?.style.textShadow).toContain('black');
