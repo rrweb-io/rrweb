@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { createReplayTimelineScale } from '../src/timeline-scale';
 import {
   activitySamples,
-  bucketReplayActivity,
   clickMarks,
-  replayClickTimes,
-  replayNavigationTimes,
+  collectReplayActivity,
   type ActivityEvent,
 } from '../src/timeline-activity';
+
+const bucketReplayActivity = (
+  events: readonly ActivityEvent[],
+  duration: number,
+) => collectReplayActivity(events, duration).buckets;
+const replayClickTimes = (events: readonly ActivityEvent[]) =>
+  collectReplayActivity(events, Infinity).clicks;
+const replayNavigationTimes = (events: readonly ActivityEvent[]) =>
+  collectReplayActivity(events, Infinity).navigations;
 
 const event = (time: number, data: unknown): ActivityEvent => ({
   type: 3,

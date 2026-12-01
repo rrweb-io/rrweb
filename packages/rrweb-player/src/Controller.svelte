@@ -43,10 +43,8 @@
   import {
     ACTIVITY_LAYERS,
     activitySamples,
-    bucketReplayActivity,
+    collectReplayActivity,
     clickMarks,
-    replayClickTimes,
-    replayNavigationTimes,
     type TimelineInteraction,
   } from './timeline-activity';
   import TimelineActivity, { graphAt, graphHandles } from './components/TimelineActivity.svelte';
@@ -57,6 +55,7 @@
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import PlayerToolbar from './components/PlayerToolbar.svelte';
   import { scaleForTimelineIndex } from './recording-timeline';
+  import { createReplayTimelineScale, type ReplayTimelineScale } from './timeline-scale';
   import {
     activityGraphOption,
     compressionOption,
@@ -238,19 +237,38 @@
     navigation: layers.navigation && allowedLayers.includes('navigation'),
   };
   let recording = { events: replayer.events };
-  $: activityDuration = meta.totalTime;
-  $: activityData = activityOption.kind === 'on' ? {
-    buckets: bucketReplayActivity(recording.events, activityDuration),
-    clicks: replayClickTimes(recording.events),
-    navigations: replayNavigationTimes(recording.events),
-  } : undefined;
-  $: activity = activityData ? {
-    kind: 'on' as const,
-    marks: clickMarks(activityData.clicks, scale),
-    navigationMarks: clickMarks(activityData.navigations, scale),
-    samples: activitySamples(activityData.buckets, scale),
-  } : { kind: 'off' as const };
-  type Activity = Omit<Extract<typeof activity, { kind: 'on' }>, 'kind'>;
+  $: suppliedOverview = activityOption.kind === 'on' ? activityOption.overview : undefined;
+  $: overviewMatches = suppliedOverview?.version === 1 &&
+    suppliedOverview.startTime === meta.startTime &&
+    Number.isFinite(suppliedOverview.durationMs) &&
+    suppliedOverview.durationMs >= meta.totalTime;
+  $: overview = overviewMatches ? suppliedOverview : undefined;
+  $: localActivity = activityOption.kind === 'on' && !overview
+    ? collectReplayActivity(recording.events, meta.totalTime)
+    : undefined;
+  const plotActivity = (
+    data: {
+      buckets: ReturnType<typeof collectReplayActivity>['buckets'];
+      clicks: readonly number[];
+      navigations: readonly number[];
+    },
+    scale: ReplayTimelineScale,
+  ) => ({
+    marks: clickMarks(data.clicks, scale),
+    navigationMarks: clickMarks(data.navigations, scale),
+    samples: activitySamples(data.buckets, scale),
+  });
+  // The overview and its plot do not depend on the loaded event count.
+  $: overviewPlot = overview && overviewScale
+    ? plotActivity({
+        buckets: new Map(overview.buckets.map(bucket => [bucket.second, bucket])),
+        clicks: overview.clicks,
+        navigations: overview.navigations,
+      }, overviewScale)
+    : undefined;
+  $: localPlot = localActivity ? plotActivity(localActivity, scale) : undefined;
+  $: activity = overviewPlot ?? localPlot;
+  type Activity = ReturnType<typeof plotActivity>;
   const recorded = (
     { marks, navigationMarks, samples }: Activity,
     shown: (layer: ActivityLayer) => boolean,
@@ -265,7 +283,7 @@
     | { kind: 'off' | 'no-allowed-layers' | 'nothing-recorded' | 'viewer-hidden' | 'layers-hidden' }
     | ({ kind: 'visible' } & Activity);
   $: graph = ((): Graph => {
-    if (activity.kind === 'off') return { kind: 'off' };
+    if (!activity) return { kind: 'off' };
     if (allowedLayers.length === 0) return { kind: 'no-allowed-layers' };
     if (!recorded(activity, (layer) => allowedLayers.includes(layer)))
       return { kind: 'nothing-recorded' };
@@ -301,7 +319,8 @@
   } | null = null;
 
   let meta: playerMetaData = replayer.getMetaData();
-  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(currentTime / 1000) * 1000));
+  $: duration = overview?.durationMs ?? meta.totalTime;
+  $: accessibleTime = Math.max(0, Math.min(duration, Math.floor(currentTime / 1000) * 1000));
   // Set before the reactive statements run: the playhead reads it as soon as
   // the first caption resolves.
   let compression = compressionOption(features?.timeline?.compressInactive);
@@ -315,11 +334,15 @@
     if (index !== current) timeline = index;
     return index;
   }
-  $: scale = scaleForTimelineIndex(
-    indexFor(timeline, inactiveThreshold, compressing),
-    inactiveThreshold,
-    compression,
-  );
+  $: localTimeline = indexFor(timeline, inactiveThreshold, compressing);
+  $: overviewScale = overview
+    ? createReplayTimelineScale(
+        overview.durationMs,
+        overview.idlePeriods ?? [],
+        compression.kind === 'on' ? compression.maxIdleShare : 1,
+      )
+    : undefined;
+  $: scale = overviewScale ?? scaleForTimelineIndex(localTimeline, inactiveThreshold, compression);
   function position(startTime: number, endTime: number, tagTime: number) {
     const sessionDuration = endTime - startTime;
     if (sessionDuration <= 0) return '0.00';
@@ -328,20 +351,16 @@
     return eventPosition.toFixed(2);
   }
 
-  $: inactivePeriods = timeline.periods.map(([start, end]) => ({
-    left: `${position(timeline.start, timeline.end, start)}%`,
-    width:
-      timeline.end > timeline.start
-        ? `${(((end - start) / (timeline.end - timeline.start)) * 100).toFixed(2)}%`
-        : '0.00%',
+  $: inactivePeriods = (overview
+    ? overview.idlePeriods ?? []
+    : timeline.periods.map(([start, end]) => [start - timeline.start, end - timeline.start])
+  ).map(([start, end]) => ({
+    left: `${position(0, duration, start)}%`,
+    width: duration > 0 ? `${(((end - start) / duration) * 100).toFixed(2)}%` : '0.00%',
   }));
   let percentage: string;
   $: {
-    const percent = compressing
-      ? meta.totalTime > 0
-        ? Math.min(1, currentTime / meta.totalTime)
-        : 0
-      : Math.min(1, currentTime / meta.totalTime);
+    const percent = duration > 0 ? Math.min(1, currentTime / duration) : 0;
     percentage = compressing
       ? `${100 * scale.timeToPosition(currentTime)}%`
       : `${100 * percent}%`;
@@ -362,7 +381,7 @@
     background: marker.tag === undefined ? timelineMarkerColor : tags[marker.tag] || 'rgb(73, 80, 246)',
     position: compressing
       ? `${scale.timeToPosition(marker.timestamp - timeline.start) * 100}%`
-      : `${position(timeline.start, timeline.end, marker.timestamp)}%`,
+      : `${position(0, duration, marker.timestamp - timeline.start)}%`,
   }));
 
   const loopTimer = () => {
@@ -519,7 +538,7 @@
     live = isLive();
     if (live) return;
     // Appending events updates metadata on the next frame.
-    const { totalTime } = replayer.getMetaData();
+    const totalTime = overview?.durationMs ?? replayer.getMetaData().totalTime;
     const now = Math.max(0, Math.min(totalTime, playhead()));
     const toMs = Math.max(
       0,
@@ -941,7 +960,7 @@
     }
     let timeOffset: number;
     // Appending events updates metadata on the next frame.
-    const { totalTime } = replayer.getMetaData();
+    const totalTime = overview?.durationMs ?? replayer.getMetaData().totalTime;
     const now = compressing ? playhead() : currentTime;
     switch (event.key) {
       case 'ArrowLeft':
@@ -1251,9 +1270,9 @@
           tabindex="0"
           aria-label="Playback position"
           aria-valuemin="0"
-          aria-valuemax={Math.floor(meta.totalTime / 1000) * 1000}
+          aria-valuemax={Math.floor(duration / 1000) * 1000}
           aria-valuenow={accessibleTime}
-          aria-valuetext={`${formatTime(accessibleTime)} of ${formatTime(meta.totalTime)}`}
+          aria-valuetext={`${formatTime(accessibleTime)} of ${formatTime(duration)}`}
           aria-disabled={trackDisabled}
           on:keydown={handleProgressKeydown}
         />
@@ -1344,7 +1363,7 @@
         <div class="rr-progress__handler" style="left: {percentage}" />
       </div>
       {#if toolbar.kind === 'classic'}
-        <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
+        <span class="rr-timeline__time">{formatTime(duration)}</span>
       {/if}
     </div>
     {#if toolbar.kind === 'compact'}
@@ -1360,7 +1379,7 @@
         {fullscreen}
         container={playerElement}
         {currentTime}
-        totalTime={meta.totalTime}
+        totalTime={duration}
         playing={playingInUI}
         canJump={!live}
         hasActivity={activityPanel}

@@ -6,7 +6,11 @@ import {
 } from '@rrweb/types';
 import type { ReplayTimelineScale } from './timeline-scale';
 
-export type ActivityEvent = { type: number; timestamp: number; data?: unknown };
+export type ActivityEvent = {
+  type: EventType;
+  timestamp: number;
+  data?: unknown;
+};
 /** What happened in one second of the recording. The four measures have
  * different units and are never added together. */
 export type ActivityBucket = {
@@ -23,43 +27,6 @@ export type TimelineInteraction =
   | { kind: 'pointer'; time: number }
   | { kind: 'keyboard'; time: number };
 export type ActivityScale = ReplayTimelineScale;
-
-const isClick = (event: ActivityEvent) => {
-  const data = object(event.data);
-  return (
-    event.type === EventType.IncrementalSnapshot &&
-    data.source === IncrementalSource.MouseInteraction &&
-    data.type === MouseInteractions.Click
-  );
-};
-
-/* Click marks use the individual event timestamps. */
-export function replayClickTimes(events: readonly ActivityEvent[]) {
-  const recording = recordingOf(events);
-  if (recording.kind === 'empty') return [];
-  return events
-    .filter(isClick)
-    .map((event) => event.timestamp - recording.start);
-}
-
-/* Mark a URL change between consecutive Meta events. Same-URL reloads have no distinct marker. */
-export function replayNavigationTimes(events: readonly ActivityEvent[]) {
-  const recording = recordingOf(events);
-  if (recording.kind === 'empty') return [];
-  const times: number[] = [];
-  let page: { kind: 'unseen' } | { kind: 'known'; href: string } = {
-    kind: 'unseen',
-  };
-  for (const event of events) {
-    if (event.type !== EventType.Meta) continue;
-    const next = object(event.data).href;
-    if (typeof next !== 'string') continue;
-    if (page.kind === 'known' && next !== page.href)
-      times.push(event.timestamp - recording.start);
-    page = { kind: 'known', href: next };
-  }
-  return times;
-}
 
 /** Pointer samples further apart than this are separate movements; the
  * distance between them is not counted as travel. */
@@ -83,13 +50,6 @@ const object = (value: unknown): Record<string, unknown> =>
   isObject(value) ? value : {};
 const finite = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
-
-const recordingOf = (
-  events: readonly ActivityEvent[],
-): { kind: 'empty' } | { kind: 'recording'; start: number } =>
-  events.length
-    ? { kind: 'recording', start: events[0].timestamp }
-    : { kind: 'empty' };
 
 type Offset = { x: number; y: number };
 /**
@@ -152,14 +112,15 @@ function seedNestedScroll(
 }
 
 /** Sparse, one-second buckets. Input text and checked values are never read. */
-export function bucketReplayActivity(
+export function collectReplayActivity(
   events: readonly ActivityEvent[],
   duration: number,
 ) {
   const buckets = new Map<number, ActivityBucket>();
-  const recording = recordingOf(events);
-  if (recording.kind === 'empty') return buckets;
-  const { start } = recording;
+  const clicks: number[] = [];
+  const navigations: number[] = [];
+  const start = events[0]?.timestamp ?? 0;
+  let href: string | undefined;
   // Scroll offsets by node id. A scroller with no entry has an unknown
   // offset, so its first scroll event measures no distance.
   const scroll = new Map<number, Offset>();
@@ -185,11 +146,21 @@ export function bucketReplayActivity(
     }
     return value;
   }
-  for (const [order, event] of events.entries()) {
+  for (let order = 0; order < events.length; order++) {
+    const event = events[order];
+    const time = event.timestamp - start;
+    if (event.type === EventType.Meta) {
+      const next = object(event.data).href;
+      if (typeof next === 'string') {
+        if (href !== undefined && href !== next) navigations.push(time);
+        href = next;
+      }
+      continue;
+    }
     const data = object(event.data);
     if (event.type === EventType.FullSnapshot) {
       breaks.push({
-        time: event.timestamp - start,
+        time,
         order,
         end: false,
         kind: 'snapshot',
@@ -202,7 +173,11 @@ export function bucketReplayActivity(
       seedNestedScroll(node, scroll);
     }
     if (event.type !== EventType.IncrementalSnapshot) continue;
-    const time = event.timestamp - start;
+    if (
+      data.source === IncrementalSource.MouseInteraction &&
+      data.type === MouseInteractions.Click
+    )
+      clicks.push(time);
     if (
       data.source === IncrementalSource.MouseInteraction &&
       (data.type === MouseInteractions.TouchStart ||
@@ -306,7 +281,7 @@ export function bucketReplayActivity(
     }
     pointer = { kind: 'tracking', gesture, ...point };
   }
-  return buckets;
+  return { buckets, clicks, navigations };
 }
 
 /** Order the bands from the bottom. Clicks have timestamps and use separate marks. */
@@ -330,6 +305,17 @@ export function clickMarks(
     } else marks.push({ from: position, to: position, count: 1 });
   }
   return marks;
+}
+
+function lowerBound<T>(items: readonly T[], past: (item: T) => boolean) {
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (past(items[middle])) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 /**
@@ -356,10 +342,11 @@ export function activitySamples(
   // A bucket that reaches into active time belongs there; drawing it in the
   // neighbouring idle span too would show activity before it happened.
   const activeSpans = scale.spans.filter((span) => !span.idle);
-  const touchesActive = (second: number) =>
-    activeSpans.some(
-      (span) => second * 1000 < span.end && (second + 1) * 1000 > span.start,
-    );
+  const touchesActive = (second: number) => {
+    const start = second * 1000;
+    const i = lowerBound(activeSpans, (span) => span.end <= start);
+    return i < activeSpans.length && activeSpans[i].start < start + 1000;
+  };
   const coarseSpan = (span: (typeof scale.spans)[number]) =>
     span.end - span.start > (span.right - span.left) * SAMPLE_INTERVALS * 1000;
   let first = 0;
@@ -396,9 +383,10 @@ export function activitySamples(
   }
   function smoothedSample(position: number) {
     const time = scale.positionToTime(position);
-    const span = scale.spans.find(
-      (part) => time >= part.start && beforeSpanEnd(time, part.end),
-    );
+    const span =
+      scale.spans[
+        lowerBound(scale.spans, (part) => !beforeSpanEnd(time, part.end))
+      ];
     const values = empty();
     if (span) {
       const second = Math.floor(time / 1000);
@@ -430,7 +418,7 @@ export function activitySamples(
     }
     return { position, time, values };
   }
-  const samples = positions.flatMap((position, index) => {
+  const grid = positions.flatMap((position, index) => {
     const bins = coarse.get(index);
     if (bins)
       return Array.from(bins.values(), (bin) => ({
@@ -440,27 +428,31 @@ export function activitySamples(
       }));
     return smoothedSample(position);
   });
-  // An active span narrower than one grid interval may contain no grid
-  // point; give it one so its activity still shows.
+  // Grid samples are ordered. Search the grid rather than walking all
+  // previously added anchors for each span.
+  const samples = [...grid];
   for (const span of activeSpans) {
-    if (samples.some((s) => s.position > span.left && s.position < span.right))
-      continue;
-    const values = empty();
-    const last = Math.max(span.start, span.end - 1);
-    for (
-      let second = Math.floor(span.start / 1000);
-      second * 1000 <= last;
-      second++
-    ) {
-      const bucket = buckets.get(second);
-      if (bucket) for (const key of ACTIVITY_LAYERS) values[key] += bucket[key];
+    const firstInSpan = grid[lowerBound(grid, (s) => s.position <= span.left)];
+    let middle: number | undefined;
+    // A narrow active span may miss every grid point.
+    if (!firstInSpan || firstInSpan.position >= span.right) {
+      const values = empty();
+      const firstSecond = Math.floor(span.start / 1000);
+      const last = Math.max(span.start, span.end - 1);
+      for (
+        let i = lowerBound(ordered, ([second]) => second < firstSecond);
+        i < ordered.length && ordered[i][0] * 1000 <= last;
+        i++
+      ) {
+        const bucket = ordered[i][1];
+        for (const key of ACTIVITY_LAYERS) values[key] += bucket[key];
+      }
+      const position = (span.left + span.right) / 2;
+      middle = scale.positionToTime(position);
+      samples.push({ position, time: middle, values });
     }
-    const position = (span.left + span.right) / 2;
-    samples.push({ position, time: scale.positionToTime(position), values });
-  }
-  // A bucket cut by an idle edge can fall between two grid points and outside
-  // the smoothing of both. Sample the middle of its active part.
-  for (const span of activeSpans) {
+
+    // An idle edge can cut a bucket that falls between grid points.
     if (coarseSpan(span)) continue;
     const edges = new Set<number>();
     if (span.start > 0) edges.add(Math.floor(span.start / 1000));
@@ -469,7 +461,9 @@ export function activitySamples(
       if (!buckets.has(second)) continue;
       const start = Math.max(span.start, second * 1000);
       const end = Math.min(span.end, (second + 1) * 1000);
-      if (samples.some((s) => s.time > start && s.time < end)) continue;
+      if (middle !== undefined && middle > start && middle < end) continue;
+      const first = grid[lowerBound(grid, (s) => s.time <= start)];
+      if (first && first.time < end) continue;
       samples.push(smoothedSample(scale.timeToPosition((start + end) / 2)));
     }
   }

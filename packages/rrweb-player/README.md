@@ -293,6 +293,35 @@ activity panel lets the viewer hide the graph or any recorded layer.
 the panel, for example with a pointer or a page icon. Marks close together
 share one icon. An icon of about 12 pixels fits the lane.
 
+#### Show activity while replay events load
+
+When you pass a complete recording, set `activityGraph: true` to build the
+graph from its events. If you load events in chunks, use the named export
+`createActivityOverview(events)` to build a JSON overview from the complete
+recording in timestamp order. Serve the overview with the first chunk.
+
+```js
+const player = new rrwebPlayer({
+  target: document.body,
+  props: {
+    events: firstChunk,
+    autoPlay: false,
+    features: { timeline: { activityGraph: { overview } } },
+  },
+});
+
+player.getReplayer().addStallController(stallController);
+```
+
+Include the recording's original first event in `firstChunk` so the overview
+and the replay use the same time origin. The overview sets the full duration
+and activity graph from the start. If you enable inactivity compression, the
+overview's idle periods set the compressed scale.
+
+Use your source's stall controller to load the replay data when a viewer
+seeks into an unloaded range. Add the events with `player.addEvent(event)`
+and call `player.getReplayer().clearStall()` once that range can play.
+
 ## Captions and timeline markers
 
 Use `record.addAnnotation()` to add captions and timeline markers. Captions are
