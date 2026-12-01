@@ -1127,7 +1127,7 @@
 
 {#if showController}
   <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} bind:this={controls}>
-    <div class="rr-timeline" class:rr-timeline--toolbar={toolbar.kind === 'compact'}>
+    <div class="rr-timeline" role="group" aria-label="Replay timeline" class:rr-timeline--toolbar={toolbar.kind === 'compact'}>
       {#if toolbar.kind === 'classic'}
         <span class="rr-timeline__time">{formatTime(currentTime)}</span>
       {/if}
