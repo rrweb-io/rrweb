@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { EventType, IncrementalSource, type eventWithTime } from '@rrweb/types';
 import record from '../../src/record';
 import { isMasked } from '../../src/record/observer';
+import type { recordOptions } from '../../src/types';
 
 describe('isMasked', () => {
   it.each([
@@ -33,9 +34,24 @@ describe('isMasked', () => {
 
 it.each([
   {
-    name: 'maskAllInputs enabled',
+    name: 'strong masking',
+    options: { privacy: {} },
+    state: 'masked',
+  },
+  {
+    name: 'legacy maskAllInputs enabled',
     options: { maskAllInputs: true },
     state: 'masked',
+  },
+  {
+    name: 'per-character masking',
+    options: { privacy: { masking: 'per-character' } } as const,
+    state: 'masked',
+  },
+  {
+    name: 'privacy masking disabled',
+    options: { privacy: { masking: false }, maskAllInputs: true } as const,
+    state: 'unmasked',
   },
   {
     name: 'maskAllInputs disabled',
@@ -49,7 +65,7 @@ it.each([
   },
   {
     name: 'mouse interaction sampling disabled',
-    options: { maskAllInputs: true, sampling: { mouseInteraction: false } },
+    options: { privacy: {}, sampling: { mouseInteraction: false } },
     state: 'masked',
   },
   { name: 'rr-mask', html: '<input class="rr-mask">', state: 'unmasked' },
@@ -114,6 +130,119 @@ it.each([
           id,
         },
       ]);
+    } finally {
+      stop?.();
+      container.remove();
+    }
+  },
+);
+
+const maskingCases: {
+  name: string;
+  options: recordOptions<eventWithTime>;
+  initial: string[];
+  edited: string;
+  mutated: string;
+}[] = [
+  {
+    name: 'legacy defaults',
+    options: {},
+    initial: ['hi', '***'],
+    edited: 'edit',
+    mutated: 'change',
+  },
+  {
+    name: 'legacy custom masker',
+    options: { maskAllInputs: true, maskInputFn: () => '[custom]' },
+    initial: ['[custom]', '[custom]'],
+    edited: '[custom]',
+    mutated: '[custom]',
+  },
+  {
+    name: 'empty privacy object with conflicting legacy settings',
+    options: {
+      privacy: {},
+      maskAllInputs: false,
+      maskInputOptions: { text: false, password: false },
+      maskInputFn: (text) => text,
+    },
+    initial: ['***', '********'],
+    edited: '***',
+    mutated: '***',
+  },
+  {
+    name: 'explicit strong masking',
+    options: { privacy: { masking: 'strong' } },
+    initial: ['***', '********'],
+    edited: '***',
+    mutated: '***',
+  },
+  {
+    name: 'per-character masking',
+    options: { privacy: { masking: 'per-character' }, maskAllInputs: false },
+    initial: ['**', '***'],
+    edited: '****',
+    mutated: '******',
+  },
+  {
+    name: 'disabled masking with conflicting legacy settings',
+    options: { privacy: { masking: false }, maskAllInputs: true },
+    initial: ['hi', 'key'],
+    edited: 'edit',
+    mutated: 'change',
+  },
+];
+
+it.each(maskingCases)(
+  'records snapshots, input events, and mutations with $name',
+  async ({ options, initial, edited, mutated }) => {
+    const container = document.createElement('div');
+    container.innerHTML =
+      '<textarea maxlength="3">hi</textarea><input type="password" value="key">';
+    const textarea = container.querySelector('textarea')!;
+    const password = container.querySelector('input')!;
+    document.body.appendChild(container);
+    const events: eventWithTime[] = [];
+    const stop = record({ ...options, emit: (event) => events.push(event) });
+
+    try {
+      expect(events.some(({ type }) => type === EventType.FullSnapshot)).toBe(
+        true,
+      );
+      expect(record.mirror.getMeta(textarea)).toMatchObject({
+        attributes: { value: initial[0] },
+      });
+      expect(record.mirror.getMeta(password)).toMatchObject({
+        attributes: { value: initial[1] },
+      });
+
+      textarea.value = 'edit';
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      textarea.textContent = 'change';
+      await Promise.resolve();
+
+      const id = record.mirror.getId(textarea);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: EventType.IncrementalSnapshot,
+          data: expect.objectContaining({
+            source: IncrementalSource.Input,
+            id,
+            text: edited,
+          }),
+        }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: EventType.IncrementalSnapshot,
+          data: expect.objectContaining({
+            source: IncrementalSource.Mutation,
+            attributes: expect.arrayContaining([
+              { id, attributes: { value: mutated } },
+            ]),
+          }),
+        }),
+      );
     } finally {
       stop?.();
       container.remove();
