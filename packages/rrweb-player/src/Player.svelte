@@ -45,12 +45,10 @@
   };
   $: if (tracksPlayback && replayer) syncPlayback();
   $: paused = playback === 'paused' || playback === 'stalled-paused';
-  // Playing removes the button; keep keyboard focus in the player.
   function playFromOverlay(event: MouseEvent) {
-    const root = player.getRootNode() as Document | ShadowRoot;
-    const focused = root.activeElement === event.currentTarget;
-    controller.play();
-    if (focused) player.focus();
+    controller.toggle();
+    if (showController) controller.focusPlayControl();
+    else (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true });
   }
   export let speedOption: NonNullable<RRwebPlayerOptions['props']['speedOption']> = [1, 2, 4, 8];
   export let speed: NonNullable<RRwebPlayerOptions['props']['speed']> = 1;
@@ -125,7 +123,10 @@
       gesture.kind === 'click-suppressed' || gesture.kind === 'dragging';
     gesture = { kind: 'idle' };
     // A keyboard click has no detail and always toggles.
-    if (!event.detail || !suppressed) toggle();
+    if (!event.detail || !suppressed) {
+      (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true });
+      toggle();
+    }
   }
 
   let fullscreenListener: undefined | (() => void);
@@ -139,6 +140,7 @@
   let fullscreenObserver: ResizeObserver | undefined;
   let controller: {
     toggle: () => void;
+    focusPlayControl: () => void;
     setSpeed: (speed: number) => void;
     toggleSkipInactive: () => void;
   } & Controller;
@@ -496,10 +498,11 @@
       />
     {/if}
     <div class="rr-player__frame" bind:this={frame} {style} />
-    {#if showPlayOverlay && paused}
+    {#if showPlayOverlay && (paused || (!showController && playback !== 'live'))}
       <div class="rr-player__play-overlay">
-        <button type="button" aria-label="Play" on:click={playFromOverlay}
-          >▶︎</button
+        <button type="button" tabindex={showController ? -1 : undefined}
+          aria-label={paused ? 'Play' : 'Pause'} on:click={playFromOverlay}
+          >{paused ? '▶︎' : 'Ⅱ'}</button
         >
       </div>
     {/if}

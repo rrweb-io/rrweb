@@ -36,7 +36,7 @@
     createEventDispatcher,
     afterUpdate,
   } from 'svelte';
-  import { formatTime } from './utils';
+  import { formatTime, highlightShortcut } from './utils';
   import Switch from './components/Switch.svelte';
   import CustomEventMarker from './components/CustomEventMarker.svelte';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
@@ -226,6 +226,10 @@
       timer = null;
     }
   };
+
+  export function focusPlayControl() {
+    controls?.querySelector<HTMLButtonElement>('[data-rr-play]')?.focus({ preventScroll: true });
+  }
 
   export const toggle = () => {
     if (playingInUI) {
@@ -521,6 +525,13 @@
     );
   }
 
+  function toggleWithSpace(event: KeyboardEvent) {
+    event.preventDefault();
+    if (event.repeat) return;
+    toggle();
+    highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
+  }
+
   function handlePageKeydown(event: KeyboardEvent) {
     dismissTimelineMarkersOnEscape(event);
     if (
@@ -589,12 +600,14 @@
         }
       }
     }
-    event.preventDefault();
     if (event.key === ' ') {
-      if (!event.repeat) toggle();
+      toggleWithSpace(event);
       return;
     }
-    jump(event.key === 'ArrowLeft' ? -1 : 1, 'keyboard');
+    event.preventDefault();
+    const direction = event.key === 'ArrowLeft' ? -1 : 1;
+    jump(direction, 'keyboard');
+    highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
   }
 
   const handleProgressClick = (event: MouseEvent) => {
@@ -617,6 +630,12 @@
   const handleProgressKeydown = (event: KeyboardEvent) => { 
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
+    if (event.key === ' ') {
+      if (jumpOptions.keyboard !== 'off' && !isLive() && !event.defaultPrevented &&
+        !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+        toggleWithSpace(event);
+      return;
+    }
     if (speedState === 'skipping') {
       return;
     }
@@ -870,6 +889,7 @@
           role="slider"
           tabindex="0"
           aria-label="Playback position"
+          aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'Space' : undefined}
           aria-valuemin="0"
           aria-valuemax={Math.floor(meta.totalTime / 1000) * 1000}
           aria-valuenow={accessibleTime}
@@ -915,7 +935,8 @@
       <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
     </div>
     <div class="rr-controller__btns">
-      <button on:click={toggle}>
+      <button type="button" data-rr-play aria-label={playingInUI ? 'Pause' : 'Play'}
+        aria-keyshortcuts="Space" on:click={toggle}>
         {#if playingInUI}
           <svg
             class="icon"
@@ -964,7 +985,9 @@
       <button
         type="button"
         class="rr-controller__jump"
+        data-rr-jump="-1"
         aria-label={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowLeft' : undefined}
         title={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
         disabled={live}
         on:click={() => jump(-1)}
@@ -972,7 +995,9 @@
       <button
         type="button"
         class="rr-controller__jump"
+        data-rr-jump="1"
         aria-label={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowRight' : undefined}
         title={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
         disabled={live}
         on:click={() => jump(1)}

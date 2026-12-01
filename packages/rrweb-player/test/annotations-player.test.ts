@@ -904,7 +904,7 @@ describe('player transport', () => {
     expect(player.getReplayer().getCurrentTime()).toBe(10000);
   });
 
-  it('plays and pauses on Space with the jump keys, leaving controls their own Space', async () => {
+  it('plays and pauses on Space in the player and timeline, leaving buttons their own Space', async () => {
     const press = (el: Element, repeat = false) =>
       el.dispatchEvent(
         new KeyboardEvent('keydown', {
@@ -930,13 +930,13 @@ describe('player transport', () => {
     expect(state()).toBe('playing');
     press(root);
     expect(state()).toBe('paused');
-    for (const control of [
-      target.querySelector('button')!,
-      target.querySelector('[role="slider"]')!,
-    ]) {
-      expect(press(control)).toBe(true);
-      expect(state()).toBe('paused');
-    }
+    expect(press(target.querySelector('button')!)).toBe(true);
+    expect(state()).toBe('paused');
+    const slider = target.querySelector('[aria-label="Playback position"]')!;
+    expect(press(slider)).toBe(false);
+    expect(state()).toBe('playing');
+    expect(press(slider)).toBe(false);
+    expect(state()).toBe('paused');
     expect(press(document.body)).toBe(true);
     expect(state()).toBe('paused');
   });
@@ -1029,7 +1029,7 @@ describe('player transport', () => {
     expect(replayer.getCurrentTime()).toBeGreaterThan(2000);
   });
 
-  it('shows a play button over a paused replay only when asked', async () => {
+  it('keeps the overlay usable without a controller when enabled', async () => {
     let player = await mount();
     expect(target.querySelector('.rr-player__play-overlay')).toBeNull();
     player.$destroy();
@@ -1054,7 +1054,11 @@ describe('player transport', () => {
     button()!.focus();
     button()!.click();
     await tick();
-    expect(document.activeElement).toBe(target.querySelector('.rr-player'));
+    const pause = target.querySelector<HTMLButtonElement>('.rr-player__play-overlay [aria-label="Pause"]');
+    expect(pause).not.toBeNull();
+    expect(document.activeElement).toBe(pause);
+    pause!.click();
+    expect(player.getReplayer().service.state.value).toBe('paused');
     player.pause();
     await tick();
     expect(button()).not.toBeNull();
