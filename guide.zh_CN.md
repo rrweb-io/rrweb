@@ -196,6 +196,7 @@ setInterval(save, 10 * 1000);
 | ignoreCSSAttributes      | null               | 应该被忽略的 CSS 属性数组                                                                                                                                                             |
 | maskTextClass            | 'rr-mask'          | 字符串或正则表达式，可用于自定义忽略元素 text 内容的类名，详见[“隐私”](#隐私)章节                                                                                                     |
 | maskTextSelector         | null               | 所有 element.matches(maskTextSelector)为 true 的元素及其子元素的 text 内容将会被屏蔽                                                                                                  |
+| privacy                  | undefined          | 启用[隐私](#隐私)章节中介绍的输入值脱敏模式。                                                                                                                                         |
 | maskAllInputs            | false              | 将所有输入内容记录为 \*                                                                                                                                                               |
 | maskInputOptions         | { password: true } | 选择将特定类型的输入框内容记录为 \*<br />类型详见[列表](https://github.com/rrweb-io/rrweb/blob/588164aa12f1d94576f89ae0210b98f6e971c895/packages/rrweb-snapshot/src/types.ts#L77-L95) |
 | maskInputFn              | -                  | 自定义特定类型的输入框内容记录逻辑                                                                                                                                                    |
@@ -222,8 +223,16 @@ setInterval(save, 10 * 1000);
 - 在 HTML 元素中添加类名 `.rr-block` 将会避免该元素及其子元素被录制，回放时取而代之的是一个同等宽高的占位元素。
 - 在 HTML 元素中添加类名 `.rr-ignore` 将会避免录制该元素的输入事件。
 - 所有带有`.rr-mask`类名的元素及其子元素的 text 内容将会被屏蔽。
-- `input[type="password"]` 类型的密码输入框默认不会录制输入事件。
+- `input[type="password"]` 类型的密码输入框默认会对输入值脱敏。
 - 配置中还有更为丰富的隐私保护选项。
+
+在录制选项中设置 `privacy: {}`，即可为 `maskAllInputs` 涵盖的输入类型启用强脱敏。非空值会被替换为八个星号，星号数量受字段的 `maxlength` 限制。空值保持为空。回放时，脱敏字段获得焦点后会显示模拟输入动画。
+
+- `privacy: { masking: 'strong' }` 等同于 `privacy: {}`。
+- `privacy: { masking: 'per-character' }` 对相同的输入类型逐字符脱敏，每个字符替换为一个星号，因此会保留原值的长度。
+- `privacy: { masking: false }` 会记录原始输入值，包括密码。DOM 文本脱敏与屏蔽规则仍然生效。
+
+提供 `privacy` 时，它优先于 `maskAllInputs`、`maskInputOptions` 和 `maskInputFn`。省略 `privacy` 时，rrweb 继续使用原有选项。rrweb 核心默认对密码脱敏，Browser Client 默认对所有受支持的输入类型脱敏。复选框和单选按钮的选中状态仍会被记录。
 
 #### 重新制作快照
 
