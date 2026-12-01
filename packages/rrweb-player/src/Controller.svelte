@@ -1012,6 +1012,7 @@
       <PlayerToolbar
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
+        jumpShortcuts={jumpOptions.keyboard !== 'off' && !live}
         download={downloads}
         startedAt={meta.startTime}
         {recordingTimeZone}
