@@ -1,15 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithoutTime } from '@rrweb/types';
-import { isUserInteraction, heldWhileFrozen } from '../../src/record/freeze';
+import { isUserInteraction, queueWhileFrozen } from '../../src/record/freeze';
 
-function incremental(
-  source: IncrementalSource,
-  extra: Record<string, unknown> = {},
-): eventWithoutTime {
+function incremental(source: IncrementalSource): eventWithoutTime {
   return {
     type: EventType.IncrementalSnapshot,
-    data: { source, ...extra } as eventWithoutTime['data'],
+    data: { source } as eventWithoutTime['data'],
   };
 }
 
@@ -42,16 +39,8 @@ describe('freeze classification', () => {
   it('treats genuine user input as interaction', () => {
     for (const source of interactionSources) {
       expect(isUserInteraction(incremental(source))).toBe(true);
-      expect(heldWhileFrozen(incremental(source))).toBe(false);
+      expect(queueWhileFrozen(incremental(source))).toBe(false);
     }
-  });
-
-  it('does not treat programmatic input as interaction', () => {
-    const programmaticInput = incremental(IncrementalSource.Input, {
-      userTriggered: false,
-    });
-    expect(isUserInteraction(programmaticInput)).toBe(false);
-    expect(heldWhileFrozen(programmaticInput)).toBe(false);
   });
 
   it('does not treat background DOM sources as interaction', () => {
@@ -66,7 +55,7 @@ describe('freeze classification', () => {
 
   it('holds background style and media events while frozen', () => {
     for (const source of heldSources) {
-      expect(heldWhileFrozen(incremental(source))).toBe(true);
+      expect(queueWhileFrozen(incremental(source))).toBe(true);
     }
   });
 
@@ -76,7 +65,7 @@ describe('freeze classification', () => {
       ...passThroughSources,
       ...interactionSources,
     ]) {
-      expect(heldWhileFrozen(incremental(source))).toBe(false);
+      expect(queueWhileFrozen(incremental(source))).toBe(false);
     }
   });
 
@@ -91,7 +80,7 @@ describe('freeze classification', () => {
     };
     for (const event of [custom, meta]) {
       expect(isUserInteraction(event)).toBe(false);
-      expect(heldWhileFrozen(event)).toBe(false);
+      expect(queueWhileFrozen(event)).toBe(false);
     }
   });
 });

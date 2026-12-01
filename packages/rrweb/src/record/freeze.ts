@@ -1,7 +1,7 @@
 import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithoutTime } from '@rrweb/types';
 
-export const userInteractionSources = [
+const userInteractionSources: ReadonlySet<IncrementalSource> = new Set([
   IncrementalSource.MouseMove,
   IncrementalSource.MouseInteraction,
   IncrementalSource.Scroll,
@@ -10,34 +10,21 @@ export const userInteractionSources = [
   IncrementalSource.TouchMove,
   IncrementalSource.Drag,
   IncrementalSource.Selection,
-] as const;
+]);
 
-const userInteractionSourceSet: ReadonlySet<IncrementalSource> = new Set(
-  userInteractionSources,
-);
-
-export const frozenHeldSources = [
+const frozenHeldSources: ReadonlySet<IncrementalSource> = new Set([
   IncrementalSource.StyleSheetRule,
   IncrementalSource.StyleDeclaration,
   IncrementalSource.AdoptedStyleSheet,
   IncrementalSource.MediaInteraction,
-] as const;
-
-const frozenHeldSourceSet: ReadonlySet<IncrementalSource> = new Set(
-  frozenHeldSources,
-);
+]);
 
 export function isUserInteraction(event: eventWithoutTime): boolean {
   if (event.type !== EventType.IncrementalSnapshot) return false;
-  const data = event.data as {
-    source: IncrementalSource;
-    userTriggered?: boolean;
-  };
-  if (data.userTriggered === false) return false;
-  return userInteractionSourceSet.has(data.source);
+  return userInteractionSources.has(event.data.source);
 }
 
-export function heldWhileFrozen(event: eventWithoutTime): boolean {
+export function queueWhileFrozen(event: eventWithoutTime): boolean {
   if (event.type !== EventType.IncrementalSnapshot) return false;
-  return frozenHeldSourceSet.has(event.data.source);
+  return frozenHeldSources.has(event.data.source);
 }

@@ -5,7 +5,7 @@ import {
   createMirror,
 } from 'rrweb-snapshot';
 import { initObservers, mutationBuffers } from './observer';
-import { isUserInteraction, heldWhileFrozen } from './freeze';
+import { isUserInteraction, queueWhileFrozen } from './freeze';
 import {
   on,
   getWindowWidth,
@@ -49,21 +49,18 @@ let takeFullSnapshot!: (isCheckout?: boolean) => void;
 let canvasManager!: CanvasManager;
 let recording = false;
 let frozen = false;
-const heldWhileFrozenEvents: eventWithTime[] = [];
+const frozenEventQueue: eventWithTime[] = [];
 
 function unfreezeEmit() {
   frozen = false;
-  canvasManager.unfreeze();
+  // unfreeze mutations first as they might have adds that need
+  // to be referenced by canvas or frozenEventQueue
   for (const buf of mutationBuffers) {
-    if (buf.isFrozen()) {
-      buf.unfreeze();
-    } else {
-      break; // just need to check one as they all get frozen together
-    }
+    buf.unfreeze();
   }
-  while (heldWhileFrozenEvents.length) {
-    const held = heldWhileFrozenEvents.shift();
-    if (held) wrappedEmit(held);
+  canvasManager.unfreeze();
+  while (frozenEventQueue.length) {
+    wrappedEmit(frozenEventQueue.shift()!);
   }
 }
 
@@ -208,9 +205,12 @@ function record<T = eventWithTime>(
     if (frozen) {
       if (isUserInteraction(e)) {
         unfreezeEmit();
-      } else if (heldWhileFrozen(e)) {
-        heldWhileFrozenEvents.push(e);
+      } else if (queueWhileFrozen(e)) {
+        frozenEventQueue.push(e);
         return;
+      } else {
+        // pass through i.e. emit Custom events / annotations immediately
+        // event though frozen
       }
     }
 
