@@ -1332,7 +1332,10 @@
               if (detail.kind === 'chosen') {
                 choice = { kind: 'chosen', timestamp: timeline.start + detail.time };
                 pointer = { kind: 'outside' };
-              } else choice = { kind: 'none' };
+              } else {
+                choice = { kind: 'none' };
+                if (detail.reason === 'escape') progressSlider.focus();
+              }
             }}
           />
         {/if}

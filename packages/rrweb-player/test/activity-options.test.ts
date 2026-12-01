@@ -617,7 +617,7 @@ it('describes the keyboard steps to keyboard users only, with no hover tooltip',
   );
   expect(hint?.hidden).toBe(true);
   expect(button.getAttribute('aria-keyshortcuts')).toBe(
-    'ArrowLeft ArrowRight Home End Enter',
+    'ArrowLeft ArrowRight Home End Enter Escape',
   );
 
   player.getReplayer().speedService.send({

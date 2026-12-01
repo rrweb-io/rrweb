@@ -136,9 +136,10 @@
       Home: 0,
       End: scale.total,
     }[event.key];
-    if (event.key === 'Escape' && interaction.kind === 'keyboard') {
-      dispatch('choose', { kind: 'cleared', reason: 'escape' });
+    if (event.key === 'Escape') {
+      event.preventDefault();
       event.stopPropagation();
+      dispatch('choose', { kind: 'cleared', reason: 'escape' });
       return;
     }
     if (next === undefined) return;
@@ -163,7 +164,7 @@
 <button bind:this={graph} type="button" disabled={!seekable} class="rr-activity" class:shown={hover.kind === 'watching' && hover.below}
   aria-label={!seekable ? 'Replay activity' : interaction.kind !== 'keyboard' ? 'Seek on activity graph' : `Seek to ${formatTime(interaction.time)} on activity graph`}
   aria-describedby={seekable ? hintId : undefined}
-  aria-keyshortcuts={seekable ? 'ArrowLeft ArrowRight Home End Enter' : undefined}
+  aria-keyshortcuts={seekable ? 'ArrowLeft ArrowRight Home End Enter Escape' : undefined}
   on:click|stopPropagation={click} on:keydown={key} on:blur={() => interaction.kind === 'keyboard' && dispatch('choose', { kind: 'cleared', reason: 'blur' })}
   on:pointermove={track} on:pointerleave={() => preview && dispatch('preview', { kind: 'cleared' })}>
   <svg aria-hidden="true" viewBox="0 0 1000 110" preserveAspectRatio="none">
