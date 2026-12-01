@@ -1331,7 +1331,7 @@ describe('player transport', () => {
     expect(target.querySelector('.rr-progress--preview')).not.toBeNull();
     expect(target.querySelector('.rr-activity')).not.toBeNull();
     expect(
-      target.querySelector('[aria-label="Timeline marker: Host note"]'),
+      target.querySelector('[aria-label^="Timeline marker: Host note. "]'),
     ).not.toBeNull();
     expect(target.querySelector('.rr-timeline-markers__lane')).not.toBeNull();
     player.$set({ features: undefined });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { groupLabel, isActive, markerKey, stackTicks, stackWidth, ticksShown, shortcutsOf } from '../timeline-markers';
+  import { groupLabel, isActive, markerAccessibleName, markerKey, markerTimeDescription, stackTicks, stackWidth, ticksShown, shortcutsOf } from '../timeline-markers';
   import type { ActiveMarker, TimelineMarkerGroup } from '../timeline-markers';
 
   export let group: TimelineMarkerGroup;
@@ -14,6 +14,13 @@
 
   $: first = group.markers[0];
   $: stacked = group.markers.length > 1;
+  $: accessibleName = stacked
+    ? [
+        `${groupLabel(group.markers)}: ${first.text}${first.label ? ` (${first.label})` : ''}`,
+        markerTimeDescription(first),
+        ...group.markers.slice(1).map(markerAccessibleName),
+      ].join('. ')
+    : markerAccessibleName(first);
   $: activeMarker = group.markers.find((item) => isActive(item, active));
   // Limit the visible ticks to the stack's hit area and keep the active marker visible.
   function fit(markers: TimelineMarkerGroup['markers'], width: number, id: ActiveMarker) {
@@ -38,13 +45,14 @@
   <button
     type="button"
     class="rr-custom-event"
-    aria-label={`${groupLabel(group.markers)}: ${first.text}`}
+    aria-label={accessibleName}
     title=""
     aria-current={activeMarker ? 'true' : undefined}
     aria-haspopup={stacked ? 'dialog' : undefined}
     aria-expanded={stacked ? expanded : undefined}
     aria-keyshortcuts={shortcutsOf(removable, renamable)}
     data-marker-key={markerKey(first)}
+    data-marker-start={first.timeOffset}
     on:mousedown|preventDefault
     on:click
     on:mouseenter

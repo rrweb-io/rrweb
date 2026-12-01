@@ -53,10 +53,11 @@
   import TimelineMarkers, { markerAt, markersHandle } from './components/TimelineMarkers.svelte';
   import type { TimelineMarker, TimelineMarkerSelection, TimelineMarkerChange, TimelineSelection } from './types';
   import type { ActiveMarker, DisplayTimelineMarker } from './timeline-markers';
-  import { canRemove, markerKey, shapeOf, markerItemsOf } from './timeline-markers';
+  import { canRemove, markerKey, markerLabel, shapeOf, markerItemsOf } from './timeline-markers';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import PlayerToolbar from './components/PlayerToolbar.svelte';
   import { scaleForTimelineIndex } from './recording-timeline';
+  import type { ReplayTimelineScale } from './timeline-scale';
   import {
     activityGraphOption,
     compressionOption,
@@ -268,8 +269,8 @@
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||
-      // A field focused in a closed shadow root shows only its host.
-      focusOf(event) !== 'visible' ||
+      // The playback slider is a known target, even though it is a div.
+      (event.composedPath()[0] !== progressSlider && focusOf(event) !== 'visible') ||
       event
         .composedPath()
         .some((node) => node instanceof Element && node !== progressSlider && node.matches(ARROW_KEY_WIDGETS))
@@ -531,6 +532,49 @@
       return { kind: 'layers-hidden' };
     return { ...activity, kind: 'visible' };
   })();
+  function activityEntries(plot: Activity, timeScale: ReplayTimelineScale, shown: typeof visibleLayers) {
+    const entries: { time: number; text: string }[] = [];
+    if (shown.clicks) {
+      for (const mark of plot.marks)
+        entries.push({ time: timeScale.positionToTime(mark.from), text: mark.count === 1 ? 'Click' : `${mark.count} clicks` });
+    }
+    if (shown.navigation) {
+      for (const mark of plot.navigationMarks)
+        entries.push({ time: timeScale.positionToTime(mark.from), text: mark.count === 1 ? 'Page change' : `${mark.count} page changes` });
+    }
+    const descriptions = { mouse: 'Pointer activity', scroll: 'Scroll activity', inputs: 'Input activity' };
+    for (const [index, layer] of ACTIVITY_LAYERS.entries()) {
+      if (!shown[layer]) continue;
+      const peaks = new Map<number, { time: number; height: number }>();
+      for (const sample of plot.samples) {
+        const height = sample.layers[index];
+        if (height <= 0) continue;
+        const bucket = Math.floor(sample.position * 48);
+        if (height > (peaks.get(bucket)?.height ?? 0))
+          peaks.set(bucket, { time: timeScale.positionToTime(sample.position), height });
+      }
+      for (const { time } of peaks.values()) entries.push({ time, text: descriptions[layer] });
+    }
+    return entries;
+  }
+
+  let timelineEntries: { time: number; end?: number; text: string }[] = [];
+  $: timelineEntries = showController ? [
+    ...timeline.captions.flatMap((caption) => caption.action === 'set'
+      ? [{ time: caption.start, text: `Caption: ${caption.text}` }] : []),
+    ...displayMarkers.map((marker) => ({
+      time: marker.timeOffset,
+      end: marker.endOffset,
+      text: `${markerLabel(marker)}: ${marker.text}`,
+    })),
+    ...(graph.kind === 'visible' ? activityEntries(graph, scale, visibleLayers) : []),
+    ...timeline.periods.map(([start, end]) => ({
+      time: start - timeline.start,
+      end: end - timeline.start,
+      text: 'Inactive period',
+    })),
+  ].sort((a, b) => a.time - b.time) : [];
+
   $: activityPanel =
     graph.kind !== 'off' && graph.kind !== 'no-allowed-layers' && graph.kind !== 'nothing-recorded';
   let currentTime = 0;
@@ -1423,6 +1467,16 @@
     color: #11103e;
   }
 
+  .rr-timeline__entries {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    margin: 0;
+  }
+
   .rr-progress {
     flex: 1;
     height: 12px;
@@ -1542,6 +1596,8 @@
   <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} bind:this={controls} style:--rr-marker-depth={hasMarkerLayer ? `${markerDepth}px` : undefined} style:--rr-marker-rows-depth={hasMarkerLayer ? `${rowsDepth}px` : undefined} style:--rr-marker-above={hasMarkerLayer ? `${markerAbove}px` : undefined}>
     <div
       class="rr-timeline"
+      role="group"
+      aria-label="Replay timeline"
       class:rr-timeline--toolbar={toolbar.kind === 'compact'}
       class:rr-timeline--markers={displayMarkers.some((marker) => shapeOf(marker) !== 'chapter') || canCreateSelection}
       class:rr-timeline--raised={hasMarkerLayer && markerAbove > 0}
@@ -1571,6 +1627,15 @@
           aria-disabled={trackDisabled}
           on:keydown={handleProgressKeydown}
         />
+        {#if timelineEntries.length}
+          <ol class="rr-timeline__entries" aria-label="Timeline entries">
+            {#each timelineEntries as entry}
+              <li>
+                {formatTime(entry.time)}{entry.end === undefined ? '' : ` to ${formatTime(entry.end)}`} · {entry.text}
+              </li>
+            {/each}
+          </ol>
+        {/if}
         <div
           class="rr-progress__step"
           style="width: {percentage}"

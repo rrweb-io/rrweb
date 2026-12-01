@@ -1,6 +1,6 @@
 <script lang="ts">
   import { afterUpdate, createEventDispatcher } from 'svelte';
-  import { isActive, markerKey, markerLabel, textOn, shortcutsOf } from '../timeline-markers';
+  import { isActive, markerAccessibleName, markerKey, textOn, shortcutsOf } from '../timeline-markers';
   import type { ActiveMarker, DisplayTimelineMarker } from '../timeline-markers';
 
   export let marker: DisplayTimelineMarker;
@@ -51,11 +51,12 @@
     type="button"
     class="rr-custom-event"
     class:rr-custom-event--movable={movable}
-    aria-label={`${markerLabel(marker)}: ${marker.text}`}
+    aria-label={markerAccessibleName(marker)}
     title=""
     aria-current={isCurrent ? 'true' : undefined}
     aria-keyshortcuts={shortcutsOf(removable, renamable)}
     data-marker-key={markerKey(marker)}
+    data-marker-start={marker.timeOffset}
     on:pointerdown={(event) => grab('bar', event)}
     on:mousedown|preventDefault
     on:click

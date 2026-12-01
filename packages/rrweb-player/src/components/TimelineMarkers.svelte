@@ -666,26 +666,69 @@
     return [timeOf(a), timeOf(b)];
   }
 
-  // Regrouping or new markers can replace the focused button, which loses
-  // focus. Focus then moves to the same marker's stack, or to the timeline.
-  // Focus the viewer moved elsewhere stays there. (A list's choices survive
-  // text changes, and a list closes when its members change.)
-  let restoration: { kind: 'none' } | { kind: 'pending'; key: string } = { kind: 'none' };
+  // Restore focus after a layout change moves or replaces the focused marker.
+  // Preview updates also run during native Tab, when WebKit briefly reports body.
+  let renderedGroups: typeof groups | undefined;
+  let renderedRows: typeof rangeRows | undefined;
+  let restoration: { kind: 'none' } | { kind: 'pending'; key: string; element: HTMLElement } = { kind: 'none' };
   beforeUpdate(() => {
+    if (groups === renderedGroups && rangeRows === renderedRows) return;
     const element = focusedElement();
     // An update can run twice in one flush; the second must not forget
     // what the first saw.
     if (element instanceof HTMLElement && layer?.contains(element) && element.dataset.markerKey)
-      restoration = { kind: 'pending', key: element.dataset.markerKey };
+      restoration = { kind: 'pending', key: element.dataset.markerKey, element };
   });
   afterUpdate(() => {
+    renderedGroups = groups;
+    renderedRows = rangeRows;
     const was = restoration;
     restoration = { kind: 'none' };
     const now = focusedElement();
     if (was.kind === 'none' || (now && now !== layer.ownerDocument.body)) return;
-    const next = triggerOf(was.key);
+    const next = layer.contains(was.element) ? was.element : triggerOf(was.key);
     if (next) next.focus();
     else dispatch('focus-timeline');
+  });
+
+  let restoreTabStops = () => {};
+  function orderTab(event: Event) {
+    if (!(event instanceof KeyboardEvent) || event.key !== 'Tab' ||
+      event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || state.kind === 'list') return;
+    restoreTabStops();
+    const buttons = Array.from(layer.querySelectorAll<HTMLButtonElement>('button[data-marker-start]:not(:disabled)'));
+    const ordered = [...buttons].sort((a, b) => Number(a.dataset.markerStart) - Number(b.dataset.markerStart));
+    if (buttons.every((button, index) => button === ordered[index])) return;
+
+    const path = event.composedPath();
+    const index = ordered.findIndex((button) => path.includes(button));
+    const next = index === -1 ? undefined : ordered[index + (event.shiftKey ? -1 : 1)];
+    if (next) {
+      event.preventDefault();
+      next.focus();
+      return;
+    }
+
+    // Let the browser cross the boundary while exposing only the correct endpoint.
+    const endpoint = index === -1 ? ordered[event.shiftKey ? ordered.length - 1 : 0] : ordered[index];
+    const skipped = buttons.filter((button) => button !== endpoint && !button.hasAttribute('tabindex'));
+    for (const button of skipped) button.tabIndex = -1;
+    const view = layer.ownerDocument.defaultView ?? window;
+    const timer = view.setTimeout(() => restoreTabStops(), 0);
+    restoreTabStops = () => {
+      view.clearTimeout(timer);
+      for (const button of skipped) button.removeAttribute('tabindex');
+      restoreTabStops = () => {};
+    };
+  }
+
+  onMount(() => {
+    const root = layer.getRootNode();
+    root.addEventListener('keydown', orderTab);
+    return () => {
+      root.removeEventListener('keydown', orderTab);
+      restoreTabStops();
+    };
   });
 
   onMount(() => {
@@ -732,6 +775,7 @@
       bind:this={rowsElement}
       class="rr-timeline-markers__rows-content"
       class:rr-timeline-markers__rows-content--creatable={creatable}
+      tabindex="-1"
       title={creatable ? CREATE_HINT : undefined}
       on:pointerdown={(event) => { if (event.target === event.currentTarget) startCreate(event); }}
       on:scroll={(event) => (rowsScroll = event.currentTarget.scrollTop)}

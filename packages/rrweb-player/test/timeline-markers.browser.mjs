@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
 import { EventType } from '@rrweb/types';
 
+const timedMarker = (name) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\([^)]*\\))?\\. `);
+
 const html = `<!doctype html><html><head><link rel="stylesheet" href="/style.css"></head>
 <body><div id="player"></div><script type="module">
 import Player from '/rrweb-player.js';
@@ -185,8 +187,7 @@ async function markers(browser, name) {
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.waitForFunction(() => !!window.player);
   const recorded = page.getByRole('button', {
-    name: 'Timeline marker: Recorded',
-    exact: true,
+    name: timedMarker('Timeline marker: Recorded'),
   });
   await recorded.focus();
   await page.keyboard.press('Enter');
@@ -213,6 +214,26 @@ async function markers(browser, name) {
   );
   assert.equal(await tooltip.count(), 0);
 
+  // Point, range, and stacked markers share one chronological tab order.
+  await page.evaluate(() => player.setTimelineMarkers([
+    { id: 'later', timeOffset: 8000, text: 'Later point' },
+    { id: 'range', timeOffset: 4000, endOffset: 6000, text: 'Middle range' },
+    { id: 'stack-a', timeOffset: 3000, text: 'First stacked point' },
+    { id: 'stack-b', timeOffset: 3000, text: 'Second stacked point' },
+  ]));
+  await page.getByRole('slider', { name: 'Playback position' }).focus();
+  const focusedName = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  await page.keyboard.press('Tab');
+  assert.match(await focusedName(), /Recorded\. At 00:02/);
+  await page.keyboard.press('Tab');
+  assert.match(await focusedName(), /First stacked point\. At 00:03.*Second stacked point\. At 00:03/);
+  await page.keyboard.press('Tab');
+  assert.match(await focusedName(), /Middle range\. From 00:04 to 00:06/);
+  await page.keyboard.press('Tab');
+  assert.match(await focusedName(), /Later point\. At 00:08/);
+  await page.keyboard.press('Shift+Tab');
+  assert.match(await focusedName(), /Middle range\. From 00:04 to 00:06/);
+
   // Regeneration can move a keyed node without disconnecting it.
   await page.evaluate(() =>
     player.setTimelineMarkers([
@@ -222,8 +243,7 @@ async function markers(browser, name) {
     ]),
   );
   const reordered = page.getByRole('button', {
-    name: 'Timeline marker: Reorder A',
-    exact: true,
+    name: timedMarker('Timeline marker: Reorder A'),
   });
   await reordered.focus();
   await page.evaluate(() => {
@@ -256,7 +276,7 @@ async function markers(browser, name) {
     await page.evaluate(() =>
       document.activeElement.getAttribute('aria-label'),
     ),
-    '2 timeline markers: Panel first',
+    '2 timeline markers: Panel first. At 00:06. Timeline marker: Reorder A. At 00:07',
   );
   await page.keyboard.press('Enter');
   await page.getByRole('dialog').waitFor({ state: 'visible' });
@@ -264,14 +284,14 @@ async function markers(browser, name) {
     await page.evaluate(() =>
       document.activeElement.getAttribute('aria-label'),
     ),
-    'Timeline marker: Panel first',
+    'Timeline marker: Panel first. At 00:06',
   );
   await page.keyboard.press('Escape');
   assert.equal(
     await page.evaluate(() =>
       document.activeElement.getAttribute('aria-label'),
     ),
-    '2 timeline markers: Panel first',
+    '2 timeline markers: Panel first. At 00:06. Timeline marker: Reorder A. At 00:07',
   );
 
   await page.evaluate(() => {
@@ -335,8 +355,7 @@ async function markers(browser, name) {
   );
 
   const member = page.getByRole('button', {
-    name: 'Timeline marker: Step 55',
-    exact: true,
+    name: timedMarker('Timeline marker: Step 55'),
   });
   await page.locator('.rr-custom-event[aria-current="true"]').focus();
   await page.keyboard.press('Enter');
@@ -377,7 +396,7 @@ async function markers(browser, name) {
     ]);
   });
   await page
-    .getByRole('button', { name: 'Timeline marker: Merge B', exact: true })
+    .getByRole('button', { name: timedMarker('Timeline marker: Merge B') })
     .focus();
   await page.evaluate(() => player.$set({ width: 320, height: 400 }));
   await page.waitForFunction(
@@ -387,7 +406,7 @@ async function markers(browser, name) {
     await page.evaluate(() =>
       document.activeElement.getAttribute('aria-label'),
     ),
-    '2 timeline markers: Merge A',
+    '2 timeline markers: Merge A. At 00:04. Timeline marker: Merge B. At 00:04',
   );
   await page.keyboard.press('Enter');
   await page.getByRole('dialog').waitFor({ state: 'visible' });
@@ -402,7 +421,7 @@ async function markers(browser, name) {
     window.cancel = true;
   });
   await page
-    .getByRole('button', { name: 'Timeline marker: Start', exact: true })
+    .getByRole('button', { name: timedMarker('Timeline marker: Start') })
     .press('Enter');
   assert.equal(
     await page.evaluate(() => player.getReplayer().service.state.value),
@@ -416,10 +435,10 @@ async function markers(browser, name) {
     window.cancel = false;
   });
   await page
-    .getByRole('button', { name: '2 timeline markers: end', exact: true })
+    .getByRole('button', { name: timedMarker('2 timeline markers: end') })
     .press('Enter');
   await page
-    .getByRole('button', { name: 'Timeline marker: End', exact: true })
+    .getByRole('button', { name: timedMarker('Timeline marker: End') })
     .press('Space');
   assert.equal(
     await page.evaluate(() => player.getReplayer().getCurrentTime()),
@@ -447,7 +466,7 @@ async function markers(browser, name) {
     player.addEvent(events[1]);
   });
   await page
-    .getByRole('button', { name: '2 timeline markers: Recorded', exact: true })
+    .getByRole('button', { name: timedMarker('2 timeline markers: Recorded') })
     .press('Enter');
   await page.waitForFunction(
     () =>
@@ -473,7 +492,7 @@ async function markers(browser, name) {
   // the browser runs microtasks between listeners, which script dispatch
   // does not.
   await page
-    .getByRole('button', { name: '2 timeline markers: Recorded', exact: true })
+    .getByRole('button', { name: timedMarker('2 timeline markers: Recorded') })
     .click();
   await repeatedChoices.nth(1).click();
   assert.equal(await page.getByRole('dialog').count(), 0);
@@ -503,7 +522,7 @@ async function markers(browser, name) {
     player.goto(5000, false);
     selections.length = 0;
   });
-  const under = page.getByRole('button', { name: 'Timeline marker: Under the playhead', exact: true });
+  const under = page.getByRole('button', { name: timedMarker('Timeline marker: Under the playhead') });
   const underBox = await under.boundingBox();
   await page.mouse.click(underBox.x + underBox.width / 2, underBox.y + 2);
   assert.deepEqual(await page.evaluate(() => selections.map((selection) => selection.id)), ['under']);
@@ -540,7 +559,7 @@ async function markers(browser, name) {
   await page.getByRole('tooltip').filter({ hasText: 'Line 1' }).waitFor({ state: 'detached' });
   assert.equal(
     await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
-    'Custom event: end',
+    'Custom event: end. At 00:10',
   );
   assert.deepEqual(errors, []);
   console.log(
@@ -616,7 +635,7 @@ async function ranges(browser) {
   near(changes[0].timeOffset, 1000);
   near(changes[0].endOffset, 3000);
   near(await time(), 5000);
-  const bar = page.getByRole('button', { name: 'Timeline marker: Range', exact: true });
+  const bar = page.getByRole('button', { name: timedMarker('Timeline marker: Range') });
   await bar.waitFor();
   // Ranges sit in a row below the track; this is the middle of the first.
   const barBox = await bar.boundingBox();
@@ -680,7 +699,7 @@ async function ranges(browser) {
   assert.deepEqual((await state()).selections, ['r1']);
   assert.equal(await time(), before);
 
-  const stack = page.getByRole('button', { name: '2 timeline markers: A', exact: true });
+  const stack = page.getByRole('button', { name: timedMarker('2 timeline markers: A') });
   const dialog = page.getByRole('dialog');
   await stack.click();
   await dialog.waitFor();
@@ -698,7 +717,7 @@ async function ranges(browser) {
   await dialog.waitFor({ state: 'detached' });
   await page.mouse.move(0, 0);
   await stack.hover();
-  const choiceB = page.getByRole('button', { name: 'Timeline marker: B', exact: true });
+  const choiceB = page.getByRole('button', { name: timedMarker('Timeline marker: B') });
   await choiceB.waitFor();
   const choiceBox = await choiceB.boundingBox();
   await page.mouse.move(choiceBox.x + choiceBox.width / 2, choiceBox.y + choiceBox.height / 2, { steps: 8 });
@@ -722,7 +741,7 @@ async function ranges(browser) {
       { id: 'meetB', timeOffset: 5000, endOffset: 9000, text: 'Meet B' },
     ]);
   });
-  const meetA = await page.getByRole('button', { name: 'Timeline marker: Meet A', exact: true }).boundingBox();
+  const meetA = await page.getByRole('button', { name: timedMarker('Timeline marker: Meet A') }).boundingBox();
   await page.mouse.move(meetA.x + meetA.width - 2, meetA.y + meetA.height / 2);
   await page.mouse.down();
   await page.mouse.move(meetA.x + meetA.width - 2 - (x(1000) - x(0)), meetA.y + meetA.height / 2, { steps: 4 });
@@ -740,7 +759,7 @@ async function ranges(browser) {
     })));
   });
   const overlap = (text) =>
-    page.getByRole('button', { name: `Timeline marker: Overlap ${text}`, exact: true });
+    page.getByRole('button', { name: timedMarker(`Timeline marker: Overlap ${text}`) });
   const topmost = (text) =>
     overlap(text).evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -897,7 +916,7 @@ async function previews(browser, path) {
   const panelWidth = () => panel.evaluate((element) => element.getBoundingClientRect().width);
   const singleLayouts = [];
   for (const label of ['Page views: /invoices', 'Timeline marker: Recorded note', 'Custom event: checkout', 'Timeline marker: Range']) {
-    await page.getByLabel(label, { exact: true }).hover();
+    await page.getByLabel(timedMarker(label)).hover();
     await panel.waitFor();
     const width = await panelWidth();
     assert.ok(width < 200, `${path}: the preview for ${label} is ${width}px wide`);
@@ -957,7 +976,7 @@ async function previews(browser, path) {
   await page.getByLabel('Remove Step 1: Clicks the name field').click();
   await page.mouse.move(0, 0);
   await listPanel.waitFor({ state: 'detached' });
-  await page.getByLabel('Step 2: Saves the profile', { exact: true }).hover();
+  await page.getByLabel(timedMarker('Step 2: Saves the profile')).hover();
   await listPanel.waitFor();
   assert.equal(await listPanel.getAttribute('aria-label'), 'Step 2');
   const alone = await layoutOf(listPanel, 'Step 2');
@@ -977,14 +996,14 @@ async function placements(browser, path) {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}${path}`);
-  const onTrack = page.getByLabel('Flags: Rage click', { exact: true });
-  const above = page.getByLabel('Alerts: Payment failed', { exact: true });
+  const onTrack = page.getByLabel(timedMarker('Flags: Rage click'));
+  const above = page.getByLabel(timedMarker('Alerts: Payment failed'));
   await above.waitFor();
   const geometry = await page.evaluate(() => {
     const rect = (element) => element.getBoundingClientRect();
     // The played bar spans the visible track; the track's box adds borders.
     const track = rect(document.querySelector('.rr-progress__step'));
-    const box = (label) => rect(document.querySelector(`[aria-label="${label}"] .rr-custom-event__tick`));
+    const box = (label) => rect(document.querySelector(`[aria-label^="${label}. "] .rr-custom-event__tick`));
     return {
       track: { top: track.top, bottom: track.bottom, middle: (track.top + track.bottom) / 2 },
       titles: parseFloat(getComputedStyle(document.querySelector('.rr-timeline-markers')).getPropertyValue('--rr-chapter-titles')) || 0,
@@ -997,7 +1016,7 @@ async function placements(browser, path) {
         'above tick': box('Alerts: Payment failed'),
         'above dot': box('Visits: Returning'),
       },
-      aboveHit: rect(document.querySelector('[aria-label="Alerts: Payment failed"]')),
+      aboveHit: rect(document.querySelector('[aria-label^="Alerts: Payment failed. "]')),
     };
   });
   const { track, controller, marks, titles } = geometry;
@@ -1026,7 +1045,7 @@ async function placements(browser, path) {
 async function graphOverAboveMarkers(browser) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   await page.goto(`http://127.0.0.1:${server.address().port}/chapters-above`);
-  const alert = page.getByLabel('Alerts: Payment failed', { exact: true });
+  const alert = page.getByLabel(timedMarker('Alerts: Payment failed'));
   await alert.waitFor();
   const track = await page.locator('.rr-progress').boundingBox();
   await page.mouse.move(track.x + track.width * 0.75, track.y + track.height / 2);

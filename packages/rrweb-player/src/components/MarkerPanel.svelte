@@ -3,7 +3,7 @@
   import EditIcon from './EditIcon.svelte';
   import CheckIcon from './CheckIcon.svelte';
   import { createEventDispatcher, tick } from 'svelte';
-  import { groupLabel, isActive, markerKey, markerLabel } from '../timeline-markers';
+  import { groupLabel, isActive, markerAccessibleName, markerKey, markerLabel } from '../timeline-markers';
   import type { ActiveMarker, DisplayTimelineMarker } from '../timeline-markers';
 
   export let markers: readonly DisplayTimelineMarker[];
@@ -146,7 +146,7 @@
           type="button"
           class="rr-custom-event__choice"
           data-marker-key={markerKey(item)}
-          aria-label={`${markerLabel(item)}: ${item.text}`}
+          aria-label={markerAccessibleName(item)}
           aria-current={isActive(item, active) ? 'true' : undefined}
           aria-keyshortcuts={canRemove(item, removable) ? 'Delete' : undefined}
           on:mousedown|preventDefault

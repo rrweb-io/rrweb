@@ -1,4 +1,5 @@
 import type { TimelineMarker } from './features';
+import { formatTime } from './utils';
 
 export type DisplayTimelineMarker = Readonly<TimelineMarker> & {
   source: 'recorded' | 'external' | 'selection';
@@ -111,6 +112,18 @@ export function groupTimelineMarkers(
 
 export function markerLabel(marker: DisplayTimelineMarker): string {
   return marker.label ?? 'Timeline marker';
+}
+
+export function markerTimeDescription(marker: DisplayTimelineMarker): string {
+  const start = formatTime(marker.timeOffset);
+  return marker.endOffset === undefined
+    ? `At ${start}`
+    : `From ${start} to ${formatTime(marker.endOffset)}`;
+}
+
+export function markerAccessibleName(marker: DisplayTimelineMarker): string {
+  const label = `${markerLabel(marker)}: ${marker.text}`;
+  return `${label}${/[.!?]$/.test(label) ? ' ' : '. '}${markerTimeDescription(marker)}`;
 }
 
 export function groupLabel(markers: readonly DisplayTimelineMarker[]): string {

@@ -49,7 +49,7 @@ const markerLayer = () =>
 
 function button(text: string) {
   const found = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
-    (el) => el.getAttribute('aria-label') === `Timeline marker: ${text}`,
+    (el) => el.getAttribute('aria-label')?.startsWith(`Timeline marker: ${text}. `),
   );
   if (!found) throw new Error(`Missing marker ${text}`);
   return found;
@@ -58,7 +58,7 @@ function button(text: string) {
 async function reach(text: string) {
   const find = () =>
     [...target.querySelectorAll<HTMLButtonElement>('button')].find(
-      (el) => el.getAttribute('aria-label') === `Timeline marker: ${text}`,
+      (el) => el.getAttribute('aria-label')?.startsWith(`Timeline marker: ${text}. `),
     );
   for (const stack of [
     null,
@@ -298,7 +298,7 @@ it('keeps external IDs separate from recorded IDs and safely renders plain text'
   expect(button('Recorded')).toBeTruthy();
   target
     .querySelector<HTMLButtonElement>(
-      '[aria-label="<b>label</b>: <img src=x onerror=alert(1)>"]',
+      '[aria-label="<b>label</b>: <img src=x onerror=alert(1)>. At 00:04"]',
     )!
     .focus();
   await tick();
@@ -721,7 +721,7 @@ describe('recorded custom events', () => {
     });
     expect(bars()).toHaveLength(0);
     const end = [...target.querySelectorAll('button')].find(
-      (el) => el.getAttribute('aria-label') === 'Custom event: end',
+      (el) => el.getAttribute('aria-label')?.startsWith('Custom event: end. '),
     )!;
     expect(
       end.querySelector<HTMLElement>('.rr-custom-event__tick')!.style
@@ -853,7 +853,7 @@ describe('a stack of markers', () => {
     [
       ...target.querySelectorAll<HTMLButtonElement>('.rr-custom-event__choice'),
     ].find(
-      (el) => el.getAttribute('aria-label') === `Timeline marker: ${text}`,
+      (el) => el.getAttribute('aria-label')?.startsWith(`Timeline marker: ${text}. `),
     )!;
 
   it('opens its list on a click instead of selecting its first marker', async () => {
@@ -870,7 +870,7 @@ describe('a stack of markers', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="2 timeline markers: A"]')!
+      .querySelector<HTMLButtonElement>('[aria-label^="2 timeline markers: A. "]')!
       .click();
     await tick();
     await tick();
@@ -883,7 +883,7 @@ describe('a stack of markers', () => {
   it('labels the current marker in its list and shows each marker in its color', async () => {
     await mount({ features: { timeline: { markers: stack } } });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="2 timeline markers: A"]')!
+      .querySelector<HTMLButtonElement>('[aria-label^="2 timeline markers: A. "]')!
       .click();
     await tick();
     const current = (text: string) =>
@@ -913,14 +913,14 @@ it("closes a stack's list after a pick and returns focus to the stack", async ()
     },
   });
   const trigger = target.querySelector<HTMLButtonElement>(
-    '[aria-label="2 timeline markers: A"]',
+    '[aria-label^="2 timeline markers: A. "]',
   )!;
   trigger.click();
   await tick();
   await tick();
   target
     .querySelector<HTMLButtonElement>(
-      '.rr-custom-event__choice[aria-label="Timeline marker: B"]',
+      '.rr-custom-event__choice[aria-label^="Timeline marker: B. "]',
     )!
     .click();
   await tick();
@@ -1328,7 +1328,7 @@ describe('range markers', () => {
       },
     });
     const row = () =>
-      target.querySelector<HTMLElement>('[aria-label="Tags: Section"]')!
+      target.querySelector<HTMLElement>('[aria-label^="Tags: Section. "]')!
         .parentElement!.style.top;
     await mount({ features: features('ranges') });
     expect(row()).toBe('20px');
@@ -1352,7 +1352,7 @@ describe('range markers', () => {
     });
     expect(
       target
-        .querySelector('[aria-label="Tags: Moment"]')!
+        .querySelector('[aria-label^="Tags: Moment. "]')!
         .closest('.rr-timeline-markers__rows-content'),
     ).not.toBeNull();
   });
@@ -1381,7 +1381,7 @@ describe('range markers', () => {
     });
     expect(
       target
-        .querySelector('[aria-label="Tags: Moment"]')!
+        .querySelector('[aria-label^="Tags: Moment. "]')!
         .parentElement!.classList.contains('rr-custom-event-container--ranges'),
     ).toBe(true);
     expect(depth()).toBe('18px');
@@ -2041,7 +2041,7 @@ describe('range drags, guarded', () => {
     pointer(
       'pointerdown',
       300,
-      target.querySelector('[aria-label="Section: Range"]')!,
+      target.querySelector('[aria-label^="Section: Range. "]')!,
     );
     pointer('pointermove', 500);
     player.setTimelineMarkers([{ ...range, kind: 'chapter' }]);
@@ -2464,7 +2464,7 @@ describe("a stack's list", () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="2 timeline markers: A"]')!
+      .querySelector<HTMLButtonElement>('[aria-label^="2 timeline markers: A. "]')!
       .click();
     await tick();
     const dialog = () => target.querySelector('[role="dialog"]');
@@ -2520,12 +2520,12 @@ describe('the panel, kept in step', () => {
     try {
       await tick();
       const stack = inner.querySelector<HTMLButtonElement>(
-        '[aria-label="2 timeline markers: A"]',
+        '[aria-label^="2 timeline markers: A. "]',
       )!;
       stack.click();
       await tick();
       const choice = inner.querySelector<HTMLButtonElement>(
-        'button.rr-custom-event__choice[aria-label="Timeline marker: B"]',
+        'button.rr-custom-event__choice[aria-label^="Timeline marker: B. "]',
       )!;
       choice.focus();
       await tick();
@@ -2559,7 +2559,7 @@ describe('the panel, kept in step', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="2 timeline markers: A"]')!
+      .querySelector<HTMLButtonElement>('[aria-label^="2 timeline markers: A. "]')!
       .click();
     await tick();
     player.setTimelineMarkers([{ id: 'c', timeOffset: 8000, text: 'C' }]);
@@ -2619,7 +2619,7 @@ describe('the panel as the markers change', () => {
   };
   const open = async () => {
     target
-      .querySelector<HTMLButtonElement>('[aria-label="2 timeline markers: A"]')!
+      .querySelector<HTMLButtonElement>('[aria-label^="2 timeline markers: A. "]')!
       .click();
     await tick();
   };
@@ -2633,10 +2633,10 @@ describe('the panel as the markers change', () => {
       features: { timeline: { markers: { ...stack, active: 'a' } } },
     });
     await open();
-    expect(current()).toBe('Timeline marker: A');
+    expect(current()).toBe('Timeline marker: A. At 00:05');
     player.setActiveTimelineMarker('b');
     await tick();
-    expect(current()).toBe('Timeline marker: B');
+    expect(current()).toBe('Timeline marker: B. At 00:05');
   });
 
   it("shows a stack's list on hover, to pick from without a click", async () => {
@@ -2655,7 +2655,7 @@ describe('the panel as the markers change', () => {
         },
       });
       const trigger = target.querySelector<HTMLButtonElement>(
-        '[aria-label="2 timeline markers: A"]',
+        '[aria-label^="2 timeline markers: A. "]',
       )!;
       const dialog = () => target.querySelector('[role="dialog"]');
       trigger.dispatchEvent(new MouseEvent('mouseenter'));
@@ -2702,7 +2702,7 @@ describe('the panel as the markers change', () => {
       await tick();
       expect(covered()).toBe(false);
       container
-        .querySelector('[aria-label="2 timeline markers: A"]')!
+        .querySelector('[aria-label^="2 timeline markers: A. "]')!
         .dispatchEvent(new MouseEvent('mouseenter'));
       await tick();
       expect(covered()).toBe(true);
@@ -2722,7 +2722,7 @@ describe('the panel as the markers change', () => {
     try {
       await mount({ features: { timeline: { markers: stack } } });
       const trigger = target.querySelector<HTMLButtonElement>(
-        '[aria-label="2 timeline markers: A"]',
+        '[aria-label^="2 timeline markers: A. "]',
       )!;
       trigger.dispatchEvent(new MouseEvent('mouseenter'));
       await tick();
@@ -2740,7 +2740,7 @@ describe('the panel as the markers change', () => {
   it('shows a summary, not the list, while a stack has keyboard focus', async () => {
     await mount({ features: { timeline: { markers: stack } } });
     const trigger = target.querySelector<HTMLButtonElement>(
-      '[aria-label="2 timeline markers: A"]',
+      '[aria-label^="2 timeline markers: A. "]',
     )!;
     trigger.focus();
     await tick();
@@ -2761,7 +2761,7 @@ describe('the panel as the markers change', () => {
       'A, renamed',
     );
     expect(document.activeElement?.getAttribute('aria-label')).toBe(
-      'Timeline marker: A, renamed',
+      'Timeline marker: A, renamed. At 00:05',
     );
     player.setTimelineMarkers([
       { id: 'a', timeOffset: 5000, text: 'A' },
@@ -2771,7 +2771,7 @@ describe('the panel as the markers change', () => {
     await tick();
     expect(target.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement?.getAttribute('aria-label')).toBe(
-      '3 timeline markers: A',
+      '3 timeline markers: A. At 00:05. Timeline marker: B. At 00:05. Timeline marker: C. At 00:05',
     );
   });
 
@@ -2979,7 +2979,7 @@ describe('removing markers', () => {
     // A recorded marker, and a stack's button that stands for two markers.
     press(button('Recorded'), 'Delete');
     press(
-      target.querySelector('[aria-label="2 timeline markers: A"]')!,
+      target.querySelector('[aria-label^="2 timeline markers: A. "]')!,
       'Delete',
     );
     expect(removals).toEqual(['point', 'range']);
@@ -2989,7 +2989,7 @@ describe('removing markers', () => {
   it('removes from the list with Delete on a choice or its Remove button', async () => {
     await mountRemovable(({ id }) => removals.push(id));
     target
-      .querySelector<HTMLButtonElement>('[aria-label="2 timeline markers: A"]')!
+      .querySelector<HTMLButtonElement>('[aria-label^="2 timeline markers: A. "]')!
       .click();
     await tick();
     press(button('A'), 'Delete');
@@ -3106,7 +3106,7 @@ describe('marker kinds', () => {
     });
     const placementOf = (label: string) =>
       [
-        ...target.querySelector(`[aria-label="${label}"]`)!.parentElement!
+        ...target.querySelector(`[aria-label^="${label}. "]`)!.parentElement!
           .classList,
       ].find((name) => name.startsWith('rr-custom-event-container--'));
     expect(placementOf('Page views: /home')).toBe(
@@ -3124,7 +3124,7 @@ describe('marker kinds', () => {
         .style.getPropertyValue('--rr-marker-above');
     expect(room()).toBe('20px');
     target
-      .querySelector('[aria-label="Errors: TypeError"]')!
+      .querySelector('[aria-label^="Errors: TypeError. "]')!
       .dispatchEvent(new MouseEvent('mouseenter'));
     await tick();
     expect(
@@ -3133,10 +3133,10 @@ describe('marker kinds', () => {
         .style.getPropertyValue('--rr-marker-raised'),
     ).toBe('20px');
     target
-      .querySelector('[aria-label="Errors: TypeError"]')!
+      .querySelector('[aria-label^="Errors: TypeError. "]')!
       .dispatchEvent(new MouseEvent('mouseleave'));
     target
-      .querySelector('[aria-label="Page views: /home"]')!
+      .querySelector('[aria-label^="Page views: /home. "]')!
       .dispatchEvent(new MouseEvent('mouseenter'));
     await tick();
     expect(
@@ -3172,7 +3172,7 @@ describe('marker kinds', () => {
       ['Custom events', true],
     ]);
     const error = () =>
-      target.querySelector('[aria-label="Errors: TypeError"]');
+      target.querySelector('[aria-label^="Errors: TypeError. "]');
     expect(error()).toBeNull();
     target
       .querySelector<HTMLInputElement>('[role="switch"][aria-label="Errors"]')!
@@ -3185,7 +3185,7 @@ describe('marker kinds', () => {
       )!
       .click();
     await tick();
-    expect(target.querySelector('[aria-label="Page views: /home"]')).toBeNull();
+    expect(target.querySelector('[aria-label^="Page views: /home. "]')).toBeNull();
     target
       .querySelector<HTMLInputElement>(
         '[role="switch"][aria-label="Timeline markers"]',
@@ -3204,16 +3204,16 @@ describe('marker kinds', () => {
       )!
       .click();
     await tick();
-    expect(target.querySelector('[aria-label="Page views: /home"]')).toBeNull();
+    expect(target.querySelector('[aria-label^="Page views: /home. "]')).toBeNull();
     expect(
-      target.querySelector('[aria-label="Errors: TypeError"]'),
+      target.querySelector('[aria-label^="Errors: TypeError. "]'),
     ).not.toBeNull();
   });
 
   it('give markers their kind’s label, color and look, unless they set their own', async () => {
     await mountKinds({ features: { timeline: { markers: { items, kinds } } } });
     const pageview = target.querySelector<HTMLButtonElement>(
-      '[aria-label="Page views: /home"]',
+      '[aria-label^="Page views: /home. "]',
     )!;
     const tick0 = pageview.querySelector<HTMLElement>(
       '.rr-custom-event__tick',
@@ -3221,10 +3221,10 @@ describe('marker kinds', () => {
     expect(tick0.classList.contains('rr-custom-event__tick--dot')).toBe(true);
     expect(tick0.style.background).toBe('#378add');
     expect(
-      target.querySelector('[aria-label="Errors: TypeError"]'),
+      target.querySelector('[aria-label^="Errors: TypeError. "]'),
     ).not.toBeNull();
     expect(
-      target.querySelector('[aria-label="Timeline marker: Plain note"]'),
+      target.querySelector('[aria-label^="Timeline marker: Plain note. "]'),
     ).not.toBeNull();
   });
 
@@ -3818,7 +3818,7 @@ describe('marker kinds', () => {
       },
     });
     await mount({ features: features({}) });
-    const marker = () => target.querySelector('[aria-label$=": TypeError"]');
+    const marker = () => target.querySelector('.rr-custom-event[aria-label*=": TypeError. "]');
     expect(marker()).not.toBeNull();
     player.$set({
       features: features({ error: { label: 'Errors', hidden: true } }),
@@ -3868,7 +3868,7 @@ describe('marker kinds', () => {
     errors!.click();
     await tick();
     expect(
-      target.querySelector('[aria-label="Errors: TypeError"]'),
+      target.querySelector('[aria-label^="Errors: TypeError. "]'),
     ).not.toBeNull();
     expect(target.querySelector('[role="switch"][aria-label="Errors"]')).toBe(
       errors,
@@ -3923,7 +3923,7 @@ describe('marker kinds', () => {
     const sw = alpha()!;
     sw.click();
     await tick();
-    expect(target.querySelector('[aria-label="Alpha: A"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label^="Alpha: A. "]')).not.toBeNull();
     expect(alpha()).toBe(sw);
   });
 
@@ -3946,7 +3946,7 @@ describe('marker kinds', () => {
       },
     });
     const stack = target.querySelector<HTMLButtonElement>(
-      '[aria-label="3 timeline markers: p1"], [aria-label^="3 "]',
+      '[aria-label^="3 timeline markers: p1. "], [aria-label^="3 "]',
     )!;
     // Two 7px dots, a 10px active one and two 2px gaps.
     expect(stack.parentElement!.style.width).toBe('28px');
@@ -3985,8 +3985,8 @@ describe('marker kinds', () => {
           )?.checked,
       ),
     ).toEqual([false, true, true]);
-    expect(target.querySelector('[aria-label="Mine: A"]')).toBeNull();
-    expect(target.querySelector('[aria-label="Also mine: B"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label^="Mine: A. "]')).toBeNull();
+    expect(target.querySelector('[aria-label^="Also mine: B. "]')).not.toBeNull();
   });
 
   it('reject a kind that is not a string', async () => {
@@ -4372,10 +4372,10 @@ describe('the selection add-on', () => {
     ]);
     await tick();
     expect(
-      target.querySelector('[aria-label="Host: Host moment"]'),
+      target.querySelector('[aria-label^="Host: Host moment. "]'),
     ).not.toBeNull();
     const point = target.querySelector<HTMLElement>(
-      '[aria-label="Picks: Moment"]',
+      '[aria-label^="Picks: Moment. "]',
     )!;
     expect(
       point.parentElement!.classList.contains(
@@ -4456,7 +4456,7 @@ describe('the selection add-on', () => {
     });
     wide();
     const saved = target.querySelector<HTMLButtonElement>(
-      '[aria-label="Selection: Saved"]',
+      '[aria-label^="Selection: Saved. "]',
     )!;
     pointer('pointerdown', 300, saved);
     pointer('pointermove', 500);
@@ -4559,7 +4559,7 @@ describe('the selection add-on', () => {
     for (const label of ['Selection: Picked', 'Selection: Moment'])
       expect(
         target
-          .querySelector<HTMLElement>(`[aria-label="${label}"]`)!
+          .querySelector<HTMLElement>(`[aria-label^="${label}. "]`)!
           .getAttribute('title'),
       ).toBe('');
   });
@@ -4620,7 +4620,7 @@ describe('the selection add-on, with no markers option', () => {
     await mount({
       features: { timeline: { selection: { onCreate: () => {} } } },
     });
-    expect(target.querySelector('[aria-label="Custom event: end"]')).toBeNull();
+    expect(target.querySelector('[aria-label^="Custom event: end. "]')).toBeNull();
     expect(target.querySelector('.rr-timeline [title="end"]')).not.toBeNull();
   });
 
