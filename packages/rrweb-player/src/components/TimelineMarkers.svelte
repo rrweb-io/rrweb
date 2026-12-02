@@ -3,7 +3,7 @@
   /**
    * Whether the markers handle this pointer event, so the track leaves it
    * alone: a press or hover on a marker or its panel, or a drag they follow.
-   * The lane is the track's own, where a click seeks and a hover previews.
+   * The selection lane handles its own pointer gestures.
    * The event's path is read, as a click can remove its own target.
    */
   export function markersHandle(event: Event): boolean {
@@ -56,7 +56,6 @@
 
   const dispatch = createEventDispatcher<{
     select: DisplayTimelineMarker;
-    seek: number;
     change: { marker: DisplayTimelineMarker; change: TimelineMarkerChange };
     create: TimelineSelection;
     remove: DisplayTimelineMarker;
@@ -191,7 +190,7 @@
     | { kind: 'none' }
     | { kind: 'create'; positions: number[]; times: [number, number] }
     | { kind: 'adjust'; key: string; row: number; positions: number[]; times: [number, number] };
-  function drawnBy(current: State, list: typeof ranges): Drawn {
+  function drawnBy(current: State, list: readonly DisplayTimelineMarker[]): Drawn {
     if (current.kind !== 'gesture' || current.phase !== 'dragging') return { kind: 'none' };
     const moments = times(current.operation, current.at);
     const positions = moments.map(positionOf);
@@ -261,7 +260,7 @@
   function reconcile(
     currentGroups: typeof groups,
     currentSpans: typeof spans,
-    currentRanges: typeof ranges,
+    currentMarkers: readonly DisplayTimelineMarker[],
     scale: typeof positionOf,
     canCreate: boolean,
     canAdjust: EditPermissions,
@@ -271,13 +270,14 @@
       if (!current || membersOf(current.markers) !== state.members) state = { kind: 'preview' };
     } else if (state.kind === 'gesture' && state.phase !== 'cancelled') {
       const { operation } = state;
-      // The range must still be one a viewer can drag, with the extent the
+      // The marker must still be one a viewer can drag, with the extent the
       // gesture started from.
-      const stale = operation.kind !== 'create' && !currentRanges.some((range) =>
-        markerKey(range) === markerKey(operation.marker) &&
-        range.timeOffset === operation.marker.timeOffset &&
-        range.endOffset === operation.marker.endOffset &&
-        range.movable !== false);
+      const stale = operation.kind !== 'create' && !currentMarkers.some((marker) =>
+        markerKey(marker) === markerKey(operation.marker) &&
+        shapeOf(marker) === shapeOf(operation.marker) &&
+        marker.timeOffset === operation.marker.timeOffset &&
+        marker.endOffset === operation.marker.endOffset &&
+        marker.movable !== false);
       const allowed = operation.kind === 'create' ? canCreate : allowsEdit(operation.marker, canAdjust);
       if (!allowed || scale !== state.scale || stale) state = { ...state, phase: 'cancelled' };
     }
@@ -287,8 +287,8 @@
   // Drawn in the same pass as reconcile, which may cancel the gesture.
   let drawn: Drawn = { kind: 'none' };
   $: {
-    reconcile(groups, spans, ranges, positionOf, creatable, adjustable);
-    drawn = drawnBy(state, ranges);
+    reconcile(groups, spans, markers, positionOf, creatable, adjustable);
+    drawn = drawnBy(state, markers);
   }
 
   type Shown =
@@ -538,7 +538,6 @@
   function cancelOutside(event: PointerEvent) {
     if (state.kind !== 'gesture' || event.pointerId !== state.pointerId) return;
     state = { kind: 'preview' };
-    resetClicks();
     stopListening();
   }
   function stopListening() {
@@ -550,16 +549,32 @@
   onDestroy(stopListening);
   // The browser's own tooltip on empty selection space says what a press
   // there does; markers in it clear it with an empty title.
-  const CREATE_HINT = 'Drag to select, double-click to mark';
+  const CREATE_HINT = 'Click to mark, drag to select';
+  let ghostAt: number | undefined;
+  function followGhost(event: PointerEvent) {
+    const at = percentAt(event.clientX);
+    ghostAt = creatable && state.kind !== 'gesture' && event.pointerType !== 'touch' &&
+      event.target === event.currentTarget && at.kind === 'at' ? at.percent : undefined;
+  }
+  const hideGhost = () => (ghostAt = undefined);
+  $: if (!creatable) hideGhost();
+  let draggedPoint: DisplayTimelineMarker | undefined;
+  $: {
+    const key = drawn.kind === 'adjust' ? drawn.key : undefined;
+    draggedPoint = key === undefined ? undefined : markers.find((marker) =>
+      marker.endOffset === undefined && markerKey(marker) === key,
+    );
+  }
   function startCreate(event: PointerEvent) {
     const at = percentAt(event.clientX);
+    hideGhost();
     if (at.kind === 'at') begin({ kind: 'create', grab: at.percent }, at.percent, event);
   }
   function startAdjust(marker: DisplayTimelineMarker, part: 'start' | 'end' | 'bar', event: PointerEvent) {
     // Within the timeline, so a range the host set past the end resizes to
     // the part the recording covers.
     const start = within(positionOf(marker.timeOffset));
-    const end = within(positionOf(marker.endOffset!));
+    const end = within(positionOf(marker.endOffset ?? marker.timeOffset));
     const at = percentAt(event.clientX);
     if (at.kind === 'no-layout') return;
     // The range keeps the row it was grabbed in until the drag ends.
@@ -592,63 +607,25 @@
     const done = state;
     state = { kind: 'preview' };
     stopListening();
-    // Intervening clicks outside the lane break the double-click sequence.
-    if (!(done.kind === 'gesture' && done.phase === 'pending' && done.operation.kind === 'create' && event.type === 'pointerup'))
-      resetClicks();
     if (event.type !== 'pointerup' || done.kind !== 'gesture' || done.phase === 'cancelled') return;
     const { operation } = done;
     if (done.phase === 'pending') {
-      if (operation.kind === 'create') clickLane(event, done.at);
+      if (operation.kind === 'create') dispatch('create', { timeOffset: timeOf(done.at) });
       // A press on the bar or an end that never drags selects the range. The
       // host may have changed its text since the press.
       else
-        activate([ranges.find((range) => markerKey(range) === markerKey(operation.marker)) ?? operation.marker]);
+        activate([markers.find((marker) => markerKey(marker) === markerKey(operation.marker)) ?? operation.marker]);
       return;
     }
     const [timeOffset, endOffset] = times(operation, done.at);
     if (operation.kind === 'create') dispatch('create', { timeOffset, endOffset });
-    else dispatch('change', { marker: operation.marker, change: { type: 'adjust', id: operation.marker.id, timeOffset, endOffset } });
-  }
-  // Use the gesture coordinates so a second click selects the same timeline position.
-  let clicks:
-    | { kind: 'idle' }
-    | { kind: 'awaiting-second'; time: number; x: number; y: number } = { kind: 'idle' };
-  const LANE = '.rr-timeline-markers__lane, .rr-timeline-markers__rows-content';
-  // Inside a shadow root the document sees only the host, so the root
-  // itself tells lane presses from others there, and the document decides
-  // only for presses outside the root.
-  const watchedRoots = () => {
-    const root = layer?.getRootNode();
-    return root instanceof ShadowRoot ? [layer.ownerDocument, root] : layer ? [layer.ownerDocument] : [];
-  };
-  function pressElsewhere(event: Event) {
-    const path = event.composedPath();
-    const root = layer.getRootNode();
-    if (event.currentTarget !== root && root instanceof ShadowRoot && path.includes(root.host)) return;
-    const [origin] = path;
-    if (!(origin instanceof Element && origin.matches(LANE))) resetClicks();
-  }
-  function resetClicks() {
-    if (clicks.kind === 'awaiting-second')
-      for (const target of watchedRoots()) target.removeEventListener('pointerdown', pressElsewhere, true);
-    clicks = { kind: 'idle' };
-  }
-  $: if (!creatable) resetClicks();
-  onDestroy(resetClicks);
-  function clickLane(event: PointerEvent, at: number) {
-    const double =
-      clicks.kind === 'awaiting-second' &&
-      event.timeStamp - clicks.time < 500 &&
-      Math.abs(event.clientX - clicks.x) < 6 &&
-      Math.abs(event.clientY - clicks.y) < 6;
-    resetClicks();
-    if (double) {
-      dispatch('create', { timeOffset: timeOf(at) });
-      return;
+    else {
+      const marker = operation.marker;
+      dispatch('change', { marker, change: {
+        type: 'adjust', id: marker.id, timeOffset,
+        ...(operation.kind === 'move' && marker.endOffset === undefined ? {} : { endOffset }),
+      } });
     }
-    clicks = { kind: 'awaiting-second', time: event.timeStamp, x: event.clientX, y: event.clientY };
-    for (const target of watchedRoots()) target.addEventListener('pointerdown', pressElsewhere, true);
-    dispatch('seek', at);
   }
   /** The moments a gesture covers, as [start, end] milliseconds. */
   function times(operation: Operation, at: number): [number, number] {
@@ -658,7 +635,7 @@
       // host set past the end moves as the part the recording covers.
       const total = timeOf(100);
       const start = Math.min(operation.marker.timeOffset, total);
-      const end = Math.min(operation.marker.endOffset!, total);
+      const end = Math.min(operation.marker.endOffset ?? operation.marker.timeOffset, total);
       const shift = Math.max(-start, Math.min(total - end, timeOf(at) - timeOf(operation.grab)));
       return [start + shift, end + shift];
     }
@@ -775,6 +752,8 @@
       aria-hidden="true"
       title={CREATE_HINT}
       on:pointerdown={startCreate}
+      on:pointermove={followGhost}
+      on:pointerleave={hideGhost}
     />
   {/if}
   {#if rangeLine || trackLabel !== undefined}
@@ -789,15 +768,24 @@
       tabindex={trackLabel !== undefined && creatable ? 0 : -1}
       title={creatable ? CREATE_HINT : undefined}
       on:pointerdown={(event) => { if (event.target === event.currentTarget) startCreate(event); }}
+      on:pointermove={followGhost}
+      on:pointerleave={hideGhost}
       on:scroll={(event) => (rowsScroll = event.currentTarget.scrollTop)}
     >
       <div class="rr-timeline-markers__rows-extent" aria-hidden="true" style:height={`${rowCount * ROW_PX}px`} />
+      {#if creatable && state.kind !== 'gesture' && ghostAt !== undefined}
+        <span class="rr-timeline-markers__ghost" style:left={`${ghostAt}%`} style:color={selectionColor} aria-hidden="true" />
+      {/if}
       {#each groups as group, index (markerKey(group.markers[0]))}
         {#if placementOf(group.markers[0]) === 'ranges'}
           <PointMarker
-            {group}
+            group={drawn.kind === 'adjust' && draggedPoint === group.markers[0] && drawn.positions[0] === drawn.positions[1]
+              ? { ...group, position: drawn.positions[0] }
+              : group}
             placement="ranges"
             hitWidth={hitWidths[index]}
+            adjustable={group.markers.length === 1 && allowsEdit(group.markers[0], adjustable) && group.markers[0].movable !== false}
+            on:grab={({ detail }) => startAdjust(group.markers[0], detail.part, detail.event)}
             removable={group.markers.length === 1 && canRemove(group.markers[0], removable)}
             renamable={group.markers.length === 1 && canRename(group.markers[0], renamable)}
             expanded={(state.kind === 'list' || hoverList) && target === group}
@@ -831,13 +819,13 @@
           on:grab={({ detail }) => startAdjust(marker, detail.part, detail.event)}
         />
       {/each}
-      {#if drawn.kind === 'create'}
+      {#if drawn.kind === 'create' || (drawn.kind === 'adjust' && draggedPoint && drawn.positions[1] > drawn.positions[0])}
         <div
           class="rr-timeline-markers__draft"
-          style:top="2px"
+          style:top={`${(drawn.kind === 'adjust' ? drawn.row : 0) * ROW_PX + 2}px`}
           style:left={`${drawn.positions[0]}%`}
           style:width={`${drawn.positions[1] - drawn.positions[0]}%`}
-          style:background={selectionColor}
+          style:background={draggedPoint?.color ?? selectionColor}
         />
       {/if}
     </div>
@@ -1018,6 +1006,17 @@
   :global(.rr-player:has(.rr-timeline-markers[data-gesture='create']) *) { cursor: crosshair !important; }
   :global(.rr-player:has(.rr-timeline-markers[data-gesture='move']) *) { cursor: grabbing !important; }
   :global(.rr-player:has(.rr-timeline-markers[data-gesture='resize']) *) { cursor: ew-resize !important; }
+  .rr-timeline-markers__ghost {
+    position: absolute;
+    top: 3px;
+    width: 3px;
+    height: 12px;
+    margin-left: -1.5px;
+    border-radius: 1.5px;
+    outline: 1px solid color-mix(in srgb, currentColor 60%, transparent);
+    background: color-mix(in srgb, currentColor 15%, transparent);
+    pointer-events: none;
+  }
   .rr-timeline-markers__draft {
     position: absolute;
     height: 14px;

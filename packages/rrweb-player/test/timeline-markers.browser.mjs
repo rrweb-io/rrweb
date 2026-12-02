@@ -679,11 +679,11 @@ async function ranges(browser) {
     'crosshair',
   );
 
-  await page.mouse.click(x(5000), laneY);
+  await page.mouse.click(x(5000), track.top + 6);
   near(await time(), 5000);
   assert.deepEqual((await state()).changes, []);
 
-  await page.mouse.dblclick(x(6000), laneY);
+  await page.mouse.click(x(6000), laneY);
   await page.locator('[role="slider"]').focus();
   await page.keyboard.press('m');
   assert.deepEqual(
@@ -697,7 +697,7 @@ async function ranges(browser) {
   });
   // Back to where the steps below expect the playhead.
   await page.waitForTimeout(600);
-  await page.mouse.click(x(5000), laneY);
+  await page.mouse.click(x(5000), track.top + 6);
   near(await time(), 5000);
 
   await page.mouse.move(x(1000), laneY);

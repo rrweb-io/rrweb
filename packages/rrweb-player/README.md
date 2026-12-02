@@ -475,13 +475,13 @@ markers.
 recording, for example to tag where a user struggled. It works on its own,
 with or without `markers`:
 
-- A double-click in the lane below the track adds a point there, and M adds
+- A click in the lane below the track adds a point there, and M adds
   one at the playhead while focus is in the player.
 - Dragging in the lane selects a section.
 
 A selection lane shows below the track even before anything is selected.
-Hovering it tints it, and its tooltip says what a drag or a double-click
-there does. A single click in the lane still seeks, as on the track. The
+Hovering it tints it, and its tooltip says what a drag or a click
+there does. Use the scrubber to seek. The
 player reports each selection to `onCreate` in whole milliseconds. A point
 has no `endOffset`. Give it an ID and text and pass it back in `selection.items`.
 Selections have their own IDs, color, label and toolbar switch.
@@ -551,8 +551,9 @@ features: {
 In this example, `notes` and the three callbacks belong to your application.
 Apply each change to your saved items and pass the updated tracks to the
 player. Viewers can click Page views and Errors to seek. The callbacks enable
-creation, editing, and removal in Notes. Double-click to add a point in Notes,
-or drag to select a range. Press M to add a point at the playhead in the
+creation, editing, and removal in Notes. Click to add a point in Notes, or drag to select a range. When a track has
+`onChange`, drag a point to move it or drag one of its handles to stretch it
+into a range. Press M to add a point at the playhead in the
 focused track with `onCreate`. When only one track has `onCreate`, M can target
 that track from the scrubber.
 

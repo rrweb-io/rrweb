@@ -49,7 +49,7 @@ player.$set({
       markers: {
         onMarkerChange: (change: TimelineMarkerChange) => {
           if (change.type === 'rename') change.text.toUpperCase();
-          else change.endOffset.toFixed();
+          else change.endOffset?.toFixed();
         },
         onRemove: (removal: TimelineMarkerRemoval) => removal.id.toUpperCase(),
       },

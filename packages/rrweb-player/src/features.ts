@@ -155,7 +155,7 @@ export type TimelineSelection = {
 type TimelineSelectionOptions = {
   items?: readonly Omit<TimelineMarker, 'kind'>[];
   color?: string;
-  /** Enables M, double-click and drag to create a selection. */
+  /** Enables click, M and drag to create a selection. */
   onCreate?: (selection: TimelineSelection) => void;
   onChange?: (change: TimelineMarkerChange) => void;
   onRemove?: (removal: TimelineMarkerRemoval) => void;
@@ -177,7 +177,7 @@ export type TimelineMarkerSelection = Readonly<TimelineMarker> & {
 };
 
 /**
- * New ends for a host range marker a viewer dragged (`adjust`), in whole
+ * A new point or range for a host marker a viewer dragged (`adjust`), in whole
  * milliseconds from recording start, or new text for a host marker they
  * edited in its panel (`rename`).
  */
@@ -186,7 +186,8 @@ export type TimelineMarkerChange =
       readonly type: 'adjust';
       readonly id: string;
       readonly timeOffset: number;
-      readonly endOffset: number;
+      /** Present when the adjusted marker is a range. */
+      readonly endOffset?: number;
     }
   | {
       readonly type: 'rename';

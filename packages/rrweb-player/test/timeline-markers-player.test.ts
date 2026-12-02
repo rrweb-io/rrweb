@@ -1015,7 +1015,7 @@ describe('range markers', () => {
     expect(player.getReplayer().getCurrentTime()).toBe(before);
   });
 
-  it('seek on a click in the lane, as on the track', async () => {
+  it('seek on the scrubber when the selection lane is enabled', async () => {
     const changes: unknown[] = [];
     await mount({
       features: {
@@ -1027,11 +1027,9 @@ describe('range markers', () => {
       },
     });
     wide();
-    pointer('pointerdown', 500, lane()!);
-    pointer('pointerup', 502);
-    markerLayer().dispatchEvent(
-      new MouseEvent('click', { clientX: 502, bubbles: true }),
-    );
+    target
+      .querySelector('.rr-progress')!
+      .dispatchEvent(new MouseEvent('click', { clientX: 502, bubbles: true }));
     expect(changes).toEqual([]);
     expect(player.getReplayer().getCurrentTime()).toBe(5020);
   });
@@ -1769,77 +1767,57 @@ describe('range drags, guarded', () => {
     expect(changes).toEqual([]);
   });
 
-  it('add a point on a double-click in the lane, after the first click seeks', async () => {
+  it('marks each lane click without moving the playhead', async () => {
     await mountRange([]);
     wide();
+    const before = player.getReplayer().getCurrentTime();
     const lane = target.querySelector('.rr-timeline-markers__lane')!;
-    pointer('pointerdown', 300, lane);
-    pointer('pointerup', 300);
-    expect(player.getReplayer().getCurrentTime()).toBe(3000);
-    pointer('pointerdown', 302, lane);
-    pointer('pointerup', 302);
-    expect(changes).toEqual([{ timeOffset: 3020 }]);
-    pointer('pointerdown', 600, lane);
-    pointer('pointerup', 600);
-    pointer('pointerdown', 700, lane);
-    pointer('pointerup', 700);
-    expect(changes).toHaveLength(1);
+    for (const x of [300, 302, 700]) {
+      pointer('pointerdown', x, lane);
+      pointer('pointerup', x);
+    }
+    expect(changes).toEqual([
+      { timeOffset: 3000 },
+      { timeOffset: 3020 },
+      { timeOffset: 7000 },
+    ]);
+    expect(player.getReplayer().getCurrentTime()).toBe(before);
   });
 
-  it('count a double-click only from two lane clicks in one place, with nothing between', async () => {
-    await mountRange();
+  it('stretches or moves a point through the same edit callback', async () => {
+    const onChange = vi.fn();
+    await mount({
+      features: {
+        timeline: {
+          selectionTracks: [
+            {
+              id: 'notes',
+              label: 'Notes',
+              items: [{ id: 'p', timeOffset: 3000, text: 'Point' }],
+              onChange,
+            },
+          ],
+        },
+      },
+    });
     wide();
-    const lane = target.querySelector('.rr-timeline-markers__lane')!;
-    const press = (
-      type: string,
-      clientX: number,
-      clientY: number,
-      on: EventTarget,
-    ) =>
-      on.dispatchEvent(
-        new PointerEvent(type, { clientX, clientY, button: 0, bubbles: true }),
-      );
-    const layer = target.querySelector('.rr-timeline-markers')!;
-    // A lane click, a drag of the range, then a click at the first spot.
-    press('pointerdown', 100, 10, lane);
-    press('pointerup', 100, 10, layer);
-    press('pointerdown', 300, 30, button('Range'));
-    press('pointermove', 500, 30, layer);
-    press('pointerup', 500, 30, layer);
-    press('pointerdown', 100, 10, lane);
-    press('pointerup', 100, 10, layer);
-    expect(
-      changes.filter(
-        (change) => !('endOffset' in change) || change.endOffset === undefined,
-      ),
-    ).toEqual([]);
-    // Two clicks at one x but far apart up and down.
-    press('pointerdown', 700, 10, lane);
-    press('pointerup', 700, 10, layer);
-    press('pointerdown', 700, 40, lane);
-    press('pointerup', 700, 40, layer);
-    expect(changes.filter((change) => change.endOffset === undefined)).toEqual(
-      [],
-    );
+    const layer = target.querySelector(
+      '[data-rr-selection-track] .rr-timeline-markers',
+    )!;
+    const drag = (selector: string, from: number, to: number) => {
+      pointer('pointerdown', from, layer.querySelector(selector)!);
+      pointer('pointermove', to, layer);
+      pointer('pointerup', to, layer);
+    };
+    drag('.rr-custom-event__stretch--end', 306, 506);
+    drag('button[data-marker-key]', 300, 400);
+    expect(onChange.mock.calls).toEqual([
+      [{ type: 'adjust', id: 'p', timeOffset: 3000, endOffset: 5000 }],
+      [{ type: 'adjust', id: 'p', timeOffset: 4000 }],
+    ]);
   });
 
-  it('count no double-click across a click on the track', async () => {
-    await mountRange([]);
-    wide();
-    const lane = target.querySelector('.rr-timeline-markers__lane')!;
-    const track = target.querySelector('.rr-progress')!;
-    pointer('pointerdown', 300, lane);
-    pointer('pointerup', 300);
-    pointer('pointerdown', 600, track);
-    track.dispatchEvent(
-      new MouseEvent('click', { clientX: 600, bubbles: true }),
-    );
-    pointer('pointerdown', 300, lane);
-    pointer('pointerup', 300);
-    expect(changes).toEqual([]);
-  });
-
-  it('add a point on a double-click in the lane inside a closed shadow root', async () => {
+  it('marks a lane click inside a closed shadow root', async () => {
     const host = document.body.appendChild(document.createElement('div'));
     const root = host.attachShadow({ mode: 'closed' });
     target = document.createElement('div');
@@ -1883,8 +1861,6 @@ describe('range drags, guarded', () => {
       on.dispatchEvent(event);
     };
     try {
-      press('pointerdown', lane);
-      press('pointerup', layer);
       press('pointerdown', lane);
       press('pointerup', layer);
       expect(changes).toEqual([{ timeOffset: 3000 }]);
@@ -4678,7 +4654,7 @@ describe('the selection add-on', () => {
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
 
-  it('starts a fresh double-click sequence after selection is disabled', async () => {
+  it('marks the first click after selection is enabled again', async () => {
     const onCreate = vi.fn();
     const features = { timeline: { selection: { onCreate } } };
     await mount({ features });
@@ -4697,9 +4673,7 @@ describe('the selection add-on', () => {
     player.$set({ features });
     await tick();
     clickLane();
-    expect(onCreate).not.toHaveBeenCalled();
-    clickLane();
-    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(onCreate).toHaveBeenCalledTimes(2);
   });
 
   it('let viewers drag host ranges with onMarkerChange and no add-on', async () => {
@@ -4736,10 +4710,10 @@ describe('the selection add-on', () => {
         .querySelector<HTMLElement>('.rr-controller')!
         .style.getPropertyValue('--rr-marker-depth'),
     ).not.toBe('0px');
-    expect(rows.title).toBe('Drag to select, double-click to mark');
+    expect(rows.title).toBe('Click to mark, drag to select');
     expect(
       target.querySelector<HTMLElement>('.rr-timeline-markers__lane')!.title,
-    ).toBe('Drag to select, double-click to mark');
+    ).toBe('Click to mark, drag to select');
     player.$set({
       features: {
         timeline: {

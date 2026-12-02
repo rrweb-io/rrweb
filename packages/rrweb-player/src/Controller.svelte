@@ -255,6 +255,7 @@
     const report = marker.source === 'selection' ? (track ?? selectionOption)?.onChange : onMarkerChange;
     if (change.type === 'rename') return report?.(change);
     const timeOffset = Math.round(change.timeOffset);
+    if (change.endOffset === undefined) return report?.({ ...change, timeOffset });
     const endOffset = Math.round(change.endOffset);
     if (endOffset > timeOffset) report?.({ ...change, timeOffset, endOffset });
   }
@@ -1824,7 +1825,6 @@
             on:change={({ detail }) => changeTimelineMarker(detail.marker, detail.change)}
             on:create={({ detail }) => createSelection(detail)}
             on:remove={({ detail }) => removeItem(detail)}
-            on:seek={({ detail }) => seekTo(detail / 100)}
             on:focus-timeline={() => progressSlider.focus()}
           />
         {/if}
@@ -1856,7 +1856,6 @@
                 on:change={({ detail }) => changeTimelineMarker(detail.marker, detail.change, track)}
                 on:create={({ detail }) => createSelection(detail, onCreate)}
                 on:remove={({ detail }) => track.onRemove?.({ id: detail.id })}
-                on:seek={({ detail }) => seekTo(detail / 100)}
                 on:focus-timeline={() => progressSlider.focus()}
               />
             </div>

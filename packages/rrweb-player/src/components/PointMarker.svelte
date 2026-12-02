@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createEventDispatcher } from 'svelte';
   import { groupLabel, isActive, markerAccessibleName, markerKey, markerTimeDescription, stackTicks, stackWidth, ticksShown, shortcutsOf } from '../timeline-markers';
   import type { ActiveMarker, TimelineMarkerGroup } from '../timeline-markers';
 
@@ -9,6 +10,7 @@
   export let expanded: boolean;
   export let removable = false;
   export let renamable = false;
+  export let adjustable = false;
   /** Where the stack sits: below the track, on it, or above it. */
   export let placement: 'below' | 'track' | 'above' | 'ranges' = 'below';
 
@@ -35,6 +37,8 @@
   $: layout = fit(group.markers, hitWidth, active);
   $: ticks = stackTicks(group.markers, layout.tickCount, active);
   $: more = layout.counted ? group.markers.length - ticks.length : 0;
+  const edges = ['start', 'end'] as const;
+  const dispatch = createEventDispatcher<{ grab: { part: typeof edges[number] | 'bar'; event: PointerEvent } }>();
 </script>
 
 <div
@@ -45,6 +49,7 @@
   <button
     type="button"
     class="rr-custom-event"
+    class:rr-custom-event--movable={adjustable}
     aria-label={accessibleName}
     title=""
     aria-current={activeMarker ? 'true' : undefined}
@@ -54,6 +59,7 @@
     data-marker-key={markerKey(first)}
     data-marker-start={first.timeOffset}
     on:mousedown|preventDefault
+    on:pointerdown={(event) => { if (adjustable) dispatch('grab', { part: 'bar', event }); }}
     on:click
     on:mouseenter
     on:mouseleave
@@ -72,9 +78,37 @@
       <span class="rr-custom-event__more" aria-hidden="true">+{more}</span>
     {/if}
   </button>
+  {#if adjustable}
+    {#each edges as part}
+      <span
+        class="rr-custom-event__stretch rr-custom-event__stretch--{part}"
+        aria-hidden="true"
+        on:pointerdown={(event) => dispatch('grab', { part, event })}
+      />
+    {/each}
+  {/if}
 </div>
 
 <style>
+  .rr-custom-event__stretch {
+    position: absolute;
+    top: 50%;
+    width: 5px;
+    height: 12px;
+    margin-top: -6px;
+    border: 1px solid var(--rr-muted, #6b7280);
+    border-radius: 2px;
+    background: var(--rr-surface, #fff);
+    cursor: ew-resize;
+    touch-action: pan-y;
+    opacity: 0;
+    z-index: 2;
+  }
+  .rr-custom-event__stretch--start { right: calc(50% + 4px); }
+  .rr-custom-event__stretch--end { left: calc(50% + 4px); }
+  .rr-custom-event.rr-custom-event--movable { cursor: grab; touch-action: pan-y; }
+  .rr-custom-event-container:hover .rr-custom-event__stretch,
+  .rr-custom-event-container:focus-within .rr-custom-event__stretch { opacity: 1; }
   .rr-custom-event-container {
     position: absolute;
     top: calc(100% + var(--rr-marker-gap));
