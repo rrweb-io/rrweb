@@ -56,8 +56,12 @@ function button(text: string) {
   return found;
 }
 function mockHoverPath(trigger: HTMLElement, panel: Element) {
-  vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 70, 20, 10));
-  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 60, 40));
+  vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(40, 70, 20, 10),
+  );
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(20, 20, 60, 40),
+  );
 }
 const mouseAt = (type: string, clientY: number, clientX = 50) =>
   new MouseEvent(type, { clientX, clientY, bubbles: type === 'mousemove' });
@@ -2871,14 +2875,24 @@ describe('the panel as the markers change', () => {
       features: {
         timeline: {
           selectionTracks: [
-            { id: 'upper', label: 'Upper', items: [{ id: 'a', timeOffset: 5000, text: 'First' }] },
-            { id: 'lower', label: 'Lower', items: [{ id: 'b', timeOffset: 5000, text: 'Second' }] },
+            {
+              id: 'upper',
+              label: 'Upper',
+              items: [{ id: 'a', timeOffset: 5000, text: 'First' }],
+            },
+            {
+              id: 'lower',
+              label: 'Lower',
+              items: [{ id: 'b', timeOffset: 5000, text: 'Second' }],
+            },
           ],
         },
       },
     });
     const trigger = (id: string) =>
-      target.querySelector<HTMLButtonElement>(`[data-rr-selection-track="${id}"] button`)!;
+      target.querySelector<HTMLButtonElement>(
+        `[data-rr-selection-track="${id}"] button`,
+      )!;
     const panel = () => target.querySelector('[role="tooltip"]');
     trigger('lower').dispatchEvent(mouseAt('mouseenter', 75));
     await tick();

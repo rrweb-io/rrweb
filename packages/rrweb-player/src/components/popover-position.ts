@@ -48,7 +48,8 @@ export function overHoverPanel(
 ): boolean {
   const button = trigger.getBoundingClientRect();
   const box = panel.getBoundingClientRect();
-  if (!button.width || !button.height || !box.width || !box.height) return false;
+  if (!button.width || !button.height || !box.width || !box.height)
+    return false;
   const within = (rect: DOMRect) =>
     clientX >= rect.left &&
     clientX <= rect.right &&
