@@ -93,7 +93,7 @@
 
   export const getMirror = () => replayer.getMirror();
 
-  const controllerHeight = 80;
+  let controllerHeight = 80;
   let player: HTMLElement;
   let frame: HTMLElement;
   $: zoomOptions = zoomSettings(features?.zoom);
@@ -619,6 +619,7 @@
   </div>
   {#if replayer}
     <Controller
+      bind:controllerHeight
       bind:this={controller}
       {features}
       {modules}

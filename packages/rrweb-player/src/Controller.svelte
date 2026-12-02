@@ -94,6 +94,9 @@
   export let features: PlayerFeatures = {};
   export let modules: PlayerModules = defaultModules;
   export let toolbar: ToolbarSettings = { kind: 'classic' };
+  let toolbarVisible = true;
+  export let controllerHeight = 80;
+  $: controllerHeight = (toolbar.kind === 'compact' && !toolbarVisible ? 36 : 80);
   $: downloads = downloadSettings(features?.download);
   export let playerElement: HTMLElement;
   $: jumpOptions = jumpSettings(features?.jump);
@@ -872,7 +875,7 @@
 
   .rr-controller {
     width: 100%;
-    height: 80px;
+    height: var(--rr-controller-height);
     background: #fff;
     display: flex;
     flex-direction: column;
@@ -987,7 +990,7 @@
 </style>
 
 {#if showController}
-  <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} bind:this={controls}>
+  <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} style:--rr-controller-height={controllerHeight + 'px'} bind:this={controls}>
     <div class="rr-timeline" class:rr-timeline--toolbar={toolbar.kind === 'compact'}>
       {#if toolbar.kind === 'classic'}
         <span class="rr-timeline__time">{formatTime(currentTime)}</span>
@@ -1055,6 +1058,7 @@
     </div>
     {#if toolbar.kind === 'compact' && modules.toolbar}
       <svelte:component this={modules.toolbar}
+        bind:visible={toolbarVisible}
         zoomControl={modules.zoom?.Control}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
