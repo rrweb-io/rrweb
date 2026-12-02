@@ -21,7 +21,8 @@
     openPopovers,
     popoverTriggers,
   } from './components/ControlPopover.svelte';
-  import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
+  import defaultModules from './advanced-features';
+  import type { PlayerModules, RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type {
     PlayerControls,
@@ -40,6 +41,7 @@
     type ZoomSelection,
   } from './features';
   export let features: PlayerFeatures = {};
+  export let modules: PlayerModules = defaultModules;
   $: toolbar = toolbarSettings(features?.toolbar);
   export let controls: PlayerControls = {};
   export let icons: PlayerIcons = {};
@@ -618,6 +620,7 @@
     <Controller
       bind:this={controller}
       {features}
+      {modules}
       playerElement={player}
       {toolbar}
       controlVisibility={controls}

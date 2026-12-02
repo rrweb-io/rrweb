@@ -25,8 +25,8 @@
     "@rrweb/packer": "^2.2.2"
   },
   "scripts": {
-    "dev": "vite build --watch",
-    "build": "vite build",
+    "dev": "concurrently --kill-others-on-fail 'vite build --watch' 'vite build --watch --mode core'",
+    "build": "vite build && vite build --mode core",
     "test": "yarn build && vitest run",
     "prepublishOnly": "yarn build",
     "start": "vite",
@@ -36,7 +36,7 @@
   },
   "description": "rrweb's replayer UI",
   "main": "./dist/rrweb-player.umd.cjs",
-  "module": "./dist/rrweb-player.js",
+  "module": "./dist/rrweb-player-core.js",
   "unpkg": "./dist/rrweb-player.umd.cjs",
   "jsdelivr": "./umd/rrweb-player.js",
   "style": "./dist/style.css",
@@ -45,14 +45,24 @@
     ".": {
       "import": {
         "types": "./dist/rrweb-player.d.ts",
-        "default": "./dist/rrweb-player.js"
+        "default": "./dist/rrweb-player-core.js"
       },
       "require": {
         "types": "./dist/rrweb-player.d.cts",
-        "default": "./dist/rrweb-player.cjs"
+        "default": "./dist/rrweb-player-core.cjs"
       }
     },
-    "./dist/style.css": "./dist/style.css"
+    "./dist/style.css": "./dist/style.css",
+    "./toolbar": {
+      "import": {
+        "types": "./dist/toolbar.d.ts",
+        "default": "./dist/toolbar.js"
+      },
+      "require": {
+        "types": "./dist/toolbar.d.cts",
+        "default": "./dist/toolbar.cjs"
+      }
+    }
   },
   "files": [
     "LICENSE-lucide",
