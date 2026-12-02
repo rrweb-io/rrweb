@@ -1,4 +1,5 @@
 import { record } from '@rrweb/record';
+import { getRecordSequentialIdPlugin } from '@rrweb/rrweb-plugin-sequential-id-record';
 
 import { EventType } from '@rrweb/types';
 import type {
@@ -126,15 +127,24 @@ export function stop(resetRecordingId: boolean) {
   }
 }
 
-// The number the next event gets within its recording, counting from 0.
-// Stored beside the recording id, so a page load in the same tab carries on
-// from where the last page stopped.
-let nextSequenceId = 0;
+// Numbers the recording's events from 0. The next number is stored beside the
+// recording id, so a page load in the same tab carries on from where the last
+// page stopped.
+const newSequence = () =>
+  getRecordSequentialIdPlugin({
+    key: 'sequenceId',
+    start: 0,
+    storageKey: sequenceStorageName,
+  });
+let sequence = newSequence();
 
 /**
  * Serializes an event for sending, numbered in the order the recording's
  * events are sent. Timestamps cannot give that order: events share them, and
  * a retried upload can reach the server after newer events.
+ *
+ * Every event is numbered here, not by the recorder, because the close event
+ * and events queued before the recorder is ready never pass through it.
  *
  * Recording metadata takes no number: the server keeps it apart from the
  * recording's events, so numbering it would leave a gap among them.
@@ -143,20 +153,12 @@ function serialize(event: eventWithTime | customEventWithTime): string {
   if (event.type === EventType.Custom && event.data.tag === 'recording-meta') {
     return JSON.stringify(event);
   }
-  try {
-    nextSequenceId = Math.max(
-      nextSequenceId,
-      Number(sessionStorage.getItem(sequenceStorageName)) || 0,
-    );
-    sessionStorage.setItem(sequenceStorageName, String(nextSequenceId + 1));
-  } catch {
-    // Without storage the numbering restarts on the next page load.
-  }
-  return JSON.stringify({ ...event, sequenceId: nextSequenceId++ });
+  const copy = { ...event };
+  return JSON.stringify(sequence.eventProcessor?.(copy) ?? copy);
 }
 
 function removeRecordingId(): void {
-  nextSequenceId = 0;
+  sequence = newSequence();
   try {
     sessionStorage.removeItem(sequenceStorageName);
     sessionStorage.removeItem(sessionStorageName);

@@ -2,22 +2,23 @@ import type { SequentialIdOptions } from '@rrweb/rrweb-plugin-sequential-id-reco
 import type { ReplayPlugin } from 'rrweb';
 import type { eventWithTime } from '@rrweb/types';
 
-type Options = SequentialIdOptions & {
+type Options = Omit<SequentialIdOptions, 'storageKey'> & {
   warnOnMissingId: boolean;
 };
 
 const defaultOptions: Options = {
   key: '_sid',
+  start: 1,
   warnOnMissingId: true,
 };
 
 export const getReplaySequentialIdPlugin: (
   options?: Partial<Options>,
 ) => ReplayPlugin = (options) => {
-  const { key, warnOnMissingId } = options
+  const { key, start, warnOnMissingId } = options
     ? Object.assign({}, defaultOptions, options)
     : defaultOptions;
-  let currentId = 1;
+  let currentId = start;
 
   return {
     handler(event: eventWithTime) {
