@@ -90,18 +90,16 @@ it('plots a full-recording overview and routes an unloaded seek through bufferin
     { ...events[3], timestamp: start + end },
   ]);
   const readBuckets = vi.fn(() => overview.buckets);
-  await mount({
-    timeline: {
-      activityGraph: {
-        overview: {
-          ...overview,
-          get buckets() {
-            return readBuckets();
-          },
-        },
-      },
+  const supplied = {
+    ...overview,
+    get buckets() {
+      return readBuckets();
     },
-  });
+  };
+  const features = { timeline: { activityGraph: { overview: supplied } } };
+  await mount(features);
+  player.$set({ features: { ...features, toolbar: true } });
+  await tick();
 
   const slider = target.querySelector<HTMLElement>('[role="slider"]')!;
   expect(slider.getAttribute('aria-valuemax')).toBe(String(end));

@@ -40,6 +40,7 @@
   import { formatTime } from './utils';
   import SeekPreview from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
+  import type { ActivityOverview } from './activity-overview';
   import type { ActivityPlot, TimelineInteraction } from './timeline-activity';
   import { graphAt, graphHandles } from './timeline-hit';
   import CustomEventMarker, {
@@ -237,18 +238,23 @@
     suppliedOverview.startTime === meta.startTime &&
     Number.isFinite(suppliedOverview.durationMs) &&
     suppliedOverview.durationMs >= meta.totalTime;
-  $: overview = overviewMatches ? suppliedOverview : undefined;
+  let overview: ActivityOverview | undefined;
+  $: {
+    const next = overviewMatches ? suppliedOverview : undefined;
+    if (overview !== next) overview = next;
+  }
   $: graphModule = modules.activityGraph;
   $: localActivity = activityOption.kind === 'on' && !overview
     ? graphModule?.readReplayActivity(recording.events, meta.totalTime)
     : undefined;
-  // The overview and its plot do not depend on the loaded event count.
-  $: overviewPlot = overview && overviewScale
-    ? graphModule?.plotReplayActivity({
-        buckets: new Map(overview.buckets.map(bucket => [bucket.second, bucket])),
-        clicks: overview.clicks,
-        navigations: overview.navigations,
-      }, overviewScale)
+  // Read the host's buckets once even when the timeline scale changes.
+  $: overviewActivity = overview ? {
+    buckets: new Map(overview.buckets.map(bucket => [bucket.second, bucket])),
+    clicks: overview.clicks,
+    navigations: overview.navigations,
+  } : undefined;
+  $: overviewPlot = overviewActivity && overviewScale
+    ? graphModule?.plotReplayActivity(overviewActivity, overviewScale)
     : undefined;
   $: localPlot = localActivity ? graphModule?.plotReplayActivity(localActivity, scale) : undefined;
   $: activity = overviewPlot ?? localPlot;
@@ -308,11 +314,12 @@
     return index;
   }
   $: localTimeline = indexFor(timeline, inactiveThreshold, compressing);
+  $: overviewIdleShare = compression.kind === 'on' ? compression.maxIdleShare : 1;
   $: overviewScale = overview
     ? createReplayTimelineScale(
         overview.durationMs,
         overview.idlePeriods ?? [],
-        compression.kind === 'on' ? compression.maxIdleShare : 1,
+        overviewIdleShare,
       )
     : undefined;
   $: scale = overviewScale ?? scaleForTimelineIndex(localTimeline, inactiveThreshold, compression);

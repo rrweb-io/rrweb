@@ -344,7 +344,8 @@ player.getReplayer().addStallController(stallController);
 Include the recording's original first event in `firstChunk` so the overview
 and the replay use the same time origin. The overview sets the full duration
 and activity graph from the start. If you enable inactivity compression, the
-overview's idle periods set the compressed scale.
+overview's idle periods set the compressed scale. Provide a new overview object
+when its activity changes.
 
 Use your source's stall controller to load the replay data when a viewer
 seeks into an unloaded range. Add the events with `player.addEvent(event)`
