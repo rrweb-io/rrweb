@@ -2,7 +2,7 @@ import type { SequentialIdOptions } from '@rrweb/rrweb-plugin-sequential-id-reco
 import type { ReplayPlugin } from 'rrweb';
 import type { eventWithTime } from '@rrweb/types';
 
-type Options = Omit<SequentialIdOptions, 'storageKey'> & {
+type Options = Omit<SequentialIdOptions, 'storageKey' | 'skip'> & {
   warnOnMissingId: boolean;
 };
 

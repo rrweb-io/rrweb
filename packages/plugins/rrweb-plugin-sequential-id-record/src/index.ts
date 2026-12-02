@@ -1,4 +1,4 @@
-import type { RecordPlugin } from '@rrweb/types';
+import type { RecordPlugin, eventWithTime } from '@rrweb/types';
 
 export type SequentialIdOptions = {
   /** The event property that holds the id. */
@@ -11,6 +11,8 @@ export type SequentialIdOptions = {
    * the count again. Unset, the count lives in memory only.
    */
   storageKey?: string;
+  /** Events this returns true for pass through without an id. */
+  skip?: (event: eventWithTime) => boolean;
 };
 
 const defaultOptions: SequentialIdOptions = {
@@ -31,6 +33,7 @@ export const getRecordSequentialIdPlugin: (
   return {
     name: PLUGIN_NAME,
     eventProcessor(event) {
+      if (_options.skip?.(event)) return event;
       if (_options.storageKey) {
         try {
           const stored = Number(sessionStorage.getItem(_options.storageKey));

@@ -42,6 +42,15 @@ describe('sequential id record plugin', () => {
     expect(ids(getRecordSequentialIdPlugin({ start: 0 }), 2)).toEqual([0, 1]);
   });
 
+  it('leaves skipped events unnumbered without using an id', () => {
+    const plugin = getRecordSequentialIdPlugin({
+      skip: (e) => e.timestamp === 2,
+    });
+    const skipped = plugin.eventProcessor?.({ ...event(), timestamp: 2 });
+    expect(skipped).not.toHaveProperty('_sid');
+    expect(ids(plugin, 2)).toEqual([1, 2]);
+  });
+
   it('carries on from storage in a new instance', () => {
     const items = stubStorage();
     const options = { start: 0, storageKey: 'seq' };

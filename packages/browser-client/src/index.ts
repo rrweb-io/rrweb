@@ -130,27 +130,30 @@ export function stop(resetRecordingId: boolean) {
 // Numbers the recording's events from 0. The next number is stored beside the
 // recording id, so a page load in the same tab carries on from where the last
 // page stopped.
+//
+// Recording metadata takes no number: the server keeps it apart from the
+// recording's events, so numbering it would leave a gap among them.
 const newSequence = () =>
   getRecordSequentialIdPlugin({
     key: 'sequenceId',
     start: 0,
     storageKey: sequenceStorageName,
+    skip: (event) =>
+      event.type === EventType.Custom && event.data.tag === 'recording-meta',
   });
 let sequence = newSequence();
 
 /**
- * Serializes an event for sending, numbered in the order the recording's
- * events are sent. Timestamps cannot give that order: events share them, and
- * a retried upload can reach the server after newer events.
+ * Serializes an event for sending. The recorder runs the sequence plugin, so
+ * its events arrive numbered in the order the recording's events are sent.
+ * Timestamps cannot give that order: events share them, and a retried upload
+ * can reach the server after newer events.
  *
- * Every event is numbered here, not by the recorder, because the close event
- * and events queued before the recorder is ready never pass through it.
- *
- * Recording metadata takes no number: the server keeps it apart from the
- * recording's events, so numbering it would leave a gap among them.
+ * The close event and events queued before the recorder was ready never pass
+ * through the recorder, so they take their number from the same plugin here.
  */
 function serialize(event: eventWithTime | customEventWithTime): string {
-  if (event.type === EventType.Custom && event.data.tag === 'recording-meta') {
+  if ('sequenceId' in event) {
     return JSON.stringify(event);
   }
   const copy = { ...event };
@@ -352,6 +355,7 @@ export function start(
   }
 
   const configEmit = recordOptions.emit;
+  recordOptions.plugins = [...(recordOptions.plugins ?? []), sequence];
 
   const recordingId = getSetRecordingId();
   if (!recordingId) {

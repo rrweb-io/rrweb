@@ -1,6 +1,6 @@
 ---
-"@rrweb/rrweb-plugin-sequential-id-record": patch
-"@rrweb/rrweb-plugin-sequential-id-replay": patch
+"@rrweb/rrweb-plugin-sequential-id-record": minor
+"@rrweb/rrweb-plugin-sequential-id-replay": minor
 ---
 
-Add `start` and `storageKey` options to the sequential id record plugin, and `start` to the replay plugin. The defaults keep the existing behaviour: ids count from 1 in memory.
+Add `start`, `storageKey` and `skip` options to the sequential id record plugin, and `start` to the replay plugin. The defaults keep the existing behaviour: ids count from 1 in memory.

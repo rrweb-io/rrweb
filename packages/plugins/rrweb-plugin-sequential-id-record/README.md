@@ -35,6 +35,7 @@ record({
 | `key`        | `_sid`  | The event property that holds the id.                                                                                                                                 |
 | `start`      | `1`     | The id of the first event.                                                                                                                                            |
 | `storageKey` | unset   | Keeps the next id in `sessionStorage` under this name, so the count carries on after a page load in the same tab. Remove the item to start again. Unset: memory only. |
+| `skip`       | unset   | A function that takes an event. Events it returns true for pass through without an id and do not use one up.                                                          |
 
 Each option is independent. With none set, the plugin behaves as it always has.
 
