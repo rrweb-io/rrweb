@@ -43,8 +43,8 @@
   import type { ActivityPlot, TimelineInteraction } from './timeline-activity';
   import { graphAt, graphHandles } from './timeline-hit';
   import TimelineMarkers, { markerAt, markersHandle } from './components/TimelineMarkers.svelte';
-  import advanced from './advanced-features';
-  import type { TimelineMarker, TimelineMarkerSelection, TimelineMarkerChange, TimelineSelection, TimelineSelectionTrack } from './types';
+  import defaultModules from './advanced-features';
+  import type { PlayerModules, TimelineMarker, TimelineMarkerSelection, TimelineMarkerChange, TimelineSelection, TimelineSelectionTrack } from './types';
   import type { ActiveMarker, DisplayTimelineMarker } from './timeline-markers';
   import { canRemove, markerKey, markerLabel, shapeOf, markerItemsOf } from './timeline-markers';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
@@ -69,6 +69,7 @@
     type JumpEvent,
   } from './features';
   export let features: PlayerFeatures = {};
+  export let modules: PlayerModules = defaultModules;
   export let toolbar: ToolbarSettings = { kind: 'classic' };
   $: downloads = downloadSettings(features?.download);
   export let playerElement: HTMLElement;
@@ -522,17 +523,18 @@
   };
   let recording = { events: replayer.events };
   $: activityDuration = meta.totalTime;
+  $: graphModule = modules.activityGraph;
   $: wantsActivityGraph = showController && allowedLayers.length > 0;
   $: activityData = wantsActivityGraph
-    ? advanced?.readReplayActivity(recording.events, activityDuration)
+    ? graphModule?.readReplayActivity(recording.events, activityDuration)
     : undefined;
-  $: activity = activityData ? advanced?.plotReplayActivity(activityData, scale) : undefined;
+  $: activity = activityData ? graphModule?.plotReplayActivity(activityData, scale) : undefined;
   type Graph =
     | { kind: 'off' | 'nothing-recorded' | 'viewer-hidden' | 'layers-hidden' }
     | ({ kind: 'visible' } & ActivityPlot);
   $: graph = ((): Graph => {
-    if (!advanced || !activity) return { kind: 'off' };
-    const { hasReplayActivity } = advanced;
+    if (!graphModule || !activity) return { kind: 'off' };
+    const { hasReplayActivity } = graphModule;
     if (!hasReplayActivity(activity, (layer) => allowedLayers.includes(layer)))
       return { kind: 'nothing-recorded' };
     if (!activityVisible) return { kind: 'viewer-hidden' };
@@ -550,8 +552,8 @@
       end: marker.endOffset,
       text: `${markerLabel(marker)}: ${marker.text}`,
     })),
-    ...(graph.kind === 'visible' && advanced
-      ? advanced.activityEntries(graph, scale, visibleLayers) : []),
+    ...(graph.kind === 'visible' && graphModule
+      ? graphModule.activityEntries(graph, scale, visibleLayers) : []),
     ...timeline.periods.map(([start, end]) => ({
       time: start - timeline.start,
       end: end - timeline.start,
@@ -1713,8 +1715,8 @@
             />
           {/each}
         {/if}
-        {#if graph.kind === 'visible' && advanced}
-          <svelte:component this={advanced.TimelineActivity}
+        {#if graph.kind === 'visible' && graphModule}
+          <svelte:component this={graphModule.Component}
             {scale}
             samples={graph.samples}
             marks={graph.marks}
@@ -1815,8 +1817,8 @@
         <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
       {/if}
     </div>
-    {#if toolbar.kind === 'compact' && advanced}
-      <svelte:component this={advanced.PlayerToolbar}
+    {#if toolbar.kind === 'compact' && modules.toolbar}
+      <svelte:component this={modules.toolbar}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
         download={downloads}

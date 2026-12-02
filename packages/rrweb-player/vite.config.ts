@@ -72,13 +72,22 @@ const sveltePlugins = svelte({
 }) as Plugin[];
 export default defineConfig((env) => {
   const core = env.mode === 'core';
-  const entry = path.resolve(__dirname, 'src/main.ts');
+  const source = (name: string) => path.resolve(__dirname, 'src', name);
+  const entry = core
+    ? {
+        'rrweb-player-core': source('main.ts'),
+        toolbar: source('toolbar.ts'),
+        'activity-graph': source('activity-graph.ts'),
+      }
+    : source('main.ts');
   const baseConfig = config(entry, core ? 'rrwebPlayerCore' : 'rrwebPlayer', {
     plugins: core ? sveltePlugins : [viteSvelteDts(), ...sveltePlugins],
     umdExport: 'default',
-    fileName: core ? 'rrweb-player-core' : undefined,
+    fileName: core
+      ? (format, name) => `${name}.${format === 'es' ? 'js' : 'cjs'}`
+      : undefined,
     standalone: !core,
-    declarations: !core,
+    declarations: !core || !process.argv.includes('--watch'),
     bundleStats: !core,
   });
   return mergeConfig(

@@ -25,7 +25,29 @@ window.player = new Player({target:document.querySelector('#player'),props:{even
 }}}}}});
 player.goto(0,false);
 </script></body></html>`;
-const coreHtml = html.replace('/rrweb-player.js', '/rrweb-player-core.js');
+function packageHtml({ graph = false, toolbar = false } = {}) {
+  return `<!doctype html><html><head><link rel="stylesheet" href="/style.css"></head>
+<body><div id="player"></div><script type="module">
+import Player from '/rrweb-player-core.js';
+${graph ? "import { activityGraph } from '/activity-graph.js';" : ''}
+${toolbar ? "import { toolbar } from '/toolbar.js';" : ''}
+const start = 1700000000000;
+const events = [
+ { type: 4, timestamp: start, data: {href:'https://example.com',width:800,height:400} },
+ { type: 3, timestamp: start+1000, data: {source:2,type:2,id:1,x:10,y:10} },
+ { type: ${EventType.Annotation}, timestamp: start+2000, data: {type:'timelineMarker',text:'Recorded'} },
+ { type: 5, timestamp: start+10000, data: {tag:'end',payload:{}} },
+];
+window.player = new Player({
+  target: document.querySelector('#player'),
+  modules: { ${graph ? 'activityGraph,' : ''} ${toolbar ? 'toolbar,' : ''} },
+  props: { events, autoPlay: false, features: {
+    toolbar: ${toolbar}, timeline: { activityGraph: ${graph} },
+  }},
+});
+player.goto(0,false);
+</script></body></html>`;
+}
 // A host that keeps range markers itself and applies what the player reports.
 const rangesHtml = `<!doctype html><html><head><link rel="stylesheet" href="/style.css"></head>
 <body><div id="player"></div><button id="elsewhere">Elsewhere</button><script type="module">
@@ -126,12 +148,7 @@ const chaptersManyHtml = chaptersHtml
   .replace(" { id: 'c1', kind: 'chapter', timeOffset: 0, endOffset: 5000, text: 'Browse' },\n { id: 'c2', kind: 'chapter', timeOffset: 5000, endOffset: 10000, text: 'Checkout' },",
     Array.from({ length: 12 }, (_, i) => ` { id: 's${i}', kind: 'chapter', timeOffset: ${i * 250}, endOffset: ${(i + 1) * 250}, text: 'Step ${i + 1} of the onboarding' },`).join('\n') + "\n { id: 'long', kind: 'chapter', timeOffset: 3000, endOffset: 10000, text: 'Checkout, payment, shipping details and the confirmation email' },");
 const server = createServer(async (request, response) => {
-  const file =
-    request.url === '/rrweb-player.js' || request.url === '/rrweb-player-core.js'
-      ? request.url.slice(1)
-      : request.url === '/style.css'
-      ? 'style.css'
-      : null;
+  const file = /^\/([\w.-]+\.js|style\.css)$/.exec(request.url)?.[1];
   response.setHeader(
     'Content-Type',
     file?.endsWith('.js') ? 'text/javascript' : file ? 'text/css' : 'text/html',
@@ -140,7 +157,13 @@ const server = createServer(async (request, response) => {
     file
       ? await readFile(new URL(`../dist/${file}`, import.meta.url))
       : request.url === '/core'
-      ? coreHtml
+      ? packageHtml()
+      : request.url === '/graph'
+      ? packageHtml({ graph: true })
+      : request.url === '/toolbar'
+      ? packageHtml({ toolbar: true })
+      : request.url === '/modules'
+      ? packageHtml({ graph: true, toolbar: true })
       : request.url === '/ranges'
       ? rangesHtml
       : request.url === '/chapters'
@@ -191,12 +214,27 @@ async function packageEntries(browser) {
       scripts.push(url.pathname);
   });
   try {
-    await page.goto(`${origin}/core`);
     const recorded = page.getByRole('button', {
       name: timedMarker('Timeline marker: Recorded'),
     });
-    await recorded.waitFor();
-    assert.deepEqual(scripts, ['/rrweb-player-core.js']);
+    const graph = page.locator('.rr-activity');
+    const toolbar = page.locator('.rr-toolbar');
+    for (const [route, hasGraph, hasToolbar] of [
+      ['/core', false, false],
+      ['/graph', true, false],
+      ['/toolbar', false, true],
+      ['/modules', true, true],
+    ]) {
+      scripts.length = 0;
+      await page.goto(origin + route);
+      await recorded.waitFor();
+      assert.equal(await graph.count(), Number(hasGraph));
+      assert.equal(await toolbar.count(), Number(hasToolbar));
+      assert.equal(scripts.includes('/activity-graph.js'), hasGraph);
+      assert.equal(scripts.includes('/toolbar.js'), hasToolbar);
+    }
+
+    await page.goto(`${origin}/core`);
     const errors = await page.evaluate(() =>
       [{ toolbar: true }, { download: true }, { timeline: { activityGraph: true } }].map((features) => {
         try {
@@ -206,8 +244,9 @@ async function packageEntries(browser) {
         }
       }),
     );
-    for (const error of errors)
-      assert.match(error, /require rrweb-player\/advanced/);
+    assert.match(errors[0], /rrweb-player\/toolbar/);
+    assert.match(errors[1], /rrweb-player\/toolbar/);
+    assert.match(errors[2], /rrweb-player\/activity-graph/);
     assert.equal(await recorded.count(), 1);
 
     scripts.length = 0;

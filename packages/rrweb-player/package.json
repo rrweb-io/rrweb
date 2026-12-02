@@ -57,14 +57,24 @@
       }
     },
     "./dist/style.css": "./dist/style.css",
-    "./advanced": {
+    "./toolbar": {
       "import": {
-        "types": "./dist/rrweb-player.d.ts",
-        "default": "./dist/rrweb-player.js"
+        "types": "./dist/toolbar.d.ts",
+        "default": "./dist/toolbar.js"
       },
       "require": {
-        "types": "./dist/rrweb-player.d.cts",
-        "default": "./dist/rrweb-player.cjs"
+        "types": "./dist/toolbar.d.cts",
+        "default": "./dist/toolbar.cjs"
+      }
+    },
+    "./activity-graph": {
+      "import": {
+        "types": "./dist/activity-graph.d.ts",
+        "default": "./dist/activity-graph.js"
+      },
+      "require": {
+        "types": "./dist/activity-graph.d.cts",
+        "default": "./dist/activity-graph.cjs"
       }
     }
   },

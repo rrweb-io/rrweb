@@ -1,28 +1,37 @@
 import _Player from './Player.svelte';
-import advanced from './advanced-features';
-import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
+import defaultModules from './advanced-features';
+import type {
+  PlayerModules,
+  RRwebPlayerOptions,
+  RRwebPlayerExpose,
+} from './types';
 import type { SvelteComponent } from 'svelte';
 import { markersOption } from './timeline-options';
 import { copySelectionTracks } from './timeline-markers';
 
 // A clean build initially sees Svelte's generic declaration for this import.
-const PlayerComponent = _Player as new (
-  options: RRwebPlayerOptions,
-) => SvelteComponent<RRwebPlayerOptions['props']> & RRwebPlayerExpose;
+const PlayerComponent = _Player as new (options: {
+  target: HTMLElement;
+  props: Props & { modules: PlayerModules };
+}) => SvelteComponent<RRwebPlayerOptions['props']> & RRwebPlayerExpose;
 
 type Props = RRwebPlayerOptions['props'];
 type MarkerOption = NonNullable<
   NonNullable<Props['features']>['timeline']
 >['markers'];
 
-function validateFeatures(features: Props['features']): Props['features'] {
+function validateFeatures(
+  features: Props['features'],
+  modules: PlayerModules,
+): Props['features'] {
   const timeline = features?.timeline;
-  if (
-    !advanced &&
-    (features?.toolbar || features?.download || timeline?.activityGraph)
-  )
+  if ((features?.toolbar || features?.download) && !modules.toolbar)
     throw new Error(
-      'The compact toolbar, download menu, and activity graph require rrweb-player/advanced.',
+      "Import toolbar from 'rrweb-player/toolbar' and pass it in modules.",
+    );
+  if (timeline?.activityGraph && !modules.activityGraph)
+    throw new Error(
+      "Import activityGraph from 'rrweb-player/activity-graph' and pass it in modules.",
     );
   if (timeline?.selectionTracks === undefined) return features;
   return {
@@ -42,9 +51,11 @@ export class Player extends PlayerComponent {
     } & RRwebPlayerOptions,
   ) {
     const input = options.data || options.props;
+    const modules = { ...defaultModules, ...options.modules };
     const props = {
       ...input,
-      features: validateFeatures(input.features),
+      modules,
+      features: validateFeatures(input.features, modules),
     };
     super({ target: options.target, props });
     // Apply the new marker object synchronously so the next public method sees it.
@@ -56,7 +67,7 @@ export class Player extends PlayerComponent {
     const set = this.$set.bind(this);
     this.$set = (next: Partial<Props>) => {
       if (!('features' in next)) return set(next);
-      next = { ...next, features: validateFeatures(next.features) };
+      next = { ...next, features: validateFeatures(next.features, modules) };
       const markers = optionOf(next.features);
       if (markers === applied) return set(next);
       this.setTimelineMarkers(
@@ -72,6 +83,7 @@ export class Player extends PlayerComponent {
 export default Player;
 
 export type { annotationData } from '@rrweb/types';
+export type { PlayerModules } from './types';
 
 export type {
   PlayerFeatures,

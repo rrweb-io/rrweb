@@ -14,10 +14,11 @@
     type Playback,
   } from './utils';
   import Controller from './Controller.svelte';
+  import defaultModules from './advanced-features';
   import { activeMarkerOf, copyTimelineMarkers, markerItemsOf } from './timeline-markers';
   import type { ActiveMarker } from './timeline-markers';
   import { markersOption, type MarkersOption } from './timeline-options';
-  import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
+  import type { PlayerModules, RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type {
     PlayerControls,
@@ -28,6 +29,7 @@
   } from './features';
   import { jumpSeconds, jumpSettings, toolbarSettings } from './features';
   export let features: PlayerFeatures = {};
+  export let modules: PlayerModules = defaultModules;
   $: toolbar = toolbarSettings(features?.toolbar);
   export let controls: PlayerControls = {};
   export let icons: PlayerIcons = {};
@@ -575,6 +577,7 @@
       bind:this={controller}
       bind:markerDepth
       {features}
+      {modules}
       playerElement={player}
       {toolbar}
       controlVisibility={controls}

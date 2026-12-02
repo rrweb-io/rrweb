@@ -1,3 +1,5 @@
+import type { activityGraph } from './activity-graph';
+import type PlayerToolbar from './components/PlayerToolbar.svelte';
 import type { eventWithTime } from '@rrweb/types';
 import type { Replayer, playerConfig } from '@rrweb/replay';
 import type { Mirror } from 'rrweb-snapshot';
@@ -20,8 +22,15 @@ export type {
   TimelineSelectionTrack,
 } from './features';
 
+export type PlayerModules = {
+  toolbar?: typeof PlayerToolbar;
+  activityGraph?: typeof activityGraph;
+};
+
 export type RRwebPlayerOptions = {
   target: HTMLElement;
+  /** Feature implementations imported by the host. */
+  modules?: PlayerModules;
   props: {
     /**
      * The events to replay.

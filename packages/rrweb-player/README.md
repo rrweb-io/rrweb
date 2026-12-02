@@ -23,18 +23,27 @@ import rrwebPlayer from 'rrweb-player';
 import 'rrweb-player/dist/style.css';
 ```
 
-Replace the default import with `rrweb-player/advanced` for the compact toolbar (`features.toolbar`),
-download menu (`features.download`) or activity graph
-(`features.timeline.activityGraph`). Keep the same stylesheet and set the
-feature options on the player as usual.
+Import the activity graph from `rrweb-player/activity-graph` or the compact
+toolbar from `rrweb-player/toolbar`. Pass each import in `modules` and enable
+it through `props.features`. The download menu comes with the toolbar.
 
 ```js
-import rrwebPlayer from 'rrweb-player/advanced';
+import rrwebPlayer from 'rrweb-player';
+import { activityGraph } from 'rrweb-player/activity-graph';
 import 'rrweb-player/dist/style.css';
+
+new rrwebPlayer({
+  target: document.body,
+  modules: { activityGraph },
+  props: {
+    events,
+    features: { timeline: { activityGraph: { layers: ['clicks'] } } },
+  },
+});
 ```
 
-Both imports support recorded annotations, host markers and selection tracks.
-The browser builds below include the advanced features.
+Recorded annotations, markers and selection tracks are built into the player.
+The browser builds below include the toolbar and graph.
 
 ### 2) Browser Without Bundler (ESM)
 

@@ -6,7 +6,9 @@ import Player, {
   type TimelineMarkerChange,
   type TimelineSelection,
   type TimelineSelectionTrack,
-} from '../dist/rrweb-player';
+} from 'rrweb-player';
+import { toolbar } from 'rrweb-player/toolbar';
+import { activityGraph } from 'rrweb-player/activity-graph';
 declare const player: Player;
 const markers: TimelineMarker[] = [{ id: 'a', timeOffset: 100, text: 'A' }];
 player.setTimelineMarkers(markers);
@@ -100,3 +102,20 @@ player.$set({
 });
 // @ts-expect-error a kind is drawn as a tick, a dot or a chapter
 const wrongDisplay: TimelineMarkerKind = { label: 'X', display: 'square' };
+
+const modulesAreTyped: IsAny<import('rrweb-player').PlayerModules['toolbar']> =
+  false;
+const graphIsTyped: IsAny<
+  import('rrweb-player').PlayerModules['activityGraph']
+> = false;
+new Player({
+  target: document.body,
+  props: { events: [] },
+  modules: { toolbar, activityGraph },
+});
+new Player({
+  target: document.body,
+  props: { events: [] },
+  // @ts-expect-error each module has its own contract
+  modules: { toolbar: activityGraph },
+});
