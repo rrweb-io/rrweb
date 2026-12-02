@@ -23,7 +23,7 @@
     "@rrweb/replay": "^2.3.1",
     "@rrweb/packer": "^2.3.1",
     "@rrweb/types": "^2.3.1",
-    "svelte": "^4.2.14",
+    "svelte": "^4.2.20",
     "rrweb-snapshot": "^2.3.1"
   },
   "scripts": {
