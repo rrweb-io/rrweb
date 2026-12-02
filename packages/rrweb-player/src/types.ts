@@ -1,3 +1,4 @@
+import type { zoom } from './zoom';
 import type PlayerToolbar from './components/PlayerToolbar.svelte';
 import type { eventWithTime } from '@rrweb/types';
 import type { Replayer, playerConfig } from '@rrweb/replay';
@@ -12,6 +13,7 @@ import type {
 
 export type PlayerModules = {
   toolbar?: typeof PlayerToolbar;
+  zoom?: typeof zoom;
 };
 
 export type RRwebPlayerOptions = {

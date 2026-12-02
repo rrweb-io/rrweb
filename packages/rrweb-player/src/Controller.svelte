@@ -1055,6 +1055,7 @@
     </div>
     {#if toolbar.kind === 'compact' && modules.toolbar}
       <svelte:component this={modules.toolbar}
+        zoomControl={modules.zoom?.Control}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
         download={downloads}

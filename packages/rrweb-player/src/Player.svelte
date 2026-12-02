@@ -587,6 +587,7 @@
   <div class="rr-player__viewport" {style}>
     {#if hasSurface}
       <ZoomPan
+        zoomModule={modules.zoom}
         {clickToPlay}
         {playback}
         {frame}

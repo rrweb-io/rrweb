@@ -250,3 +250,72 @@ export function followReplayCursor(
     },
   };
 }
+
+export function createZoomCamera(
+  frame: HTMLElement,
+  replay: HTMLElement,
+  replayer: Replayer,
+) {
+  let pan = { x: 0, y: 0 };
+  let zoom = 1;
+  let stopFollowing: (() => void) | undefined;
+
+  function clamp(point: Point) {
+    if (zoom <= 1) return { x: 0, y: 0 };
+    const { width, height } = replay.getBoundingClientRect();
+    if (!width || !height) return point;
+    const scale = getFrameScale(frame);
+    const x = Math.max(0, (width / scale.x - frame.clientWidth) / 2);
+    const y = Math.max(0, (height / scale.y - frame.clientHeight) / 2);
+    return {
+      x: Math.max(-x, Math.min(x, point.x)),
+      y: Math.max(-y, Math.min(y, point.y)),
+    };
+  }
+
+  function paint(point: Point) {
+    pan = point;
+    if (zoom <= 1) replay.style.removeProperty('translate');
+    else replay.style.setProperty('translate', `${pan.x}px ${pan.y}px`);
+  }
+
+  function move(x: number, y: number) {
+    paint(clamp({ x: pan.x + x, y: pan.y + y }));
+  }
+
+  return {
+    setZoom(value: number) {
+      zoom = value;
+      if (zoom <= 1) replay.style.removeProperty('scale');
+      else replay.style.setProperty('scale', String(zoom));
+      paint(clamp(pan));
+    },
+    follow(value: number, followCursor: boolean, holdingPointer: boolean) {
+      stopFollowing?.();
+      stopFollowing = undefined;
+      if (value <= 1 || !followCursor || holdingPointer) return;
+      const result = followReplayCursor(
+        frame,
+        replay,
+        replayer,
+        () => pan,
+        paint,
+        clamp,
+      );
+      if (result.kind === 'following') stopFollowing = result.stop;
+    },
+    drag(x: number, y: number) {
+      const scale = getFrameScale(frame);
+      move(x / scale.x, y / scale.y);
+    },
+    move,
+    resize() {
+      paint(clamp(pan));
+    },
+    destroy() {
+      stopFollowing?.();
+      replay.style.removeProperty('scale');
+      replay.style.removeProperty('translate');
+    },
+  };
+}

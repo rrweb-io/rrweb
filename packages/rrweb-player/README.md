@@ -36,7 +36,20 @@ new rrwebPlayer({
 });
 ```
 
-The browser builds below include the toolbar.
+The browser builds below include the toolbar and zoom.
+
+Import zoom separately and pass it in `modules` when you enable
+`features.zoom`. Include the toolbar module if you want its zoom controls.
+
+```js
+import { zoom } from 'rrweb-player/zoom';
+
+new rrwebPlayer({
+  target: document.body,
+  modules: { zoom },
+  props: { events, features: { zoom: true } },
+});
+```
 
 ### 2) Browser Without Bundler (ESM)
 
