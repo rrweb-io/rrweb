@@ -39,14 +39,18 @@
   let panel: PanelState = { kind: 'closed' };
   $: downloadJson = download.kind === 'enabled' && download.json.kind === 'on';
   $: downloadLinks = download.kind === 'enabled' ? download.links : [];
-  $: showDownload =
-    controls.download !== false && (downloadJson || downloadLinks.length > 0);
-  $: if (
-    panel.kind !== 'closed' &&
-    ((panel.panel === 'speed' && controls.speed === false) ||
-      (panel.panel === 'settings' && controls.settings === false) ||
-      (panel.panel === 'download' && !showDownload))
-  )
+  export let visible = true;
+  $: show = {
+    play: controls.play !== false,
+    jump: jumpButtons === 'on' && controls.jump !== false,
+    time: controls.time !== false,
+    speed: controls.speed !== false,
+    settings: controls.settings !== false,
+    download: controls.download !== false && (downloadJson || downloadLinks.length > 0),
+    fullscreen: controls.fullscreen !== false,
+  };
+  $: visible = Object.values(show).some(Boolean);
+  $: if (panel.kind !== 'closed' && !show[panel.panel])
     panel = { kind: 'closed' };
   $: minSpeed = Math.min(...speedOption);
   $: maxSpeed = Math.max(...speedOption);
@@ -66,8 +70,9 @@
     `${direction} ${value} ${value === 1 ? 'second' : 'seconds'}`;
 </script>
 
+{#if visible}
 <div class="rr-toolbar" role="group" aria-label="Replay controls">
-  {#if controls.play !== false}
+  {#if show.play}
     <button
       type="button"
       class="rr-toolbar__control"
@@ -79,7 +84,7 @@
       ><ControlIcon {icons} name={playing ? 'pause' : 'play'} /></button
     >
   {/if}
-  {#if jumpButtons === 'on' && controls.jump !== false}
+  {#if show.jump}
     <button
       type="button"
       class="rr-toolbar__control"
@@ -103,7 +108,7 @@
       ><ControlIcon {icons} {seconds} name="jump-forward" /></button
     >
   {/if}
-  {#if controls.time !== false}
+  {#if show.time}
     <TimePill
       {container}
       {currentTime}
@@ -114,7 +119,7 @@
     />
   {/if}
   <div class="rr-control-spacer" />
-  {#if controls.speed !== false}
+  {#if show.speed}
   <ControlPopover
     {icons}
     label="Playback speed"
@@ -165,7 +170,7 @@
     </div>
   </ControlPopover>
   {/if}
-  {#if controls.settings !== false}
+  {#if show.settings}
   <ControlPopover
     {icons}
     label="Replay settings"
@@ -193,7 +198,7 @@
     >
   </ControlPopover>
   {/if}
-  {#if showDownload}
+  {#if show.download}
   <ControlPopover
     {icons}
     label="Download"
@@ -220,7 +225,7 @@
     </ul>
   </ControlPopover>
   {/if}
-  {#if controls.fullscreen !== false}
+  {#if show.fullscreen}
     <button
       type="button"
       class="rr-toolbar__control"
@@ -234,6 +239,8 @@
     >
   {/if}
 </div>
+
+{/if}
 
 <style>
   .rr-toolbar {

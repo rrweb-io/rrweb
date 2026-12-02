@@ -199,6 +199,7 @@ Two props adjust the toolbar. Neither does anything without it.
 
 - `controls` leaves out the controls set to `false`: `play`, `jump`, `time`,
   `speed`, `settings`, `download` and `fullscreen`.
+  The toolbar row collapses when all its controls are hidden.
 - `icons` replaces built-in icons. Each entry is a function that receives
   `{ name, seconds, document }` and returns an SVG element. The names are
   `play`, `pause`, `jump-back`, `jump-forward`, `speed`, `settings`, `download`,
