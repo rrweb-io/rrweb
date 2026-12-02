@@ -17,6 +17,7 @@ export type {
   TimelineMarkerSelection,
   TimelineMarkerChange,
   TimelineSelection,
+  TimelineSelectionTrack,
 } from './features';
 
 export type RRwebPlayerOptions = {

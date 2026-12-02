@@ -2,6 +2,7 @@ import _Player from './Player.svelte';
 import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 import type { SvelteComponent } from 'svelte';
 import { markersOption } from './timeline-options';
+import { copySelectionTracks } from './timeline-markers';
 
 // A clean build initially sees Svelte's generic declaration for this import.
 const PlayerComponent = _Player as new (
@@ -13,6 +14,20 @@ type MarkerOption = NonNullable<
   NonNullable<Props['features']>['timeline']
 >['markers'];
 
+function validateSelectionTracks(
+  features: Props['features'],
+): Props['features'] {
+  const timeline = features?.timeline;
+  if (timeline?.selectionTracks === undefined) return features;
+  return {
+    ...features,
+    timeline: {
+      ...timeline,
+      selectionTracks: copySelectionTracks(timeline.selectionTracks),
+    },
+  };
+}
+
 export class Player extends PlayerComponent {
   constructor(
     options: {
@@ -20,7 +35,11 @@ export class Player extends PlayerComponent {
       data?: RRwebPlayerOptions['props'];
     } & RRwebPlayerOptions,
   ) {
-    const props = options.data || options.props;
+    const input = options.data || options.props;
+    const props = {
+      ...input,
+      features: validateSelectionTracks(input.features),
+    };
     super({ target: options.target, props });
     // Apply the new marker object synchronously so the next public method sees it.
     const optionOf = (features: Props['features']): MarkerOption => {
@@ -30,8 +49,10 @@ export class Player extends PlayerComponent {
     let applied = optionOf(props.features);
     const set = this.$set.bind(this);
     this.$set = (next: Partial<Props>) => {
+      if (!('features' in next)) return set(next);
+      next = { ...next, features: validateSelectionTracks(next.features) };
       const markers = optionOf(next.features);
-      if (!('features' in next) || markers === applied) return set(next);
+      if (markers === applied) return set(next);
       this.setTimelineMarkers(
         markers?.items === undefined ? [] : markers.items,
       );
@@ -63,4 +84,5 @@ export type {
   TimelineMarkerSelection,
   TimelineMarkerChange,
   TimelineSelection,
+  TimelineSelectionTrack,
 } from './types';

@@ -107,15 +107,9 @@ export type PlayerFeatures = {
       chapterTitles?: { toolbar?: boolean; timeline?: boolean };
     };
     /** Host-owned points and ranges in the selection lane. */
-    selection?: {
-      items?: readonly Omit<TimelineMarker, 'kind'>[];
-      label?: string;
-      color?: string;
-      /** Enables M, double-click and drag to create a selection. */
-      onCreate?: (selection: TimelineSelection) => void;
-      onChange?: (change: TimelineMarkerChange) => void;
-      onRemove?: (removal: TimelineMarkerRemoval) => void;
-    };
+    selection?: TimelineSelectionOptions & { label?: string };
+    /** Ordered, named selection tracks. Takes precedence over `selection`. */
+    selectionTracks?: readonly TimelineSelectionTrack[];
   };
 };
 
@@ -156,6 +150,23 @@ export type TimelineMarker = {
 export type TimelineSelection = {
   readonly timeOffset: number;
   readonly endOffset?: number;
+};
+
+type TimelineSelectionOptions = {
+  items?: readonly Omit<TimelineMarker, 'kind'>[];
+  color?: string;
+  /** Enables M, double-click and drag to create a selection. */
+  onCreate?: (selection: TimelineSelection) => void;
+  onChange?: (change: TimelineMarkerChange) => void;
+  onRemove?: (removal: TimelineMarkerRemoval) => void;
+};
+
+/** Points and ranges owned by the application, grouped in one named track. */
+export type TimelineSelectionTrack = TimelineSelectionOptions & {
+  /** Nonempty ID, unique among the player's selection tracks. */
+  id: string;
+  /** Visible name to the left of the track. */
+  label: string;
 };
 
 /** Delivered synchronously before default seeking; cancel to implement your own action. */

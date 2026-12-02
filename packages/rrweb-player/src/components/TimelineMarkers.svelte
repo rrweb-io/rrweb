@@ -36,6 +36,8 @@
   export let timeOf: (percent: number) => number;
   /** Whether viewers select points and sections in the lane. */
   export let creatable = false;
+  /** A named track lays out its marker rows in the normal flow. */
+  export let trackLabel: string | undefined = undefined;
   /** Whether viewers move and resize host ranges. */
   export let adjustable: EditPermissions;
   /** Whether viewers can rename host markers from their panel. */
@@ -392,7 +394,7 @@
     if (!hadFocus) return;
     if (trigger?.dataset.markerKey) focus = { kind: 'dismissed', key: trigger.dataset.markerKey };
     if (trigger) trigger.focus();
-    else dispatch('focus-timeline');
+    else focusTrackOrTimeline();
   }
   // The list closes before the host hears of the pick, so whatever the host
   // does next sees a closed panel.
@@ -688,8 +690,13 @@
     if (was.kind === 'none' || (now && now !== layer.ownerDocument.body)) return;
     const next = layer.contains(was.element) ? was.element : triggerOf(was.key);
     if (next) next.focus();
-    else dispatch('focus-timeline');
+    else focusTrackOrTimeline();
   });
+
+  function focusTrackOrTimeline() {
+    if (trackLabel !== undefined && creatable && rowsElement) rowsElement.focus();
+    else dispatch('focus-timeline');
+  }
 
   let restoreTabStops = () => {};
   function orderTab(event: Event) {
@@ -752,6 +759,7 @@
 <div
   bind:this={layer}
   class="rr-timeline-markers"
+  class:rr-timeline-markers--track={trackLabel !== undefined}
   data-gesture={state.kind === 'gesture' && state.phase !== 'cancelled' ? state.operation.kind : undefined}
   style:--rr-marker-rows={`${rowsDepth}px`}
   style:--rr-range-row={`${ROW_PX}px`}
@@ -761,7 +769,7 @@
   on:focusin={onFocusin}
   on:focusout={onFocusout}
 >
-  {#if creatable}
+  {#if creatable && trackLabel === undefined}
     <div
       class="rr-timeline-markers__lane"
       aria-hidden="true"
@@ -769,13 +777,16 @@
       on:pointerdown={startCreate}
     />
   {/if}
-  {#if rangeLine}
-    <!-- svelte-ignore a11y-no-static-element-interactions -->
+  {#if rangeLine || trackLabel !== undefined}
+    <!-- Named editable rows are keyboard targets for the M shortcut. -->
+    <!-- svelte-ignore a11y-no-static-element-interactions a11y-no-noninteractive-tabindex -->
     <div
       bind:this={rowsElement}
       class="rr-timeline-markers__rows-content"
       class:rr-timeline-markers__rows-content--creatable={creatable}
-      tabindex="-1"
+      role={trackLabel === undefined ? undefined : 'group'}
+      aria-label={trackLabel}
+      tabindex={trackLabel !== undefined && creatable ? 0 : -1}
       title={creatable ? CREATE_HINT : undefined}
       on:pointerdown={(event) => { if (event.target === event.currentTarget) startCreate(event); }}
       on:scroll={(event) => (rowsScroll = event.currentTarget.scrollTop)}
@@ -880,7 +891,7 @@
       <SeekPreview
         time={drawn.times[end]}
         position={drawn.positions[end] / 100}
-        below={`100% + var(--rr-marker-gap) + var(--rr-marker-lane) + ${(drawn.kind === 'adjust' ? drawn.row : 0) * ROW_PX + 9 - rowsScroll}px`}
+        below={`var(--rr-marker-row-top) + ${(drawn.kind === 'adjust' ? drawn.row : 0) * ROW_PX + 9 - rowsScroll}px`}
       />
     {/each}
   {/if}
@@ -911,6 +922,7 @@
     --rr-marker-track: 4px;
     --rr-marker-gap: 1px;
     --rr-marker-panel-gap: 12px;
+    --rr-marker-row-top: 100% + var(--rr-marker-gap) + var(--rr-marker-lane);
     position: absolute;
     inset: 0;
     pointer-events: none;
@@ -918,7 +930,7 @@
   .rr-timeline-markers :global(.rr-custom-event-container) { pointer-events: auto; }
   .rr-timeline-markers__rows-content {
     position: absolute;
-    top: calc(100% + var(--rr-marker-gap) + var(--rr-marker-lane));
+    top: calc(var(--rr-marker-row-top));
     left: 0;
     right: 0;
     height: var(--rr-marker-rows);
@@ -930,6 +942,20 @@
     pointer-events: auto;
     cursor: crosshair;
     touch-action: pan-y;
+  }
+  .rr-timeline-markers.rr-timeline-markers--track {
+    --rr-marker-row-top: 0px;
+    position: relative;
+  }
+  .rr-timeline-markers--track .rr-timeline-markers__rows-content {
+    position: relative;
+    height: max(var(--rr-range-row), var(--rr-marker-rows));
+    cursor: default;
+  }
+  .rr-timeline-markers--track .rr-timeline-markers__rows-content--creatable { cursor: crosshair; }
+  .rr-timeline-markers--track .rr-timeline-markers__rows-content:focus-visible {
+    outline: 2px solid var(--rr-focus, rgb(73, 80, 246));
+    outline-offset: -2px;
   }
   /* Leave vertical touch drags available for page scrolling. */
   .rr-timeline-markers__lane {

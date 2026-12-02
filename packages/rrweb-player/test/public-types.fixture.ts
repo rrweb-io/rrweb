@@ -5,6 +5,7 @@ import Player, {
   type TimelineMarkerRemoval,
   type TimelineMarkerChange,
   type TimelineSelection,
+  type TimelineSelectionTrack,
 } from '../dist/rrweb-player';
 declare const player: Player;
 const markers: TimelineMarker[] = [{ id: 'a', timeOffset: 100, text: 'A' }];
@@ -67,6 +68,15 @@ player.$set({
   },
 });
 const chapters: TimelineMarkerKind = { label: 'Chapters', display: 'chapter' };
+const selectionTracks: readonly TimelineSelectionTrack[] = [
+  { id: 'errors', label: 'Errors', items: markers },
+  {
+    id: 'notes',
+    label: 'Notes',
+    onCreate: ({ timeOffset }) => timeOffset.toFixed(),
+  },
+];
+player.$set({ features: { timeline: { selectionTracks } } });
 player.$set({
   features: {
     timeline: {

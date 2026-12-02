@@ -165,6 +165,7 @@ try {
     const browser = await engines[name].launch({ headless: true });
     try {
       await markers(browser, name);
+      await namedTracks(browser);
       await ranges(browser);
       await chapters(browser);
       console.log(`${name}: passed`);
@@ -569,6 +570,82 @@ async function markers(browser, name) {
 
 // Real pointer gestures: the browser's own event order, pointer capture and
 // the click it sends after a press.
+async function namedTracks(browser) {
+  const page = await browser.newPage({ viewport: { width: 420, height: 650 } });
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.waitForFunction(() => !!window.player);
+  await page.evaluate(() => {
+    player.getReplayer().setConfig({ inactivePeriodThreshold: 2000 });
+    player.addEvent({
+      type: 3,
+      timestamp: events[0].timestamp + 1000,
+      data: { source: 2, type: 2, id: 1, x: 10, y: 10 },
+    });
+  });
+  const progress = page.locator('.rr-progress');
+  const row = (id) => page.locator(`[data-rr-selection-track="${id}"]`);
+  for (const toolbar of [true, false]) {
+    await page.evaluate((toolbar) => player.$set({ width: 360, features: { toolbar } }), toolbar);
+    const before = await progress.boundingBox();
+    await page.evaluate((toolbar) => {
+      const notes = { id: 'notes', label: 'Notes', items: [],
+        onCreate(selection) {
+          notes.items = [...notes.items, { ...selection, id: 'new', text: 'New note' }];
+          configure();
+        },
+        onChange(change) {
+          notes.items = notes.items.map((item) => item.id === change.id ? { ...item, ...change } : item);
+          configure();
+        },
+      };
+      function configure() {
+        player.$set({ features: { toolbar, timeline: {
+          compressInactive: true,
+          selectionTracks: [
+            { id: 'pages', label: 'Page views', items: [{ id: 'same', timeOffset: 3000, endOffset: 5000, text: 'Cart' }] },
+            { id: 'errors', label: 'Errors', items: [{ id: 'same', timeOffset: 3000, text: 'Timeout' }] },
+            notes,
+          ],
+        } } });
+      }
+      configure();
+    }, toolbar);
+    const after = await progress.boundingBox();
+    assert.ok(after.x > before.x && after.width >= 100, 'the scrubber shifts to make room for the label column');
+    for (const id of ['pages', 'errors', 'notes']) {
+      const label = await row(id).locator('.rr-timeline__selection-label').boundingBox();
+      const plot = await row(id).locator('.rr-timeline-markers__rows-content').boundingBox();
+      assert.ok(label.x + label.width <= plot.x + 1);
+      assert.ok(Math.abs(plot.x - after.x) <= 1 && Math.abs(plot.width - after.width) <= 1);
+    }
+    const cart = await row('pages').locator('[data-marker-key]').first().boundingBox();
+    const timeout = await row('errors').locator('.rr-custom-event__tick').boundingBox();
+    assert.ok(Math.abs((cart.x - after.x) / after.width - 0.3) > 0.05, 'the fixture has a compressed interval');
+    assert.ok(Math.abs(cart.x - (timeout.x + timeout.width / 2)) <= 1, 'the same timestamp aligns across rows');
+    const errorMark = row('errors').getByRole('button', { name: /^Errors: Timeout/ });
+    await errorMark.click();
+    assert.equal(await page.evaluate(() => player.getReplayer().getCurrentTime()), 3000);
+    await errorMark.press('Delete');
+    assert.equal(await errorMark.count(), 1);
+
+    const lane = row('notes').getByRole('group', { name: 'Notes' });
+    const box = await lane.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    const note = lane.getByRole('button', { name: /^Notes: New note/ });
+    await note.waitFor();
+    const noteBox = await note.boundingBox();
+    await page.mouse.move(noteBox.x + noteBox.width / 2, noteBox.y + noteBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(noteBox.x + noteBox.width / 2 - 12, noteBox.y + noteBox.height / 2, { steps: 4 });
+    await page.mouse.up();
+    assert.ok((await note.boundingBox()).x < noteBox.x, 'the host applies the range edit in the same row');
+  }
+  await page.close();
+}
+
 async function ranges(browser) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   const errors = [];

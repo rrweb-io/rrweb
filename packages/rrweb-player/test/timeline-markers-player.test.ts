@@ -4338,6 +4338,188 @@ describe('the selection add-on', () => {
       new PointerEvent(type, { clientX, button: 0, bubbles: true }),
     );
 
+  it('uses the named tracks in host order and lets an empty list replace the legacy lane', async () => {
+    const selection = { label: 'Legacy', onCreate: vi.fn() };
+    const selectionTracks = [
+      { id: 'pages', label: 'Page views' },
+      { id: 'errors', label: 'Errors' },
+      { id: 'notes', label: 'Notes', onCreate: vi.fn() },
+    ];
+    await mount({
+      features: { toolbar: true, timeline: { selection, selectionTracks } },
+    });
+    const labels = () =>
+      [...target.querySelectorAll('.rr-timeline__selection-label')].map(
+        (label) => label.textContent,
+      );
+    expect(labels()).toEqual(['Page views', 'Errors', 'Notes']);
+    expect(target.querySelector('.rr-timeline-markers__lane')).toBeNull();
+    expect(target.querySelector('.rr-timeline--tracks')).not.toBeNull();
+
+    expect(() =>
+      player.$set({
+        features: {
+          timeline: {
+            selectionTracks: [selectionTracks[0], selectionTracks[0]],
+          },
+        },
+      }),
+    ).toThrow(/unique nonempty IDs/);
+    await tick();
+    expect(labels()).toEqual(['Page views', 'Errors', 'Notes']);
+
+    player.$set({ features: { timeline: { selection, selectionTracks: [] } } });
+    await tick();
+    expect(labels()).toEqual([]);
+    expect(
+      target.querySelector('.rr-timeline--tracks, .rr-timeline-markers__lane'),
+    ).toBeNull();
+  });
+
+  it('routes gestures and edit callbacks by track even when items share an ID', async () => {
+    const onCreate = vi.fn();
+    const onChange = vi.fn();
+    const onRemove = vi.fn();
+    const item = {
+      id: 'shared',
+      timeOffset: 2000,
+      endOffset: 4000,
+      text: 'Example',
+    };
+    await mount({
+      features: {
+        timeline: {
+          selectionTracks: [
+            { id: 'pages', label: 'Page views', items: [item] },
+            {
+              id: 'notes',
+              label: 'Notes',
+              items: [item],
+              onCreate,
+              onChange,
+              onRemove,
+            },
+          ],
+        },
+      },
+    });
+    wide();
+    const row = (id: string) =>
+      target.querySelector<HTMLElement>(`[data-rr-selection-track="${id}"]`)!;
+    const press = (key: string, element: EventTarget) =>
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true }),
+      );
+    const pages = row('pages');
+    const notes = row('notes');
+    const editableLayer = notes.querySelector<HTMLElement>(
+      '.rr-timeline-markers',
+    )!;
+    const readOnlyItem = pages.querySelector('button')!;
+    const note = notes.querySelector('button')!;
+    const seek = vi.spyOn(player.getReplayer(), 'pause');
+    readOnlyItem.click();
+    expect(seek).toHaveBeenCalledWith(2000);
+    press('Delete', readOnlyItem);
+    expect(onRemove).not.toHaveBeenCalled();
+
+    pointer(
+      'pointerdown',
+      600,
+      notes.querySelector('.rr-timeline-markers__rows-content')!,
+    );
+    pointer('pointermove', 800, editableLayer);
+    pointer('pointerup', 800, editableLayer);
+    expect(onCreate).toHaveBeenCalledWith({
+      timeOffset: 6000,
+      endOffset: 8000,
+    });
+
+    pointer('pointerdown', 300, note);
+    pointer('pointermove', 400, editableLayer);
+    pointer('pointerup', 400, editableLayer);
+    expect(onChange).toHaveBeenCalledWith({
+      id: 'shared',
+      type: 'adjust',
+      timeOffset: 3000,
+      endOffset: 5000,
+    });
+    press('Delete', note);
+    expect(onRemove.mock.calls).toEqual([[{ id: 'shared' }]]);
+  });
+
+  it('sends M to the focused editable track or to the only track that can create', async () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const selectionTracks = [
+      { id: 'notes', label: 'Notes', onCreate: first },
+      { id: 'review', label: 'Review', onCreate: second },
+    ];
+    await mount({ features: { timeline: { selectionTracks } } });
+    const slider = target.querySelector<HTMLElement>('.rr-progress__slider')!;
+    const send = (element: HTMLElement) => {
+      element.focus();
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'm',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    };
+    send(slider);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+    send(
+      target.querySelector<HTMLElement>('[role="group"][aria-label="Review"]')!,
+    );
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    player.$set({
+      features: { timeline: { selectionTracks: [selectionTracks[0]] } },
+    });
+    await tick();
+    send(slider);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a pending gesture when its track is removed', async () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const selectionTracks = [
+      { id: 'notes', label: 'Notes', onCreate: first },
+      { id: 'review', label: 'Review', onCreate: second },
+    ];
+    await mount({ features: { timeline: { selectionTracks } } });
+    wide();
+    const layer = (id: string) =>
+      target.querySelector<HTMLElement>(
+        `[data-rr-selection-track="${id}"] .rr-timeline-markers`,
+      )!;
+    const rows = (parent: HTMLElement) =>
+      parent.querySelector('.rr-timeline-markers__rows-content')!;
+    const notes = layer('notes');
+    pointer('pointerdown', 300, rows(notes));
+    pointer('pointermove', 500, notes);
+    await tick();
+    expect(notes.querySelector('.rr-timeline-markers__draft')).not.toBeNull();
+    player.$set({
+      features: { timeline: { selectionTracks: [selectionTracks[1]] } },
+    });
+    await tick();
+    const review = layer('review');
+    pointer('pointerup', 500, review);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+    pointer('pointerdown', 600, rows(review));
+    pointer('pointermove', 800, review);
+    pointer('pointerup', 800, review);
+    expect(second.mock.calls).toEqual([
+      [{ timeOffset: 6000, endOffset: 8000 }],
+    ]);
+  });
+
   it('report a dragged section to onCreate alone, never to onMarkerChange', async () => {
     const created: unknown[] = [];
     const changed: unknown[] = [];

@@ -513,6 +513,53 @@ allowing new ones, pass `selection.items` and omit `onCreate`. Use
 for removals. Apply those edits to your saved items. Marker callbacks apply
 only to markers.
 
+### Named selection tracks
+
+Set `features.timeline.selectionTracks` to show separate rows for your data.
+The array sets the row order. Each row has a label to the left and uses the
+same time scale as the scrubber. Offsets are milliseconds from recording
+start.
+
+```ts
+features: {
+  toolbar: true,
+  timeline: {
+    selectionTracks: [
+      {
+        id: 'pages',
+        label: 'Page views',
+        items: [{ id: 'cart', text: 'Cart', timeOffset: 2000, endOffset: 6000 }],
+      },
+      {
+        id: 'errors',
+        label: 'Errors',
+        items: [{ id: 'timeout', text: 'Payment timed out', timeOffset: 5000 }],
+      },
+      {
+        id: 'notes',
+        label: 'Notes',
+        items: notes,
+        onCreate: createNote,
+        onChange: updateNote,
+        onRemove: removeNote,
+      },
+    ],
+  },
+}
+```
+
+In this example, `notes` and the three callbacks belong to your application.
+Apply each change to your saved items and pass the updated tracks to the
+player. Viewers can click Page views and Errors to seek. The callbacks enable
+creation, editing, and removal in Notes. Double-click to add a point in Notes,
+or drag to select a range. Press M to add a point at the playhead in the
+focused track with `onCreate`. When only one track has `onCreate`, M can target
+that track from the scrubber.
+
+Track IDs must be unique within the player. Item IDs must be unique within
+their track. If you also pass `selection`, `selectionTracks` takes precedence.
+An empty array displays zero tracks.
+
 ### Kinds of markers
 
 Give your markers a `kind` and describe each kind in `markers.kinds`. Each kind

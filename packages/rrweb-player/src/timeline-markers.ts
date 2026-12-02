@@ -1,4 +1,4 @@
-import type { TimelineMarker } from './features';
+import type { TimelineMarker, TimelineSelectionTrack } from './features';
 import { formatTime } from './utils';
 
 export type DisplayTimelineMarker = Readonly<TimelineMarker> & {
@@ -29,6 +29,32 @@ export const markerItemsOf = (
   option: { items?: readonly TimelineMarker[] } | undefined,
 ) => copyTimelineMarkers(option?.items === undefined ? [] : option.items);
 
+export function copySelectionTracks(
+  tracks: readonly TimelineSelectionTrack[],
+): TimelineSelectionTrack[] {
+  if (!Array.isArray(tracks))
+    throw new TypeError('Timeline selection tracks must be an array.');
+  const ids = new Set<string>();
+  return Array.from<TimelineSelectionTrack, TimelineSelectionTrack>(
+    tracks,
+    (track) => {
+      if (
+        track == null ||
+        typeof track.id !== 'string' ||
+        !track.id ||
+        ids.has(track.id) ||
+        typeof track.label !== 'string' ||
+        !track.label.trim()
+      )
+        throw new TypeError(
+          'Timeline selection tracks require unique nonempty IDs and nonempty labels.',
+        );
+      ids.add(track.id);
+      return { ...track, items: markerItemsOf(track) };
+    },
+  );
+}
+
 /** Validate before changing state; callers retain ownership of their input objects. */
 export function copyTimelineMarkers(
   markers: readonly TimelineMarker[],
@@ -38,7 +64,7 @@ export function copyTimelineMarkers(
   if (!Array.isArray(markers))
     throw new TypeError('Timeline markers must be an array.');
   const ids = new Set<string>();
-  return Array.from(markers, (marker) => {
+  return Array.from<TimelineMarker, TimelineMarker>(markers, (marker) => {
     if (
       marker == null ||
       typeof marker.id !== 'string' ||
