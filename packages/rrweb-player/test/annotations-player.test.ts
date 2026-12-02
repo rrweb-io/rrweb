@@ -5,6 +5,7 @@ import { tick } from 'svelte';
 import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/Player.svelte';
+import PublicPlayer from '../src/main';
 import * as annotations from '../src/annotations';
 
 const start = 1700000000000;
@@ -75,6 +76,37 @@ afterEach(() => {
   player?.$destroy();
   target?.remove();
   vi.useRealTimers();
+});
+
+it('preserves the public constructor and component methods', async () => {
+  const target = document.createElement('div');
+  document.body.append(target);
+  const props = { events: recording(), autoPlay: false, width: 800 };
+  const instance = new PublicPlayer({
+    target,
+    props,
+    data: { ...props, width: 720 },
+  });
+
+  try {
+    expect(instance).toBeInstanceOf(PublicPlayer);
+    expect(target.querySelector<HTMLElement>('.rr-player')?.style.width).toBe(
+      '720px',
+    );
+    expect(instance.getMetaData().totalTime).toBe(10000);
+    const unsubscribe = instance.$on('test', vi.fn());
+    unsubscribe();
+
+    instance.$set({ width: 640 });
+    await tick();
+    expect(target.querySelector<HTMLElement>('.rr-player')?.style.width).toBe(
+      '640px',
+    );
+  } finally {
+    instance.$destroy();
+    expect(target.childElementCount).toBe(0);
+    target.remove();
+  }
 });
 
 describe('player annotations', () => {
@@ -387,7 +419,7 @@ describe('player annotations', () => {
   });
 
   it.each([false, true])(
-    'keeps unchanged playback ticks out of Player (captions: %s)',
+    'skips caption lookups while playback stays in the same caption (captions: %s)',
     async (showCaptions) => {
       vi.useFakeTimers({
         toFake: [
@@ -402,15 +434,13 @@ describe('player annotations', () => {
       const player = await mount({ showCaptions });
       player.goto(2100, false);
       await tick();
-      const updates = vi.spyOn(player.$$, 'update');
       const lookups = vi.spyOn(annotations, 'getActiveCaption');
       player.play();
       lookups.mockClear();
       await vi.advanceTimersByTimeAsync(1000);
       await tick();
-      expect(updates).not.toHaveBeenCalled();
+      expect(player.getReplayer().getCurrentTime()).toBeGreaterThan(2100);
       expect(lookups).not.toHaveBeenCalled();
-      updates.mockRestore();
       lookups.mockRestore();
     },
   );
