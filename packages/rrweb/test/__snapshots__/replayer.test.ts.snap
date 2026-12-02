@@ -17,6 +17,10 @@ exports[`replayer > can fast forward past StyleSheetRule changes on virtual elem
       ></canvas
       ><iframe
         sandbox=\\"allow-same-origin\\"
+        title=\\"Recorded session\\"
+        inert=\\"\\"
+        aria-hidden=\\"true\\"
+        tabindex=\\"-1\\"
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
@@ -97,6 +101,10 @@ exports[`replayer > can fast forward past StyleSheetRule deletion on virtual ele
       ></canvas
       ><iframe
         sandbox=\\"allow-same-origin\\"
+        title=\\"Recorded session\\"
+        inert=\\"\\"
+        aria-hidden=\\"true\\"
+        tabindex=\\"-1\\"
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
@@ -175,6 +183,10 @@ exports[`replayer > can handle remote stylesheets 1`] = `
       ></canvas
       ><iframe
         sandbox=\\"allow-same-origin\\"
+        title=\\"Recorded session\\"
+        inert=\\"\\"
+        aria-hidden=\\"true\\"
+        tabindex=\\"-1\\"
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
@@ -242,6 +254,10 @@ exports[`replayer > can handle removing style elements 1`] = `
       ></canvas
       ><iframe
         sandbox=\\"allow-same-origin\\"
+        title=\\"Recorded session\\"
+        inert=\\"\\"
+        aria-hidden=\\"true\\"
+        tabindex=\\"-1\\"
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
@@ -290,6 +306,10 @@ exports[`replayer > replays same timestamp events in correct order (with addActi
       ></canvas
       ><iframe
         sandbox=\\"allow-same-origin\\"
+        title=\\"Recorded session\\"
+        inert=\\"\\"
+        aria-hidden=\\"true\\"
+        tabindex=\\"-1\\"
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
@@ -341,6 +361,10 @@ exports[`replayer > replays same timestamp events in correct order 1`] = `
       ></canvas
       ><iframe
         sandbox=\\"allow-same-origin\\"
+        title=\\"Recorded session\\"
+        inert=\\"\\"
+        aria-hidden=\\"true\\"
+        tabindex=\\"-1\\"
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"

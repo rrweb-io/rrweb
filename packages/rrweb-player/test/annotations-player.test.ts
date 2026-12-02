@@ -1054,7 +1054,9 @@ describe('player transport', () => {
     button()!.focus();
     button()!.click();
     await tick();
-    const pause = target.querySelector<HTMLButtonElement>('.rr-player__play-overlay [aria-label="Pause"]');
+    const pause = target.querySelector<HTMLButtonElement>(
+      '.rr-player__play-overlay [aria-label="Pause"]',
+    );
     expect(pause).not.toBeNull();
     expect(document.activeElement).toBe(pause);
     pause!.click();

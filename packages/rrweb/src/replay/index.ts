@@ -1312,7 +1312,11 @@ export class Replayer {
             break;
           case MouseInteractions.Focus:
             // WebKit can focus a node inside an inert iframe programmatically.
-            if (triggerFocus && !this.iframe.inert && (target as HTMLElement).focus) {
+            if (
+              triggerFocus &&
+              !this.iframe.inert &&
+              (target as HTMLElement).focus
+            ) {
               (target as HTMLElement).focus({
                 preventScroll: true,
               });
