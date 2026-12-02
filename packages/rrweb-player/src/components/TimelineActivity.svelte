@@ -211,11 +211,12 @@
   :global(.rr-progress:focus-within) .rr-activity:not(:disabled) {
     pointer-events: auto;
   }
-  /* The decorative fade reaches the player edges; graph coordinates and hit target follow the track. */
+  /* The fade covers the labels and outer inset. The graph and seek target follow the scrubber. */
   .rr-activity::before {
     content: '';
     position: absolute;
-    inset: 0 calc(-1 * var(--rr-timeline-inset, 0px));
+    inset: 0 calc(-1 * var(--rr-timeline-inset, 0px)) 0
+      calc(-1 * (var(--rr-timeline-inset, 0px) + var(--rr-selection-label-width, 0px)));
     background: linear-gradient(
       transparent,
       color-mix(in srgb, var(--rr-surface, #fff) 92%, transparent)

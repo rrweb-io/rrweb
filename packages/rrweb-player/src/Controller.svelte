@@ -1524,7 +1524,6 @@
   }
   .rr-timeline__selection-track {
     position: relative;
-    box-shadow: 0 -1px var(--rr-line, #dedee4);
   }
   .rr-timeline__selection-label {
     position: absolute;
@@ -1537,7 +1536,10 @@
     font: 11px/18px system-ui, sans-serif;
     white-space: nowrap;
     text-overflow: ellipsis;
-    box-shadow: 0 -1px var(--rr-line, #dedee4);
+  }
+  .rr-timeline__selection-track,
+  .rr-timeline__selection-label {
+    box-shadow: 0 -1px var(--rr-subtle, #ededf0);
   }
   .rr-timeline__selection-playhead {
     position: absolute;

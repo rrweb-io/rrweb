@@ -19,10 +19,11 @@ function rule(code: string, selector: RegExp) {
   return match![1];
 }
 
-it('extends the activity fade by the timeline inset on both sides', async () => {
+it('extends the activity fade by the timeline inset and the selection label column', async () => {
   // The toolbar timeline pads the track by --rr-timeline-inset, so pulling
   // the fade out by the same amount takes it to the player edges. Without the
-  // variable, as in the classic controller, the fade covers the track.
+  // variable, as in the classic controller, the fade covers the timeline's data
+  // area, including any selection labels.
   const controller = await css('Controller.svelte');
   const toolbarTimeline = rule(
     controller,
@@ -36,6 +37,9 @@ it('extends the activity fade by the timeline inset on both sides', async () => 
     /\.rr-activity(?:\.svelte-\w+)+::before/,
   );
   expect(fade).toContain('inset:0 calc(-1 * var(--rr-timeline-inset, 0px))');
+  expect(fade).toContain(
+    'calc(-1 * (var(--rr-timeline-inset, 0px) + var(--rr-selection-label-width, 0px)))',
+  );
 });
 
 it('draws the navigation mark as a ring that reads apart from a click dot, centred on the click lane', async () => {
