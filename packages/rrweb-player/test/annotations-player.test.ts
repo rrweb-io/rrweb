@@ -1087,7 +1087,7 @@ describe('player transport', () => {
     expect(replayer.getCurrentTime()).toBeGreaterThan(2000);
   });
 
-  it('shows a play button over a paused replay only when asked', async () => {
+  it('keeps the opt-in Play and Pause overlay usable without a controller', async () => {
     let player = await mount();
     expect(target.querySelector('.rr-player__play-overlay')).toBeNull();
     player.$destroy();
@@ -1096,29 +1096,26 @@ describe('player transport', () => {
     player = await mount({ showPlayOverlay: true, showController: false });
     const button = () =>
       target.querySelector<HTMLButtonElement>(
-        '.rr-player__play-overlay button[aria-label="Play"]',
+        '.rr-player__play-overlay button',
       );
-    expect(button()).not.toBeNull();
-    button()!.click();
+    const play = button()!;
+    expect(play.getAttribute('aria-label')).toBe('Play');
+    play.focus();
+    play.click();
     await tick();
     expect(player.getReplayer().service.state.value).toBe('playing');
-    expect(button()).toBeNull();
-    player.pause();
-    await tick();
-    expect(button()).not.toBeNull();
+    expect(button()).toBe(play);
+    expect(play.getAttribute('aria-label')).toBe('Pause');
+    expect(play.querySelector('svg[aria-hidden="true"] path')).not.toBeNull();
+    expect(document.activeElement).toBe(play);
 
-    player.pause();
+    play.click();
     await tick();
-    button()!.focus();
-    button()!.click();
-    await tick();
-    expect(document.activeElement).toBe(target.querySelector('.rr-player'));
-    player.pause();
-    await tick();
-    expect(button()).not.toBeNull();
+    expect(player.getReplayer().service.state.value).toBe('paused');
+    expect(play.getAttribute('aria-label')).toBe('Play');
+    expect(document.activeElement).toBe(play);
     player.getReplayer().startLive();
     await tick();
-    expect(player.getReplayer().service.state.value).toBe('live');
     expect(button()).toBeNull();
 
     player.$destroy();
@@ -1127,8 +1124,47 @@ describe('player transport', () => {
     player.play();
     player.$set({ showPlayOverlay: true });
     await tick();
-    expect(button()).toBeNull();
+    expect(button()?.getAttribute('aria-label')).toBe('Pause');
   });
+
+  it.each([
+    {
+      name: 'classic',
+      props: { controls: { play: false } },
+      expectsPause: false,
+    },
+    {
+      name: 'compact',
+      props: { features: { toolbar: true } },
+      expectsPause: false,
+    },
+    {
+      name: 'compact with Play hidden',
+      props: { features: { toolbar: true }, controls: { play: false } },
+      expectsPause: true,
+    },
+    {
+      name: 'classic fallback without the toolbar module',
+      props: {
+        features: { toolbar: true },
+        modules: {},
+        controls: { play: false },
+      },
+      expectsPause: false,
+    },
+  ])(
+    'uses the centered Pause control only when needed ($name)',
+    async ({ props, expectsPause }) => {
+      const player = await mount({ showPlayOverlay: true, ...props });
+      player.play();
+      await tick();
+      expect(
+        !!target.querySelector(
+          '.rr-player__play-overlay button[aria-label="Pause"]',
+        ),
+      ).toBe(expectsPause);
+    },
+  );
 
   it('offers click-to-play without the controller', async () => {
     const player = await mount({

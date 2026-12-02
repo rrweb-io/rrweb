@@ -87,8 +87,8 @@ export type RRwebPlayerOptions = {
      */
     clickToPlay?: boolean;
     /**
-     * Whether a paused replay shows a play button over it while the pointer
-     * is on the replay. Touch screens show it while paused.
+     * Shows Play over a paused replay on hover or touch screens. During
+     * playback it shows Pause when the controller's playback button is hidden.
      * @defaultValue `false`
      */
     showPlayOverlay?: boolean;

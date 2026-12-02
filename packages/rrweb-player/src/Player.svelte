@@ -14,6 +14,7 @@
     type Playback,
   } from './utils';
   import Controller from './Controller.svelte';
+  import { pauseBars } from './components/pause-icon';
   import defaultModules from './advanced-features';
   import { activeMarkerOf, copyTimelineMarkers, markerItemsOf } from './timeline-markers';
   import type { ActiveMarker } from './timeline-markers';
@@ -32,6 +33,8 @@
   export let modules: PlayerModules = defaultModules;
   $: toolbar = toolbarSettings(features?.toolbar);
   export let controls: PlayerControls = {};
+  $: hasPlaybackControl = showController &&
+    (toolbar.kind === 'classic' || !modules.toolbar || controls.play !== false);
   export let icons: PlayerIcons = {};
   export let recordingTimeZone: string | undefined = undefined;
   const jumpListeners = new Set<(event: JumpEvent) => unknown>();
@@ -60,12 +63,14 @@
   };
   $: if (tracksPlayback && replayer) syncPlayback();
   $: paused = playback === 'paused' || playback === 'stalled-paused';
-  // Playing removes the button; keep keyboard focus in the player.
-  function playFromOverlay(event: MouseEvent) {
-    const root = player.getRootNode() as Document | ShadowRoot;
-    const focused = root.activeElement === event.currentTarget;
-    controller.play();
-    if (focused) player.focus();
+  function toggleFromOverlay(event: MouseEvent) {
+    const button = event.currentTarget as HTMLButtonElement;
+    const root = button.getRootNode() as Document | ShadowRoot;
+    const focused = root.activeElement === button;
+    controller.toggle();
+    // When playback is controlled here, the same button remains available.
+    if (!hasPlaybackControl) button.focus({ preventScroll: true });
+    else if (focused) player.focus();
   }
   export let speedOption: NonNullable<RRwebPlayerOptions['props']['speedOption']> = [1, 2, 4, 8];
   export let speed: NonNullable<RRwebPlayerOptions['props']['speed']> = 1;
@@ -461,7 +466,12 @@
     }
   }
   .rr-player__play-overlay > button {
-    padding: 8px 12px;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: 50px;
+    block-size: 48px;
+    padding: 0;
     border: 0;
     border-radius: 8px;
     background: #222;
@@ -469,6 +479,9 @@
     font: 32px/1 system-ui, sans-serif;
     cursor: pointer;
     pointer-events: auto;
+  }
+  .rr-player__play-overlay > button > svg {
+    pointer-events: none;
   }
   .rr-player__play-overlay > button:focus-visible {
     outline: 2px solid #4950f6;
@@ -558,11 +571,17 @@
       />
     {/if}
     <div class="rr-player__frame" bind:this={frame} {style} />
-    {#if showPlayOverlay && paused}
+    {#if showPlayOverlay && (paused || (!hasPlaybackControl && playback !== 'live'))}
       <div class="rr-player__play-overlay">
-        <button type="button" aria-label="Play" on:click={playFromOverlay}
-          >▶︎</button
-        >
+        <button type="button" aria-label={paused ? 'Play' : 'Pause'} on:click={toggleFromOverlay}>
+          {#if paused}
+            ▶︎
+          {:else}
+            <svg width="32" height="32" viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true">
+              <path d={pauseBars} />
+            </svg>
+          {/if}
+        </button>
       </div>
     {/if}
     <div role="status" aria-live="polite" aria-atomic="true">

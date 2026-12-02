@@ -95,7 +95,7 @@ new rrwebPlayer({
 | maxScale            | 1                | the maximum scale of the replayer (1 = 100%), set to 0 for unlimited                                              |
 | autoPlay            | true             | whether to autoplay                                                                                               |
 | clickToPlay         | false            | whether a click on the replay plays or pauses it                                                                  |
-| showPlayOverlay     | false            | whether a paused replay shows a play button on hover                                                              |
+| showPlayOverlay     | false            | whether the replay shows centered playback controls on hover                                                      |
 | speed               | 1                | The default speed to play at                                                                                      |
 | speedOption         | [1, 2, 4, 8]     | speed options in UI                                                                                               |
 | showCaptions        | true             | display timed captions from annotation events; viewers can toggle them with CC                                    |
@@ -119,8 +119,9 @@ for an existing player.
   controller.
 - The `clickToPlay` prop lets a click on the replay play or pause it, with or
   without the controller. A drag does not count as a click.
-- The `showPlayOverlay` prop shows a play button over a paused replay while the
-  pointer is on it, and touch screens show it whenever the replay is paused.
+- The `showPlayOverlay` prop shows Play over a paused replay on hover or on a
+  touch screen. During playback it shows Pause when the controller's playback
+  button is hidden.
 
 ```js
 const player = new rrwebPlayer({
