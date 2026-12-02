@@ -126,29 +126,34 @@
     )));
   $: hitWidths = hitWidthsOf(groups, track, active);
   const MIN_BAR_PX = 8;
+  // Editable bars need room for two 8px handles and a separate move target.
+  const MIN_EDITABLE_BAR_PX = 24;
+  const canMove = (marker: DisplayTimelineMarker, permissions: EditPermissions) =>
+    allowsEdit(marker, permissions) && marker.movable !== false;
   // A stretch of a row, in percent of the timeline.
   type Slot = { start: number; end: number };
+  type RangeLayout = { row: number; span: Slot; movable: boolean };
   // Where a bar is drawn: at least its minimum width, ending inside the
   // timeline, so one at or past the end still shows there. Without a
   // layout, bars have no minimum width.
-  function drawnSpan(start: number, end: number, at: TrackWidth): Slot {
-    const drawnEnd = Math.max(end, start + (at.kind === 'measured' ? (MIN_BAR_PX / at.pixels) * 100 : 0));
+  function drawnSpan(start: number, end: number, at: TrackWidth, movable: boolean): Slot {
+    const minWidth = movable ? MIN_EDITABLE_BAR_PX : MIN_BAR_PX;
+    const drawnEnd = Math.max(end, start + (at.kind === 'measured' ? (minWidth / at.pixels) * 100 : 0));
     return drawnEnd <= 100 ? { start, end: drawnEnd } : { start: Math.max(0, 100 - (drawnEnd - start)), end: 100 };
   }
-  const spanOf = (marker: DisplayTimelineMarker, at: TrackWidth, place: typeof positionOf) =>
-    drawnSpan(within(place(marker.timeOffset)), within(place(marker.endOffset ?? marker.timeOffset)), at);
   // Point markers placed with the ranges hold their slots in the first row,
   // so a range that would cover one takes a row below. Rows depend on the
   // mapping as much as on the ranges and the width.
-  function rowsOf(list: readonly DisplayTimelineMarker[], points: readonly Slot[], at: TrackWidth, place: typeof positionOf) {
+  function rowsOf(list: readonly DisplayTimelineMarker[], points: readonly Slot[], at: TrackWidth, place: typeof positionOf, permissions: EditPermissions) {
     const taken: Slot[][] = [[...points]];
-    const rows = new Map<DisplayTimelineMarker, number>();
+    const rows = new Map<DisplayTimelineMarker, RangeLayout>();
     for (const marker of [...list].sort((a, b) => a.timeOffset - b.timeOffset)) {
-      const slot = spanOf(marker, at, place);
-      const free = taken.findIndex((row) => row.every((other) => other.end <= slot.start || other.start >= slot.end));
+      const movable = canMove(marker, permissions);
+      const span = drawnSpan(within(place(marker.timeOffset)), within(place(marker.endOffset!)), at, movable);
+      const free = taken.findIndex((row) => row.every((other) => other.end <= span.start || other.start >= span.end));
       const row = free === -1 ? taken.push([]) - 1 : free;
-      taken[row].push(slot);
-      rows.set(marker, row);
+      taken[row].push(span);
+      rows.set(marker, { row, span, movable });
     }
     return rows;
   }
@@ -163,12 +168,12 @@
   // Rows below the point markers hold the ranges, each in the first row it
   // fits, and the point markers placed with them in the first row.
   const ROW_PX = 18;
-  $: rangeRows = rowsOf(ranges, pointSlots(groups, hitWidths, track), track, positionOf);
+  $: rangeRows = rowsOf(ranges, pointSlots(groups, hitWidths, track), track, positionOf, adjustable);
   // With selecting on, a selection lane shows before anything is selected,
   // as somewhere to start.
   $: rangeLine = creatable || ranges.length > 0 || drawn.kind === 'create' || groups.some((group) => placementOf(group.markers[0]) === 'ranges');
   $: rowCount = rangeLine
-    ? Math.max(1, drawn.kind === 'adjust' ? drawn.row + 1 : 0, ...[...rangeRows.values()].map((row) => row + 1))
+    ? Math.max(1, drawn.kind === 'adjust' ? drawn.row + 1 : 0, ...[...rangeRows.values()].map(({ row }) => row + 1))
     : 0;
   // The controls grow by at most four rows; the rows past them scroll, so
   // many overlapping ranges never push the controls off a short screen.
@@ -214,12 +219,6 @@
       };
     return currentGroups.find((group) => group.markers.some((marker) => markerKey(marker) === key));
   }
-  // A range drawn too short for both end handles and some bar between them
-  // keeps only its bar, so a click still selects it and a drag moves it.
-  // Before the track is measured, every range keeps its handles.
-  const resizable = (marker: DisplayTimelineMarker, at: TrackWidth) =>
-    at.kind === 'no-layout' ||
-    ((within(positionOf(marker.endOffset!)) - within(positionOf(marker.timeOffset))) * at.pixels) / 100 >= 24;
   const membersOf = (list: readonly DisplayTimelineMarker[]) => list.map(markerKey).join('\n');
 
   type Operation =
@@ -516,7 +515,7 @@
       : { kind: 'no-layout' };
   };
   function begin(operation: Operation, at: number, event: PointerEvent) {
-    const allowed = operation.kind === 'create' ? creatable : allowsEdit(operation.marker, adjustable);
+    const allowed = operation.kind === 'create' ? creatable : canMove(operation.marker, adjustable);
     if (!allowed || event.button !== 0 || state.kind === 'gesture') return;
     event.preventDefault();
     // The press keeps focus where it was, so a text being edited in the
@@ -591,7 +590,7 @@
     const at = percentAt(event.clientX);
     if (at.kind === 'no-layout') return;
     // The range keeps the row it was grabbed in until the drag ends.
-    const row = rangeRows.get(marker) ?? 0;
+    const row = rangeRows.get(marker)?.row ?? 0;
     begin(
       part === 'bar' ? { kind: 'move', marker, row, grab: at.percent }
       // Held where it was grabbed, so the end does not jump to the pointer.
@@ -797,7 +796,7 @@
               : group}
             placement="ranges"
             hitWidth={hitWidths[index]}
-            adjustable={group.markers.length === 1 && allowsEdit(group.markers[0], adjustable) && group.markers[0].movable !== false}
+            adjustable={group.markers.length === 1 && canMove(group.markers[0], adjustable)}
             on:grab={({ detail }) => startAdjust(group.markers[0], detail.part, detail.event)}
             removable={group.markers.length === 1 && canRemove(group.markers[0], removable)}
             renamable={group.markers.length === 1 && canRename(group.markers[0], renamable)}
@@ -812,14 +811,17 @@
           />
         {/if}
       {/each}
-      {#each [...rangeRows] as [marker, row] (markerKey(marker))}
+      {#each [...rangeRows] as [marker, layout] (markerKey(marker))}
+        {@const adjusting = drawn.kind === 'adjust' && drawn.key === markerKey(marker) ? drawn : undefined}
+        {@const span = adjusting
+          ? drawnSpan(adjusting.positions[0], adjusting.positions[1], track, layout.movable)
+          : layout.span}
         <RangeMarker
           {marker}
-          start={drawn.kind === 'adjust' && drawn.key === markerKey(marker) ? drawn.positions[0] : spanOf(marker, track, positionOf).start}
-          end={drawn.kind === 'adjust' && drawn.key === markerKey(marker) ? drawn.positions[1] : spanOf(marker, track, positionOf).end}
-          top={(drawn.kind === 'adjust' && drawn.key === markerKey(marker) ? drawn.row : row) * ROW_PX + 2}
-          movable={allowsEdit(marker, adjustable) && marker.movable !== false}
-          resizable={resizable(marker, track)}
+          start={span.start}
+          end={span.end}
+          top={(adjusting?.row ?? layout.row) * ROW_PX + 2}
+          movable={layout.movable}
           removable={canRemove(marker, removable)}
           renamable={canRename(marker, renamable)}
           {active}

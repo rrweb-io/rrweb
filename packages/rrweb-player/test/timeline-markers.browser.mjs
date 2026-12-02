@@ -565,6 +565,16 @@ async function markers(browser, name) {
 
 // Real pointer gestures: the browser's own event order, pointer capture and
 // the click it sends after a press.
+async function dragHorizontally(page, target, delta) {
+  const { x, y, width, height } = await target.boundingBox();
+  const midX = x + width / 2;
+  const midY = y + height / 2;
+  await page.mouse.move(midX, midY);
+  await page.mouse.down();
+  await page.mouse.move(midX + delta, midY, { steps: 4 });
+  await page.mouse.up();
+}
+
 async function namedTracks(browser) {
   const page = await browser.newPage({ viewport: { width: 420, height: 650 } });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -583,12 +593,15 @@ async function namedTracks(browser) {
     await page.evaluate((toolbar) => player.$set({ width: 360, features: { toolbar } }), toolbar);
     const before = await progress.boundingBox();
     await page.evaluate((toolbar) => {
-      const notes = { id: 'notes', label: 'Notes', items: [],
+      const notes = { id: 'notes', label: 'Notes', items: [
+        { id: 'short', timeOffset: 9999, endOffset: 10000, text: 'Short note' },
+      ],
         onCreate(selection) {
           notes.items = [...notes.items, { ...selection, id: 'new', text: 'New note' }];
           configure();
         },
         onChange(change) {
+          window.lastNoteChange = change;
           notes.items = notes.items.map((item) => item.id === change.id ? { ...item, ...change } : item);
           configure();
         },
@@ -597,7 +610,10 @@ async function namedTracks(browser) {
         player.$set({ features: { toolbar, timeline: {
           compressInactive: true,
           selectionTracks: [
-            { id: 'pages', label: 'Page views', items: [{ id: 'same', timeOffset: 3000, endOffset: 5000, text: 'Cart' }] },
+            { id: 'pages', label: 'Page views', items: [
+              { id: 'same', timeOffset: 3000, endOffset: 5000, text: 'Cart' },
+              { id: 'short', timeOffset: 7000, endOffset: 7001, text: 'Confirmation' },
+            ] },
             { id: 'errors', label: 'Errors', items: [{ id: 'same', timeOffset: 3000, text: 'Timeout' }] },
             notes,
           ],
@@ -617,6 +633,9 @@ async function namedTracks(browser) {
     const timeout = await row('errors').locator('.rr-custom-event__tick').boundingBox();
     assert.ok(Math.abs((cart.x - after.x) / after.width - 0.3) > 0.05, 'the fixture has a compressed interval');
     assert.ok(Math.abs(cart.x - (timeout.x + timeout.width / 2)) <= 1, 'the same timestamp aligns across rows');
+    const confirmation = row('pages').getByRole('button', { name: /^Page views: Confirmation/ });
+    assert.ok((await confirmation.boundingBox()).width < 24, 'a read-only range keeps its compact bar');
+    assert.equal(await row('pages').locator('.rr-custom-event__edge').count(), 0);
     const errorMark = row('errors').getByRole('button', { name: /^Errors: Timeout/ });
     await errorMark.click();
     assert.equal(await page.evaluate(() => player.getReplayer().getCurrentTime()), 3000);
@@ -632,11 +651,17 @@ async function namedTracks(browser) {
     const note = lane.getByRole('button', { name: /^Notes: New note/ });
     await note.waitFor();
     const noteBox = await note.boundingBox();
-    await page.mouse.move(noteBox.x + noteBox.width / 2, noteBox.y + noteBox.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(noteBox.x + noteBox.width / 2 - 12, noteBox.y + noteBox.height / 2, { steps: 4 });
-    await page.mouse.up();
+    await dragHorizontally(page, note, -12);
     assert.ok((await note.boundingBox()).x < noteBox.x, 'the host applies the range edit in the same row');
+
+    const shortNote = lane.getByRole('button', { name: /^Notes: Short note/ });
+    const startHandle = shortNote.locator('..').locator('.rr-custom-event__edge--start');
+    assert.equal(await startHandle.count(), 1);
+    await dragHorizontally(page, startHandle, -20);
+    const { id, timeOffset, endOffset } = await page.evaluate(() => window.lastNoteChange);
+    assert.equal(id, 'short');
+    assert.ok(timeOffset < 9999);
+    assert.equal(endOffset, 10000, 'the end of the range stays at the end of the recording');
   }
   await page.close();
 }
@@ -822,6 +847,27 @@ async function ranges(browser) {
   assert.equal(changes.length, 1);
   assert.equal(changes[0].id, 'meetA');
   near(changes[0].endOffset, 4000);
+
+  // Shrink a range to a sliver, then drag its end back out. Its center is
+  // still the move target, and resizing keeps the start at the stored time.
+  await page.evaluate(() => {
+    changes.length = 0;
+    setItems([{ id: 'short', timeOffset: 5000, endOffset: 6000, text: 'Short' }]);
+  });
+  const short = page.getByRole('button', { name: timedMarker('Timeline marker: Short') });
+  const shortEnd = short.locator('..').locator('.rr-custom-event__edge--end');
+  await dragHorizontally(page, shortEnd, x(5100) - x(6000));
+  const shrunk = (await state()).changes[0];
+  assert.equal(shrunk.timeOffset, 5000);
+  assert.ok(shrunk.endOffset > shrunk.timeOffset);
+  near(shrunk.endOffset, 5100);
+  await short.hover();
+  assert.equal(await short.evaluate((el) => getComputedStyle(el).cursor), 'grab');
+  assert.equal(await shortEnd.count(), 1, 'the end handle is available even on a short range');
+  await dragHorizontally(page, shortEnd, x(7000) - x(5100));
+  const expanded = (await state()).changes[1];
+  assert.equal(expanded.timeOffset, 5000);
+  near(expanded.endOffset, 7000);
 
   await page.evaluate(() => {
     selections.length = 0;

@@ -12,8 +12,6 @@
   export let active: ActiveMarker;
   export let defaultColor: string;
   export let movable: boolean;
-  /** Whether its ends can be dragged; a short range keeps only its bar. */
-  export let resizable = true;
   export let removable = false;
   export let renamable = false;
 
@@ -78,7 +76,7 @@
     >{marker.text}</span>
     <span bind:this={surfaceProbe} class="rr-custom-event__surface" aria-hidden="true" />
   </button>
-  {#if movable && resizable}
+  {#if movable}
     {#each EDGES as edge}
       <!-- The range button provides the keyboard target for the pointer handles. -->
       <span
@@ -153,7 +151,7 @@
   .rr-custom-event__edge {
     position: absolute;
     top: -3px;
-    width: 8px;
+    width: min(8px, 33.333%);
     height: calc(100% + 6px);
     cursor: ew-resize;
     touch-action: pan-y;

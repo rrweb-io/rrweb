@@ -1114,9 +1114,10 @@ describe('range markers', () => {
     expect(selected.map((selection) => selection.id)).toEqual(['slow']);
   });
 
-  it('drop the ends of a range too short for them, so its bar stays clickable', async () => {
+  it('keep a short range clickable and resizable', async () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
     const selected: TimelineMarkerSelection[] = [];
+    const changes: unknown[] = [];
     await mount({
       features: {
         timeline: {
@@ -1126,21 +1127,27 @@ describe('range markers', () => {
               { id: 'short', timeOffset: 1000, endOffset: 1020, text: 'Short' },
               range,
             ],
-            onMarkerChange: () => {},
+            onMarkerChange: (change: unknown) => changes.push(change),
             onSelect: (selection: TimelineMarkerSelection) =>
               selected.push(selection),
           },
         },
       },
     });
-    const edges = (text: string) =>
-      button(text).parentElement!.querySelectorAll('.rr-custom-event__edge')
-        .length;
-    expect([edges('Short'), edges('Slow search')]).toEqual([0, 2]);
     wide();
-    pointer('pointerdown', 101, button('Short'));
-    pointer('pointerup', 101);
+    const bar = button('Short');
+    const handles = bar.parentElement!.querySelectorAll(
+      '.rr-custom-event__edge',
+    );
+    expect(handles).toHaveLength(2);
+    pointer('pointerdown', 112, bar);
+    pointer('pointerup', 112);
     expect(selected.map((selection) => selection.id)).toEqual(['short']);
+    pointer('pointerdown', 120, handles[1]);
+    pointer('pointerup', 220);
+    expect(changes).toEqual([
+      { type: 'adjust', id: 'short', timeOffset: 1000, endOffset: 2020 },
+    ]);
   });
 
   it('offer no lane or ends without onMarkerChange', async () => {
