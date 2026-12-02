@@ -30,7 +30,7 @@
     "dev": "concurrently --kill-others-on-fail 'vite build --watch' 'vite build --watch --mode core'",
     "build": "vite build && vite build --mode core",
     "test": "yarn test:types && vitest run",
-    "test:browser": "yarn build && node test/timeline-markers.browser.mjs",
+    "test:browser": "yarn build && node test/player-modules.browser.mjs && node test/timeline-markers.browser.mjs",
     "test:types": "node test/public-types.mjs",
     "prepublishOnly": "yarn build",
     "start": "vite",
