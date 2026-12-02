@@ -1,13 +1,5 @@
 <script context="module" lang="ts">
   let nextHint = 0;
-  import { pathMatches } from '../timeline-hit';
-  const GRAPH = '.rr-activity';
-  export function graphHandles(event: Event): boolean {
-    return pathMatches(event, GRAPH);
-  }
-  export function graphAt(element: Element): boolean {
-    return element.closest(GRAPH) !== null;
-  }
 </script>
 
 <script lang="ts">

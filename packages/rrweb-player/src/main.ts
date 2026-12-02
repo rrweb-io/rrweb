@@ -20,6 +20,10 @@ function validateModules(features: Props['features'], modules: PlayerModules) {
     throw new Error(
       "Import toolbar from 'rrweb-player/toolbar' and pass it in modules.",
     );
+  if (features?.timeline?.activityGraph && !modules.activityGraph)
+    throw new Error(
+      "Import activityGraph from 'rrweb-player/activity-graph' and pass it in modules.",
+    );
 }
 
 export class Player extends PlayerComponent {
@@ -43,7 +47,6 @@ export class Player extends PlayerComponent {
 
 export default Player;
 
-export { createActivityOverview } from './activity-overview';
 export type { ActivityOverview } from './activity-overview';
 
 export type { annotationData } from '@rrweb/types';

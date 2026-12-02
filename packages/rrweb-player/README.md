@@ -36,7 +36,20 @@ new rrwebPlayer({
 });
 ```
 
-The browser builds below include the toolbar.
+The browser builds below include the toolbar and activity graph.
+
+Import the activity graph separately and pass it in `modules` when you
+enable `features.timeline.activityGraph`.
+
+```js
+import { activityGraph } from 'rrweb-player/activity-graph';
+
+new rrwebPlayer({
+  target: document.body,
+  modules: { activityGraph },
+  props: { events, features: { timeline: { activityGraph: true } } },
+});
+```
 
 ### 2) Browser Without Bundler (ESM)
 
@@ -312,7 +325,7 @@ share one icon. An icon of about 12 pixels fits the lane.
 
 When you pass a complete recording, set `activityGraph: true` to build the
 graph from its events. If you load events in chunks, use the named export
-`createActivityOverview(events)` to build a JSON overview from the complete
+`createActivityOverview(events)` from `rrweb-player/activity-graph` to build a JSON overview from the complete
 recording in timestamp order. Serve the overview with the first chunk.
 
 ```js

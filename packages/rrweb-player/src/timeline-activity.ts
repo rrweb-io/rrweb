@@ -4,6 +4,7 @@ import {
   MouseInteractions,
   NodeType,
 } from '@rrweb/types';
+import type { ActivityLayer } from './features';
 import type { ReplayTimelineScale } from './timeline-scale';
 
 export type ActivityEvent = {
@@ -491,3 +492,28 @@ export function activitySamples(
     ),
   }));
 }
+
+export const plotReplayActivity = (
+  data: {
+    buckets: ReturnType<typeof collectReplayActivity>['buckets'];
+    clicks: readonly number[];
+    navigations: readonly number[];
+  },
+  scale: ReplayTimelineScale,
+) => ({
+  marks: clickMarks(data.clicks, scale),
+  navigationMarks: clickMarks(data.navigations, scale),
+  samples: activitySamples(data.buckets, scale),
+});
+
+export type ActivityPlot = ReturnType<typeof plotReplayActivity>;
+export const hasReplayActivity = (
+  { marks, navigationMarks, samples }: ActivityPlot,
+  shown: (layer: ActivityLayer) => boolean,
+) =>
+  (shown('clicks') && marks.length > 0) ||
+  (shown('navigation') && navigationMarks.length > 0) ||
+  ACTIVITY_LAYERS.some(
+    (layer, index) =>
+      shown(layer) && samples.some((sample) => sample.layers[index] > 0),
+  );

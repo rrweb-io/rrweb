@@ -40,14 +40,8 @@
   import { formatTime } from './utils';
   import SeekPreview from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
-  import {
-    ACTIVITY_LAYERS,
-    activitySamples,
-    collectReplayActivity,
-    clickMarks,
-    type TimelineInteraction,
-  } from './timeline-activity';
-  import TimelineActivity, { graphAt, graphHandles } from './components/TimelineActivity.svelte';
+  import type { ActivityPlot, TimelineInteraction } from './timeline-activity';
+  import { graphAt, graphHandles } from './timeline-hit';
   import CustomEventMarker, {
     markerAt,
     markersHandle,
@@ -56,7 +50,7 @@
   import defaultModules from './advanced-features';
   import type { PlayerModules } from './types';
   import { scaleForTimelineIndex } from './recording-timeline';
-  import { createReplayTimelineScale, type ReplayTimelineScale } from './timeline-scale';
+  import { createReplayTimelineScale } from './timeline-scale';
   import {
     activityGraphOption,
     compressionOption,
@@ -69,7 +63,6 @@
     downloadSettings,
     jumpSettings,
     type ToolbarSettings,
-    type ActivityLayer,
     type PlayerControls,
     type PlayerFeatures,
     type PlayerIcons,
@@ -245,52 +238,30 @@
     Number.isFinite(suppliedOverview.durationMs) &&
     suppliedOverview.durationMs >= meta.totalTime;
   $: overview = overviewMatches ? suppliedOverview : undefined;
+  $: graphModule = modules.activityGraph;
   $: localActivity = activityOption.kind === 'on' && !overview
-    ? collectReplayActivity(recording.events, meta.totalTime)
+    ? graphModule?.readReplayActivity(recording.events, meta.totalTime)
     : undefined;
-  const plotActivity = (
-    data: {
-      buckets: ReturnType<typeof collectReplayActivity>['buckets'];
-      clicks: readonly number[];
-      navigations: readonly number[];
-    },
-    scale: ReplayTimelineScale,
-  ) => ({
-    marks: clickMarks(data.clicks, scale),
-    navigationMarks: clickMarks(data.navigations, scale),
-    samples: activitySamples(data.buckets, scale),
-  });
   // The overview and its plot do not depend on the loaded event count.
   $: overviewPlot = overview && overviewScale
-    ? plotActivity({
+    ? graphModule?.plotReplayActivity({
         buckets: new Map(overview.buckets.map(bucket => [bucket.second, bucket])),
         clicks: overview.clicks,
         navigations: overview.navigations,
       }, overviewScale)
     : undefined;
-  $: localPlot = localActivity ? plotActivity(localActivity, scale) : undefined;
+  $: localPlot = localActivity ? graphModule?.plotReplayActivity(localActivity, scale) : undefined;
   $: activity = overviewPlot ?? localPlot;
-  type Activity = ReturnType<typeof plotActivity>;
-  const recorded = (
-    { marks, navigationMarks, samples }: Activity,
-    shown: (layer: ActivityLayer) => boolean,
-  ) =>
-    (shown('clicks') && marks.length > 0) ||
-    (shown('navigation') && navigationMarks.length > 0) ||
-    ACTIVITY_LAYERS.some(
-      (layer, index) =>
-        shown(layer) && samples.some((sample) => sample.layers[index] > 0),
-    );
   type Graph =
     | { kind: 'off' | 'no-allowed-layers' | 'nothing-recorded' | 'viewer-hidden' | 'layers-hidden' }
-    | ({ kind: 'visible' } & Activity);
+    | ({ kind: 'visible' } & ActivityPlot);
   $: graph = ((): Graph => {
-    if (!activity) return { kind: 'off' };
+    if (!graphModule || !activity) return { kind: 'off' };
     if (allowedLayers.length === 0) return { kind: 'no-allowed-layers' };
-    if (!recorded(activity, (layer) => allowedLayers.includes(layer)))
+    if (!graphModule.hasReplayActivity(activity, (layer) => allowedLayers.includes(layer)))
       return { kind: 'nothing-recorded' };
     if (!activityVisible) return { kind: 'viewer-hidden' };
-    if (!recorded(activity, (layer) => visibleLayers[layer]))
+    if (!graphModule.hasReplayActivity(activity, (layer) => visibleLayers[layer]))
       return { kind: 'layers-hidden' };
     return { ...activity, kind: 'visible' };
   })();
@@ -1308,8 +1279,8 @@
             />
           {/each}
         {/if}
-        {#if graph.kind === 'visible'}
-          <TimelineActivity
+        {#if graph.kind === 'visible' && graphModule}
+          <svelte:component this={graphModule.Component}
             {scale}
             samples={graph.samples}
             marks={graph.marks}
