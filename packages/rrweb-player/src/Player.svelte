@@ -37,14 +37,17 @@
   let replayer: Replayer;
   let shownCaption: CaptionSet | undefined;
   let captionsCovered = false;
-  $: captionLook = resolveCaptionStyle(captionStyle);
-  $: caption = captionLook.style;
+  $: caption = resolveCaptionStyle(captionStyle).style;
   // A covered bottom caption stays raised until the active caption changes.
   $: captionRow = caption.position.startsWith('top') ? 'top'
     : ['left', 'center', 'right'].includes(caption.position) ? 'middle' : 'bottom';
-  $: liftable = captionLook.kind === 'styled' && captionRow === 'bottom';
   let captionLift: CaptionLift = { kind: 'normal' };
-  $: captionLift = nextCaptionLift(captionLift, shownCaption, captionsCovered, liftable);
+  $: captionLift = nextCaptionLift(
+    captionLift,
+    shownCaption,
+    captionsCovered,
+    captionRow === 'bottom',
+  );
 
   export const getMirror = () => replayer.getMirror();
 

@@ -716,11 +716,12 @@ describe('player annotations', () => {
     });
     player.goto(2000, false);
     await tick();
-    coverCaptions();
-    await tick();
     expect(target.querySelector('.rr-player__caption')?.className).toBe(
       'rr-player__caption',
     );
+    coverCaptions();
+    await tick();
+    expect(raised()).toBe(true);
   });
 
   it('applies captionStyle position, size, colors and outline', async () => {
@@ -758,8 +759,11 @@ describe('player annotations', () => {
   describe('caption lift', () => {
     const bottom = { captionStyle: { position: 'bottom' } };
 
-    it('lifts a styled bottom caption when a marker panel covers it', async () => {
-      const player = await mount(bottom);
+    it.each([
+      { name: 'default', props: {} },
+      { name: 'styled', props: bottom },
+    ])('lifts a $name bottom caption when a marker panel covers it', async ({ props }) => {
+      const player = await mount(props);
       player.goto(2000, false);
       await tick();
       expect(raised()).toBe(false);

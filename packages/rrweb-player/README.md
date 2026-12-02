@@ -101,9 +101,9 @@ Captions persist until replaced or cleared with `''` or `false`.
 `timelineMarkerColor` controls annotation marker colors independently of custom
 event `tags`. Text is plain text; HTML is not interpreted.
 
-When `captionStyle` sets a valid value, a bottom caption that a timeline marker
-panel covers moves to the top once and stays there until the next caption
-starts. Captions placed at the top or middle do not move.
+A bottom caption moves to the top when a timeline marker panel opens and stays
+there until the next caption starts. This applies to default and styled
+captions. Top and middle captions stay in place.
 
 Tab to the playback position slider to seek with the arrow keys in five-second
 steps, or use Home/End to jump to the start/end.

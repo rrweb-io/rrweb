@@ -54,7 +54,7 @@ try {
   await page.evaluate((events) => {
     new window.rrwebPlayer({
       target: document.getElementById('target'),
-      props: { events, autoPlay: false, captionStyle: { position: 'bottom' } },
+      props: { events, autoPlay: false },
     }).goto(2000, false);
   }, events);
   await page.waitForSelector('.rr-player__caption');
