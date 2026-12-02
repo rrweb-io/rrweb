@@ -1,3 +1,4 @@
+import type PlayerToolbar from './components/PlayerToolbar.svelte';
 import type { eventWithTime } from '@rrweb/types';
 import type { Replayer, playerConfig } from '@rrweb/replay';
 import type { Mirror } from 'rrweb-snapshot';
@@ -9,7 +10,13 @@ import type {
   JumpEvent,
 } from './features';
 
+export type PlayerModules = {
+  toolbar?: typeof PlayerToolbar;
+};
+
 export type RRwebPlayerOptions = {
+  /** Feature implementations imported by the host. */
+  modules?: PlayerModules;
   target: HTMLElement;
   props: {
     /**
