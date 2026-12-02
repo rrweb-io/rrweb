@@ -14,7 +14,8 @@
     type Playback,
   } from './utils';
   import Controller from './Controller.svelte';
-  import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
+  import defaultModules from './advanced-features';
+  import type { PlayerModules, RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type {
     PlayerControls,
@@ -24,6 +25,7 @@
   } from './features';
   import { jumpSeconds, jumpSettings, toolbarSettings } from './features';
   export let features: PlayerFeatures = {};
+  export let modules: PlayerModules = defaultModules;
   $: toolbar = toolbarSettings(features?.toolbar);
   export let controls: PlayerControls = {};
   export let icons: PlayerIcons = {};
@@ -549,6 +551,7 @@
     <Controller
       bind:this={controller}
       {features}
+      {modules}
       playerElement={player}
       {toolbar}
       controlVisibility={controls}

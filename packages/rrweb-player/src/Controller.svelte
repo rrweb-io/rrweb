@@ -40,7 +40,8 @@
   import Switch from './components/Switch.svelte';
   import CustomEventMarker from './components/CustomEventMarker.svelte';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
-  import PlayerToolbar from './components/PlayerToolbar.svelte';
+  import defaultModules from './advanced-features';
+  import type { PlayerModules } from './types';
   import { createTimelineIndex } from './timeline-index';
 
   import {
@@ -54,6 +55,7 @@
     type JumpEvent,
   } from './features';
   export let features: PlayerFeatures = {};
+  export let modules: PlayerModules = defaultModules;
   export let toolbar: ToolbarSettings = { kind: 'classic' };
   $: downloads = downloadSettings(features?.download);
   export let playerElement: HTMLElement;
@@ -1008,8 +1010,8 @@
         <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
       {/if}
     </div>
-    {#if toolbar.kind === 'compact'}
-      <PlayerToolbar
+    {#if toolbar.kind === 'compact' && modules.toolbar}
+      <svelte:component this={modules.toolbar}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
         download={downloads}
