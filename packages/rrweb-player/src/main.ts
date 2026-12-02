@@ -1,4 +1,5 @@
 import _Player from './Player.svelte';
+import advanced from './advanced-features';
 import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 import type { SvelteComponent } from 'svelte';
 import { markersOption } from './timeline-options';
@@ -14,10 +15,15 @@ type MarkerOption = NonNullable<
   NonNullable<Props['features']>['timeline']
 >['markers'];
 
-function validateSelectionTracks(
-  features: Props['features'],
-): Props['features'] {
+function validateFeatures(features: Props['features']): Props['features'] {
   const timeline = features?.timeline;
+  if (
+    !advanced &&
+    (features?.toolbar || features?.download || timeline?.activityGraph)
+  )
+    throw new Error(
+      'The compact toolbar, download menu, and activity graph require rrweb-player/advanced.',
+    );
   if (timeline?.selectionTracks === undefined) return features;
   return {
     ...features,
@@ -38,7 +44,7 @@ export class Player extends PlayerComponent {
     const input = options.data || options.props;
     const props = {
       ...input,
-      features: validateSelectionTracks(input.features),
+      features: validateFeatures(input.features),
     };
     super({ target: options.target, props });
     // Apply the new marker object synchronously so the next public method sees it.
@@ -50,7 +56,7 @@ export class Player extends PlayerComponent {
     const set = this.$set.bind(this);
     this.$set = (next: Partial<Props>) => {
       if (!('features' in next)) return set(next);
-      next = { ...next, features: validateSelectionTracks(next.features) };
+      next = { ...next, features: validateFeatures(next.features) };
       const markers = optionOf(next.features);
       if (markers === applied) return set(next);
       this.setTimelineMarkers(

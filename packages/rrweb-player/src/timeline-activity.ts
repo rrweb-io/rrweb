@@ -5,6 +5,7 @@ import {
   NodeType,
 } from '@rrweb/types';
 import type { ReplayTimelineScale } from './timeline-scale';
+import type { ActivityLayer } from './features';
 
 export type ActivityEvent = { type: number; timestamp: number; data?: unknown };
 /** What happened in one second of the recording. The four measures have
@@ -496,4 +497,86 @@ export function activitySamples(
       maxima[key] ? values[key] / maxima[key] / ACTIVITY_LAYERS.length : 0,
     ),
   }));
+}
+
+export function readReplayActivity(
+  events: readonly ActivityEvent[],
+  duration: number,
+) {
+  return {
+    buckets: bucketReplayActivity(events, duration),
+    clicks: replayClickTimes(events),
+    navigations: replayNavigationTimes(events),
+  };
+}
+
+export function plotReplayActivity(
+  data: ReturnType<typeof readReplayActivity>,
+  scale: ReplayTimelineScale,
+) {
+  return {
+    marks: clickMarks(data.clicks, scale),
+    navigationMarks: clickMarks(data.navigations, scale),
+    samples: activitySamples(data.buckets, scale),
+  };
+}
+
+export type ActivityPlot = ReturnType<typeof plotReplayActivity>;
+
+export function hasReplayActivity(
+  { marks, navigationMarks, samples }: ActivityPlot,
+  shown: (layer: ActivityLayer) => boolean,
+) {
+  return (
+    (shown('clicks') && marks.length > 0) ||
+    (shown('navigation') && navigationMarks.length > 0) ||
+    ACTIVITY_LAYERS.some(
+      (layer, index) =>
+        shown(layer) && samples.some((sample) => sample.layers[index] > 0),
+    )
+  );
+}
+
+export function activityEntries(
+  plot: ActivityPlot,
+  timeScale: ReplayTimelineScale,
+  shown: Readonly<Record<ActivityLayer, boolean>>,
+) {
+  const entries: { time: number; text: string }[] = [];
+  if (shown.clicks) {
+    for (const mark of plot.marks)
+      entries.push({
+        time: timeScale.positionToTime(mark.from),
+        text: mark.count === 1 ? 'Click' : `${mark.count} clicks`,
+      });
+  }
+  if (shown.navigation) {
+    for (const mark of plot.navigationMarks)
+      entries.push({
+        time: timeScale.positionToTime(mark.from),
+        text: mark.count === 1 ? 'Page change' : `${mark.count} page changes`,
+      });
+  }
+  const descriptions = {
+    mouse: 'Pointer activity',
+    scroll: 'Scroll activity',
+    inputs: 'Input activity',
+  };
+  for (const [index, layer] of ACTIVITY_LAYERS.entries()) {
+    if (!shown[layer]) continue;
+    const peaks = new Map<number, { time: number; height: number }>();
+    for (const sample of plot.samples) {
+      const height = sample.layers[index];
+      if (height <= 0) continue;
+      const bucket = Math.floor(sample.position * 48);
+      if (height > (peaks.get(bucket)?.height ?? 0))
+        peaks.set(bucket, {
+          time: timeScale.positionToTime(sample.position),
+          height,
+        });
+    }
+    for (const { time } of peaks.values())
+      entries.push({ time, text: descriptions[layer] });
+  }
+  return entries;
 }

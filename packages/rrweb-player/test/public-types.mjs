@@ -6,6 +6,10 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
+const vite = resolve(
+  dirname(require.resolve('vite/package.json')),
+  'bin/vite.js',
+);
 const root = fileURLToPath(new URL('..', import.meta.url));
 async function removeGenerated(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -23,10 +27,8 @@ await rm(new URL('../types/', import.meta.url), {
   force: true,
 });
 for (const [command, args] of [
-  [
-    resolve(dirname(require.resolve('vite/package.json')), 'bin/vite.js'),
-    ['build'],
-  ],
+  [vite, ['build']],
+  [vite, ['build', '--mode', 'core']],
   [
     require.resolve('typescript/bin/tsc'),
     [

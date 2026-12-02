@@ -23,6 +23,19 @@ import rrwebPlayer from 'rrweb-player';
 import 'rrweb-player/dist/style.css';
 ```
 
+Replace the default import with `rrweb-player/advanced` for the compact toolbar (`features.toolbar`),
+download menu (`features.download`) or activity graph
+(`features.timeline.activityGraph`). Keep the same stylesheet and set the
+feature options on the player as usual.
+
+```js
+import rrwebPlayer from 'rrweb-player/advanced';
+import 'rrweb-player/dist/style.css';
+```
+
+Both imports support recorded annotations, host markers and selection tracks.
+The browser builds below include the advanced features.
+
 ### 2) Browser Without Bundler (ESM)
 
 ```html

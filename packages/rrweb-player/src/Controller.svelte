@@ -40,24 +40,15 @@
   import { formatTime } from './utils';
   import SeekPreview, { type PreviewTitle } from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
-  import {
-    ACTIVITY_LAYERS,
-    activitySamples,
-    bucketReplayActivity,
-    clickMarks,
-    replayClickTimes,
-    replayNavigationTimes,
-    type TimelineInteraction,
-  } from './timeline-activity';
-  import TimelineActivity, { graphAt, graphHandles } from './components/TimelineActivity.svelte';
+  import type { ActivityPlot, TimelineInteraction } from './timeline-activity';
+  import { graphAt, graphHandles } from './timeline-hit';
   import TimelineMarkers, { markerAt, markersHandle } from './components/TimelineMarkers.svelte';
+  import advanced from './advanced-features';
   import type { TimelineMarker, TimelineMarkerSelection, TimelineMarkerChange, TimelineSelection, TimelineSelectionTrack } from './types';
   import type { ActiveMarker, DisplayTimelineMarker } from './timeline-markers';
   import { canRemove, markerKey, markerLabel, shapeOf, markerItemsOf } from './timeline-markers';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
-  import PlayerToolbar from './components/PlayerToolbar.svelte';
   import { scaleForTimelineIndex } from './recording-timeline';
-  import type { ReplayTimelineScale } from './timeline-scale';
   import {
     activityGraphOption,
     compressionOption,
@@ -72,7 +63,6 @@
     downloadSettings,
     jumpSettings,
     type ToolbarSettings,
-    type ActivityLayer,
     type PlayerControls,
     type PlayerFeatures,
     type PlayerIcons,
@@ -532,66 +522,24 @@
   };
   let recording = { events: replayer.events };
   $: activityDuration = meta.totalTime;
-  $: activityData = activityOption.kind === 'on' ? {
-    buckets: bucketReplayActivity(recording.events, activityDuration),
-    clicks: replayClickTimes(recording.events),
-    navigations: replayNavigationTimes(recording.events),
-  } : undefined;
-  $: activity = activityData ? {
-    kind: 'on' as const,
-    marks: clickMarks(activityData.clicks, scale),
-    navigationMarks: clickMarks(activityData.navigations, scale),
-    samples: activitySamples(activityData.buckets, scale),
-  } : { kind: 'off' as const };
-  type Activity = Omit<Extract<typeof activity, { kind: 'on' }>, 'kind'>;
-  const recorded = (
-    { marks, navigationMarks, samples }: Activity,
-    shown: (layer: ActivityLayer) => boolean,
-  ) =>
-    (shown('clicks') && marks.length > 0) ||
-    (shown('navigation') && navigationMarks.length > 0) ||
-    ACTIVITY_LAYERS.some(
-      (layer, index) =>
-        shown(layer) && samples.some((sample) => sample.layers[index] > 0),
-    );
+  $: wantsActivityGraph = showController && allowedLayers.length > 0;
+  $: activityData = wantsActivityGraph
+    ? advanced?.readReplayActivity(recording.events, activityDuration)
+    : undefined;
+  $: activity = activityData ? advanced?.plotReplayActivity(activityData, scale) : undefined;
   type Graph =
-    | { kind: 'off' | 'no-allowed-layers' | 'nothing-recorded' | 'viewer-hidden' | 'layers-hidden' }
-    | ({ kind: 'visible' } & Activity);
+    | { kind: 'off' | 'nothing-recorded' | 'viewer-hidden' | 'layers-hidden' }
+    | ({ kind: 'visible' } & ActivityPlot);
   $: graph = ((): Graph => {
-    if (activity.kind === 'off') return { kind: 'off' };
-    if (allowedLayers.length === 0) return { kind: 'no-allowed-layers' };
-    if (!recorded(activity, (layer) => allowedLayers.includes(layer)))
+    if (!advanced || !activity) return { kind: 'off' };
+    const { hasReplayActivity } = advanced;
+    if (!hasReplayActivity(activity, (layer) => allowedLayers.includes(layer)))
       return { kind: 'nothing-recorded' };
     if (!activityVisible) return { kind: 'viewer-hidden' };
-    if (!recorded(activity, (layer) => visibleLayers[layer]))
+    if (!hasReplayActivity(activity, (layer) => visibleLayers[layer]))
       return { kind: 'layers-hidden' };
     return { ...activity, kind: 'visible' };
   })();
-  function activityEntries(plot: Activity, timeScale: ReplayTimelineScale, shown: typeof visibleLayers) {
-    const entries: { time: number; text: string }[] = [];
-    if (shown.clicks) {
-      for (const mark of plot.marks)
-        entries.push({ time: timeScale.positionToTime(mark.from), text: mark.count === 1 ? 'Click' : `${mark.count} clicks` });
-    }
-    if (shown.navigation) {
-      for (const mark of plot.navigationMarks)
-        entries.push({ time: timeScale.positionToTime(mark.from), text: mark.count === 1 ? 'Page change' : `${mark.count} page changes` });
-    }
-    const descriptions = { mouse: 'Pointer activity', scroll: 'Scroll activity', inputs: 'Input activity' };
-    for (const [index, layer] of ACTIVITY_LAYERS.entries()) {
-      if (!shown[layer]) continue;
-      const peaks = new Map<number, { time: number; height: number }>();
-      for (const sample of plot.samples) {
-        const height = sample.layers[index];
-        if (height <= 0) continue;
-        const bucket = Math.floor(sample.position * 48);
-        if (height > (peaks.get(bucket)?.height ?? 0))
-          peaks.set(bucket, { time: timeScale.positionToTime(sample.position), height });
-      }
-      for (const { time } of peaks.values()) entries.push({ time, text: descriptions[layer] });
-    }
-    return entries;
-  }
 
   let timelineEntries: { time: number; end?: number; text: string }[] = [];
   $: timelineEntries = showController ? [
@@ -602,7 +550,8 @@
       end: marker.endOffset,
       text: `${markerLabel(marker)}: ${marker.text}`,
     })),
-    ...(graph.kind === 'visible' ? activityEntries(graph, scale, visibleLayers) : []),
+    ...(graph.kind === 'visible' && advanced
+      ? advanced.activityEntries(graph, scale, visibleLayers) : []),
     ...timeline.periods.map(([start, end]) => ({
       time: start - timeline.start,
       end: end - timeline.start,
@@ -611,7 +560,7 @@
   ].sort((a, b) => a.time - b.time) : [];
 
   $: activityPanel =
-    graph.kind !== 'off' && graph.kind !== 'no-allowed-layers' && graph.kind !== 'nothing-recorded';
+    graph.kind !== 'off' && graph.kind !== 'nothing-recorded';
   let currentTime = 0;
   $: {
     dispatch('ui-update-current-time', { payload: currentTime });
@@ -1764,8 +1713,8 @@
             />
           {/each}
         {/if}
-        {#if graph.kind === 'visible'}
-          <TimelineActivity
+        {#if graph.kind === 'visible' && advanced}
+          <svelte:component this={advanced.TimelineActivity}
             {scale}
             samples={graph.samples}
             marks={graph.marks}
@@ -1866,8 +1815,8 @@
         <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
       {/if}
     </div>
-    {#if toolbar.kind === 'compact'}
-      <PlayerToolbar
+    {#if toolbar.kind === 'compact' && advanced}
+      <svelte:component this={advanced.PlayerToolbar}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
         download={downloads}

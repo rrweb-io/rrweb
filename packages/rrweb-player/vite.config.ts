@@ -70,19 +70,34 @@ function viteSvelteDts(): Plugin {
 const sveltePlugins = svelte({
   preprocess: [sveltePreprocess({ typescript: true })],
 }) as Plugin[];
-const baseConfig = config(
-  path.resolve(__dirname, 'src/main.ts'),
-  'rrwebPlayer',
-  {
-    plugins: [viteSvelteDts(), ...sveltePlugins],
+export default defineConfig((env) => {
+  const core = env.mode === 'core';
+  const entry = path.resolve(__dirname, 'src/main.ts');
+  const baseConfig = config(entry, core ? 'rrwebPlayerCore' : 'rrwebPlayer', {
+    plugins: core ? sveltePlugins : [viteSvelteDts(), ...sveltePlugins],
     umdExport: 'default',
-  },
-);
-
-export default defineConfig((env) =>
-  mergeConfig(typeof baseConfig === 'function' ? baseConfig(env) : baseConfig, {
-    resolve: {
-      conditions: [...defaultClientConditions],
+    fileName: core ? 'rrweb-player-core' : undefined,
+    standalone: !core,
+    declarations: !core,
+    bundleStats: !core,
+  });
+  return mergeConfig(
+    typeof baseConfig === 'function' ? baseConfig(env) : baseConfig,
+    {
+      build: core
+        ? { emptyOutDir: false, lib: { entry, cssFileName: 'style-core' } }
+        : {},
+      resolve: {
+        conditions: [...defaultClientConditions],
+        alias: core
+          ? {
+              './advanced-features': path.resolve(
+                __dirname,
+                'src/core-features.ts',
+              ),
+            }
+          : {},
+      },
     },
-  }),
-);
+  );
+});

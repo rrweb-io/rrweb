@@ -25,6 +25,7 @@ window.player = new Player({target:document.querySelector('#player'),props:{even
 }}}}}});
 player.goto(0,false);
 </script></body></html>`;
+const coreHtml = html.replace('/rrweb-player.js', '/rrweb-player-core.js');
 // A host that keeps range markers itself and applies what the player reports.
 const rangesHtml = `<!doctype html><html><head><link rel="stylesheet" href="/style.css"></head>
 <body><div id="player"></div><button id="elsewhere">Elsewhere</button><script type="module">
@@ -126,8 +127,8 @@ const chaptersManyHtml = chaptersHtml
     Array.from({ length: 12 }, (_, i) => ` { id: 's${i}', kind: 'chapter', timeOffset: ${i * 250}, endOffset: ${(i + 1) * 250}, text: 'Step ${i + 1} of the onboarding' },`).join('\n') + "\n { id: 'long', kind: 'chapter', timeOffset: 3000, endOffset: 10000, text: 'Checkout, payment, shipping details and the confirmation email' },");
 const server = createServer(async (request, response) => {
   const file =
-    request.url === '/rrweb-player.js'
-      ? 'rrweb-player.js'
+    request.url === '/rrweb-player.js' || request.url === '/rrweb-player-core.js'
+      ? request.url.slice(1)
       : request.url === '/style.css'
       ? 'style.css'
       : null;
@@ -138,6 +139,8 @@ const server = createServer(async (request, response) => {
   response.end(
     file
       ? await readFile(new URL(`../dist/${file}`, import.meta.url))
+      : request.url === '/core'
+      ? coreHtml
       : request.url === '/ranges'
       ? rangesHtml
       : request.url === '/chapters'
@@ -164,6 +167,7 @@ try {
   for (const name of only) {
     const browser = await engines[name].launch({ headless: true });
     try {
+      await packageEntries(browser);
       await markers(browser, name);
       await namedTracks(browser);
       await ranges(browser);
@@ -175,6 +179,45 @@ try {
   }
 } finally {
   await new Promise((resolve) => server.close(resolve));
+}
+
+async function packageEntries(browser) {
+  const page = await browser.newPage();
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const scripts = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.origin === origin && request.resourceType() === 'script')
+      scripts.push(url.pathname);
+  });
+  try {
+    await page.goto(`${origin}/core`);
+    const recorded = page.getByRole('button', {
+      name: timedMarker('Timeline marker: Recorded'),
+    });
+    await recorded.waitFor();
+    assert.deepEqual(scripts, ['/rrweb-player-core.js']);
+    const errors = await page.evaluate(() =>
+      [{ toolbar: true }, { download: true }, { timeline: { activityGraph: true } }].map((features) => {
+        try {
+          player.$set({ features });
+        } catch (error) {
+          return error.message;
+        }
+      }),
+    );
+    for (const error of errors)
+      assert.match(error, /require rrweb-player\/advanced/);
+    assert.equal(await recorded.count(), 1);
+
+    scripts.length = 0;
+    await page.goto(`${origin}/chapters`);
+    await page.getByRole('button', { name: 'Timeline activity' }).waitFor();
+    await page.locator('.rr-activity').waitFor({ state: 'attached' });
+    assert.deepEqual(scripts, ['/rrweb-player.js']);
+  } finally {
+    await page.close();
+  }
 }
 
 async function markers(browser, name) {
