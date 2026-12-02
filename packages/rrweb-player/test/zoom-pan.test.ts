@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Replayer } from '@rrweb/replay';
 import ZoomPan from '../src/components/ZoomPan.svelte';
+import { zoom } from '../src/zoom';
 
 let frame: HTMLElement;
 let zoomPan: ZoomPan;
@@ -37,6 +38,7 @@ function mount(playing = false) {
   zoomPan = new ZoomPan({
     target: frame,
     props: {
+      zoomModule: zoom,
       frame,
       replay,
       zoom: 2,

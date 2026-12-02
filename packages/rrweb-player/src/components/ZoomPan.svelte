@@ -15,9 +15,8 @@
     onMount,
   } from 'svelte';
   import type { Replayer } from '@rrweb/replay';
-  import defaultModules from '../advanced-features';
   import type { PlayerModules } from '../types';
-  export let zoomModule: PlayerModules['zoom'] = defaultModules.zoom;
+  export let zoomModule: PlayerModules['zoom'] = undefined;
   import type { Playback } from '../utils';
   export let clickToPlay = true;
   export let playback: Playback = 'paused';
