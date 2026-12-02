@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { anchorPosition, observeAnchor } from './popover-position';
+  import { anchorPosition, observeAnchor, overHoverPanel } from './popover-position';
   import { onMount, tick } from 'svelte';
   import ControlIcon from './ControlIcon.svelte';
 
@@ -39,35 +39,12 @@
     if (event.pointerType !== 'mouse' || active.kind === 'pinned') return;
     openAs('hover');
   }
-  // Use pointer coordinates to recognise a crossing between the trigger and panel.
-  function overPopover(event: PointerEvent) {
-    const within = (box: DOMRect) =>
-      event.clientX >= box.left &&
-      event.clientX <= box.right &&
-      event.clientY >= box.top &&
-      event.clientY <= box.bottom;
-    const button = trigger.getBoundingClientRect();
-    if (within(button)) return true;
-    if (!panel) return false;
-    const box = panel.getBoundingClientRect();
-    return (
-      within(box) ||
-      within(
-        new DOMRect(
-          Math.min(button.left, box.left),
-          box.bottom,
-          Math.max(button.right, box.right) - Math.min(button.left, box.left),
-          button.top - box.bottom,
-        ),
-      )
-    );
-  }
   function closeAfterHover(event: PointerEvent) {
     if (
       open &&
       !pinned &&
       event.pointerType === 'mouse' &&
-      !overPopover(event)
+      (!panel || !overHoverPanel(trigger, panel, event))
     )
       close();
   }

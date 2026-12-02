@@ -55,6 +55,13 @@ function button(text: string) {
   if (!found) throw new Error(`Missing marker ${text}`);
   return found;
 }
+function mockHoverPath(trigger: HTMLElement, panel: Element) {
+  vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 70, 20, 10));
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 60, 40));
+}
+const mouseAt = (type: string, clientY: number, clientX = 50) =>
+  new MouseEvent(type, { clientX, clientY, bubbles: type === 'mousemove' });
+
 /** A marker's button, opening the stacks one by one until it shows. */
 async function reach(text: string) {
   const find = () =>
@@ -1288,23 +1295,20 @@ describe('range markers', () => {
         { id: 'b', timeOffset: 2000, endOffset: 5000, text: 'Inner' },
       ]);
       const panel = () => target.querySelector<HTMLElement>('[role="tooltip"]');
-      const fire = (text: string, type: string) =>
-        button(text).dispatchEvent(new MouseEvent(type));
-      // Inner sits in the second row, so its panel above the track lies
-      // past Outer.
-      fire('Inner', 'mouseenter');
+      const inner = button('Inner');
+      const outer = button('Outer');
+      inner.dispatchEvent(mouseAt('mouseenter', 75));
       await tick();
-      fire('Inner', 'mouseleave');
-      fire('Outer', 'mouseenter');
-      fire('Outer', 'mouseleave');
-      panel()!.dispatchEvent(new MouseEvent('mouseenter'));
+      mockHoverPath(inner, panel()!);
+      // The Outer row is on the path from Inner to its tooltip.
+      inner.dispatchEvent(mouseAt('mouseleave', 65));
+      outer.dispatchEvent(mouseAt('mouseenter', 65));
       vi.advanceTimersByTime(1000);
       await tick();
       expect(panel()!.textContent).toContain('Inner');
-      // A pointer that stays on the crossed range shows its own panel.
-      panel()!.dispatchEvent(new MouseEvent('mouseleave'));
-      fire('Outer', 'mouseenter');
-      vi.advanceTimersByTime(300);
+      panel()!.dispatchEvent(mouseAt('mouseenter', 45));
+      panel()!.dispatchEvent(mouseAt('mouseleave', 65, 100));
+      outer.dispatchEvent(mouseAt('mouseenter', 65, 100));
       await tick();
       expect(panel()!.textContent).toContain('Outer');
     } finally {
@@ -2648,8 +2652,9 @@ describe('the panel as the markers change', () => {
       trigger.dispatchEvent(new MouseEvent('mouseenter'));
       await tick();
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
-      trigger.dispatchEvent(new MouseEvent('mouseleave'));
-      dialog()!.dispatchEvent(new MouseEvent('mouseenter'));
+      mockHoverPath(trigger, dialog()!);
+      trigger.dispatchEvent(mouseAt('mouseleave', 65));
+      dialog()!.dispatchEvent(mouseAt('mouseenter', 45));
       vi.advanceTimersByTime(1000);
       await tick();
       expect(dialog()).not.toBeNull();
@@ -2843,18 +2848,54 @@ describe('the panel as the markers change', () => {
           'rr-custom-event__timeline-marker-panel--interactive',
         ),
       ).toBe(true);
-      button('Long note').dispatchEvent(new MouseEvent('mouseleave'));
-      panel()!.dispatchEvent(new MouseEvent('mouseenter'));
+      const trigger = button('Long note');
+      mockHoverPath(trigger, panel()!);
+      trigger.dispatchEvent(mouseAt('mouseleave', 65));
+      document.dispatchEvent(mouseAt('mousemove', 65));
       vi.advanceTimersByTime(1000);
       await tick();
       expect(panel()).not.toBeNull();
-      panel()!.dispatchEvent(new MouseEvent('mouseleave'));
-      vi.advanceTimersByTime(300);
+      panel()!.dispatchEvent(mouseAt('mouseenter', 45));
+      panel()!.dispatchEvent(mouseAt('mouseleave', 65));
+      document.dispatchEvent(mouseAt('mousemove', 65, 100));
       await tick();
       expect(panel()).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('does not open a different track tooltip under a dismissed panel until the pointer moves', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    await mount({
+      features: {
+        timeline: {
+          selectionTracks: [
+            { id: 'upper', label: 'Upper', items: [{ id: 'a', timeOffset: 5000, text: 'First' }] },
+            { id: 'lower', label: 'Lower', items: [{ id: 'b', timeOffset: 5000, text: 'Second' }] },
+          ],
+        },
+      },
+    });
+    const trigger = (id: string) =>
+      target.querySelector<HTMLButtonElement>(`[data-rr-selection-track="${id}"] button`)!;
+    const panel = () => target.querySelector('[role="tooltip"]');
+    trigger('lower').dispatchEvent(mouseAt('mouseenter', 75));
+    await tick();
+    mockHoverPath(trigger('lower'), panel()!);
+    trigger('lower').dispatchEvent(mouseAt('mouseleave', 65));
+    panel()!.dispatchEvent(mouseAt('mouseenter', 45));
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await tick();
+    trigger('upper').dispatchEvent(mouseAt('mouseenter', 45));
+    await tick();
+    expect(panel()).toBeNull();
+
+    document.dispatchEvent(mouseAt('mousemove', 46));
+    trigger('upper').dispatchEvent(mouseAt('mouseenter', 45));
+    await tick();
+    expect(panel()?.textContent).toContain('First');
   });
 
   it('offers the Timeline markers switch only while there are markers', async () => {
@@ -2998,10 +3039,11 @@ describe('removing markers', () => {
       point.dispatchEvent(new MouseEvent('mouseenter'));
       await tick();
       const panel = () => target.querySelector('[role="tooltip"]');
-      point.dispatchEvent(new MouseEvent('mouseleave'));
+      mockHoverPath(point, panel()!);
+      point.dispatchEvent(mouseAt('mouseleave', 65));
       await tick();
       expect(panel()).not.toBeNull();
-      panel()!.dispatchEvent(new MouseEvent('mouseenter'));
+      panel()!.dispatchEvent(mouseAt('mouseenter', 45));
       vi.advanceTimersByTime(1000);
       await tick();
       expect(panel()).not.toBeNull();

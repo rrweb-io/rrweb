@@ -1,5 +1,8 @@
 <script context="module" lang="ts">
   import { pathMatches } from '../timeline-hit';
+
+  // A popup can cross other tracks or reveal a marker beneath it when dismissed.
+  const blocksHover = new WeakMap<Element, (event: MouseEvent) => boolean>();
   /**
    * Whether the markers handle this pointer event, so the track leaves it
    * alone: a press or hover on a marker or its panel, or a drag they follow.
@@ -23,6 +26,7 @@
   import PointMarker from './PointMarker.svelte';
   import RangeMarker from './RangeMarker.svelte';
   import MarkerPanel from './MarkerPanel.svelte';
+  import { overHoverPanel } from './popover-position';
   import { groupTimelineMarkers, markerKey, stackTicks, stackWidth, ticksShown } from '../timeline-markers';
   import SeekPreview from './SeekPreview.svelte';
   import { markerLabel, shapeOf } from '../timeline-markers';
@@ -235,23 +239,40 @@
         scale: typeof positionOf;
       };
   let state: State = { kind: 'preview' };
-  // Track hover and focus independently. The delay lets the pointer cross the gap to the
-  // panel.
   type Pointer =
     | { kind: 'away' }
-    | { kind: 'trigger' | 'panel' | 'dismissed'; key: string }
-    | { kind: 'crossing-gap'; key: string; over: Crossed; timer: ReturnType<typeof setTimeout> };
-  // On the way to a panel the pointer can pass over a range.
-  type Crossed = { kind: 'gap' } | { kind: 'marker'; key: string };
-  const HOLD_MS = 300;
+    | { kind: 'trigger' | 'dismissed'; key: string }
+    | { kind: 'panel'; key: string; at: MousePosition }
+    | { kind: 'crossing-gap'; key: string; trigger: HTMLElement; owner: Element }
+    | { kind: 'dismissed-panel'; key: string; at: MousePosition; owner: Element };
+  type MousePosition = { clientX: number; clientY: number };
   let pointer: Pointer = { kind: 'away' };
   let focus: { kind: 'none' } | { kind: 'marker' | 'dismissed'; key: string } = { kind: 'none' };
-  const pointing = (at: Pointer) => at.kind !== 'away' && at.kind !== 'dismissed';
+  const pointing = (at: Pointer) =>
+    at.kind !== 'away' && at.kind !== 'dismissed' && at.kind !== 'dismissed-panel';
   // Which of the two moved last, and so shows when both are on a marker.
   let lead: 'pointer' | 'focus' = 'pointer';
+  const playerOfLayer = () => layer.closest('.rr-player') ?? layer;
+  function keepHover(event: MouseEvent) {
+    if (pointer.kind === 'dismissed-panel')
+      return pointer.at.clientX === event.clientX && pointer.at.clientY === event.clientY;
+    return pointer.kind === 'crossing-gap' && !!panelElement &&
+      overHoverPanel(pointer.trigger, panelElement, event);
+  }
+  function followPointer(event: MouseEvent) {
+    if (!keepHover(event)) point({ kind: 'away' });
+  }
   function point(next: Pointer) {
-    if (pointer.kind === 'crossing-gap') clearTimeout(pointer.timer);
+    if ('owner' in pointer) {
+      const { owner } = pointer;
+      owner.ownerDocument.removeEventListener('mousemove', followPointer);
+      if (blocksHover.get(owner) === keepHover) blocksHover.delete(owner);
+    }
     pointer = next;
+    if ('owner' in next) {
+      blocksHover.set(next.owner, keepHover);
+      next.owner.ownerDocument.addEventListener('mousemove', followPointer);
+    }
   }
   onDestroy(() => point({ kind: 'away' }));
 
@@ -313,34 +334,23 @@
   $: hovered = shown.kind === 'hover' && !!target;
   $: hoverList = hovered && !!target && target.markers.length > 1;
 
-  function enter(key: string) {
-    // A range in a row above the one whose panel is open lies on the way
-    // up to that panel, so it takes over only after the hold.
-    if (pointer.kind === 'crossing-gap' && rowOf(key) < rowOf(pointer.key)) {
-      const over: Crossed = { kind: 'marker', key };
-      return point({ ...pointer, over, timer: setTimeout(() => hover(key), HOLD_MS) });
+  function enter(key: string, event: MouseEvent) {
+    if (pointer.kind !== 'crossing-gap' || pointer.key !== key) {
+      if (blocksHover.get(playerOfLayer())?.(event)) return;
     }
-    hover(key);
-  }
-  // Point markers sit above every row.
-  const rowOf = (key: string) => {
-    const range = ranges.find((marker) => markerKey(marker) === key);
-    return (range && rangeRows.get(range)) ?? -1;
-  };
-  function hover(key: string) {
     point({ kind: 'trigger', key });
     lead = 'pointer';
   }
-  function leave(key: string) {
-    if (pointer.kind === 'crossing-gap' && pointer.over.kind === 'marker' && pointer.over.key === key)
-      return cross(pointer.key);
-    if (pointer.kind === 'away' || pointer.key !== key) return;
-    // Only a panel the pointer can reach holds it.
-    if (!hovered) return point({ kind: 'away' });
-    cross(key);
-  }
-  function cross(key: string) {
-    point({ kind: 'crossing-gap', key, over: { kind: 'gap' }, timer: setTimeout(() => point({ kind: 'away' }), HOLD_MS) });
+  function leave(key: string, event: MouseEvent) {
+    if (pointer.kind === 'away' || pointer.key !== key || !pointing(pointer)) return;
+    if (hovered && panelElement) {
+      const trigger = triggerOf(key);
+      if (trigger && overHoverPanel(trigger, panelElement, event)) {
+        point({ kind: 'crossing-gap', key, trigger, owner: playerOfLayer() });
+        return;
+      }
+    }
+    point({ kind: 'away' });
   }
   function focusMarker(key: string) {
     // Focus handed back to a dismissed marker keeps its preview closed.
@@ -352,7 +362,10 @@
     if (focus.kind !== 'none' && focus.key === key) focus = { kind: 'none' };
   }
   function clearPreviews() {
-    if (pointer.kind !== 'away') point({ kind: 'dismissed', key: pointer.key });
+    if (pointer.kind === 'panel')
+      point({ kind: 'dismissed-panel', key: pointer.key, at: pointer.at, owner: playerOfLayer() });
+    else if (pointer.kind !== 'away' && pointing(pointer))
+      point({ kind: 'dismissed', key: pointer.key });
     if (focus.kind === 'marker') focus = { kind: 'dismissed', key: focus.key };
   }
 
@@ -792,8 +805,8 @@
             {active}
             {defaultColor}
             on:click={() => activate(group.markers)}
-            on:mouseenter={() => enter(markerKey(group.markers[0]))}
-            on:mouseleave={() => leave(markerKey(group.markers[0]))}
+            on:mouseenter={(event) => enter(markerKey(group.markers[0]), event)}
+            on:mouseleave={(event) => leave(markerKey(group.markers[0]), event)}
             on:focus={() => focusMarker(markerKey(group.markers[0]))}
             on:blur={() => blurMarker(markerKey(group.markers[0]))}
           />
@@ -812,8 +825,8 @@
           {active}
           {defaultColor}
           on:click={() => activate([marker])}
-          on:mouseenter={() => enter(markerKey(marker))}
-          on:mouseleave={() => leave(markerKey(marker))}
+          on:mouseenter={(event) => enter(markerKey(marker), event)}
+          on:mouseleave={(event) => leave(markerKey(marker), event)}
           on:focus={() => focusMarker(markerKey(marker))}
           on:blur={() => blurMarker(markerKey(marker))}
           on:grab={({ detail }) => startAdjust(marker, detail.part, detail.event)}
@@ -867,8 +880,8 @@
         {active}
         {defaultColor}
         on:click={() => activate(group.markers)}
-        on:mouseenter={() => enter(markerKey(group.markers[0]))}
-        on:mouseleave={() => leave(markerKey(group.markers[0]))}
+        on:mouseenter={(event) => enter(markerKey(group.markers[0]), event)}
+        on:mouseleave={(event) => leave(markerKey(group.markers[0]), event)}
         on:focus={() => focusMarker(markerKey(group.markers[0]))}
         on:blur={() => blurMarker(markerKey(group.markers[0]))}
       />
@@ -899,8 +912,17 @@
       on:rename={({ detail }) => dispatch('change', { marker: detail.marker, change: { type: 'rename', id: detail.marker.id, text: detail.text } })}
       on:choose={({ detail }) => choose(detail)}
       on:remove={({ detail }) => dispatch('remove', detail)}
-      on:mouseenter={() => pointing(pointer) && pointer.kind !== 'away' && point({ kind: 'panel', key: pointer.key })}
-      on:mouseleave={() => pointer.kind !== 'away' && leave(pointer.key)}
+      on:mouseenter={(event) => {
+        if (pointer.kind === 'away' || !pointing(pointer)) return;
+        point({ kind: 'panel', key: pointer.key, at: { clientX: event.clientX, clientY: event.clientY } });
+      }}
+      on:mousemove={({ clientX, clientY }) => {
+        if (pointer.kind !== 'panel') return;
+        const { at } = pointer;
+        at.clientX = clientX;
+        at.clientY = clientY;
+      }}
+      on:mouseleave={(event) => pointer.kind !== 'away' && leave(pointer.key, event)}
     />
   {/if}
 </div>

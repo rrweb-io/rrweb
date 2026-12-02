@@ -119,6 +119,7 @@
   aria-label={groupLabel(markers)}
   tabindex={mode === 'list' ? -1 : undefined}
   on:mouseenter
+  on:mousemove
   on:mouseleave
 >
   {#each markers as item (markerKey(item))}
