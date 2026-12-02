@@ -38,6 +38,7 @@
   } from 'svelte';
   import { formatTime, highlightShortcut } from './utils';
   import Switch from './components/Switch.svelte';
+  import { pauseBars, pauseCutouts } from './components/pause-icon';
   import CustomEventMarker from './components/CustomEventMarker.svelte';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import { createTimelineIndex } from './timeline-index';
@@ -947,22 +948,7 @@
             width="16"
             height="16"
           >
-            <path
-              d="M682.65984 128q53.00224 0 90.50112 37.49888t37.49888 90.50112l0
-              512q0 53.00224-37.49888 90.50112t-90.50112
-              37.49888-90.50112-37.49888-37.49888-90.50112l0-512q0-53.00224
-              37.49888-90.50112t90.50112-37.49888zM341.34016 128q53.00224 0
-              90.50112 37.49888t37.49888 90.50112l0 512q0 53.00224-37.49888
-              90.50112t-90.50112
-              37.49888-90.50112-37.49888-37.49888-90.50112l0-512q0-53.00224
-              37.49888-90.50112t90.50112-37.49888zM341.34016 213.34016q-17.67424
-              0-30.16704 12.4928t-12.4928 30.16704l0 512q0 17.67424 12.4928
-              30.16704t30.16704 12.4928 30.16704-12.4928
-              12.4928-30.16704l0-512q0-17.67424-12.4928-30.16704t-30.16704-12.4928zM682.65984
-              213.34016q-17.67424 0-30.16704 12.4928t-12.4928 30.16704l0 512q0
-              17.67424 12.4928 30.16704t30.16704 12.4928 30.16704-12.4928
-              12.4928-30.16704l0-512q0-17.67424-12.4928-30.16704t-30.16704-12.4928z"
-            />
+            <path d={pauseBars + pauseCutouts} />
           </svg>
         {:else}
           <svg

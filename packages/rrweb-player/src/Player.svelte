@@ -14,6 +14,7 @@
     type Playback,
   } from './utils';
   import Controller from './Controller.svelte';
+  import { pauseBars } from './components/pause-icon';
   import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type { PlayerFeatures, JumpEvent } from './features';
@@ -402,7 +403,12 @@
     }
   }
   .rr-player__play-overlay > button {
-    padding: 8px 12px;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: 50px;
+    block-size: 48px;
+    padding: 0;
     border: 0;
     border-radius: 8px;
     background: #222;
@@ -502,8 +508,15 @@
       <div class="rr-player__play-overlay">
         <button type="button" tabindex={showController ? -1 : undefined}
           aria-label={paused ? 'Play' : 'Pause'} on:click={playFromOverlay}
-          >{paused ? '▶︎' : 'Ⅱ'}</button
         >
+          {#if paused}
+            ▶︎
+          {:else}
+            <svg width="32" height="32" viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true">
+              <path d={pauseBars} />
+            </svg>
+          {/if}
+        </button>
       </div>
     {/if}
     <div role="status" aria-live="polite" aria-atomic="true">
