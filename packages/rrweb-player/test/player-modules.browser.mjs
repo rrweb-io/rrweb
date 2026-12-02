@@ -320,6 +320,68 @@ async function verify(browser, available) {
       });
     }
 
+    if (available.includes('toolbar')) {
+      await page.evaluate((flags) => {
+        const features = featuresFor({ flags, download: true });
+        features.timeline.markers = {
+          items: [
+            {
+              id: 'chapter',
+              kind: 'chapter',
+              text: 'Start',
+              timeOffset: 0,
+              endOffset: 6000,
+            },
+          ],
+          kinds: { chapter: { label: 'Chapters', display: 'chapter' } },
+        };
+        window.player = mount({ features });
+      }, available);
+      await toolbar.waitFor();
+      const controller = replay.locator('.rr-controller');
+      const height = () =>
+        controller.evaluate((el) => el.getBoundingClientRect().height);
+      const fullHeight = await height();
+      const hidden = Object.fromEntries(
+        [
+          'play',
+          'jump',
+          'time',
+          'speed',
+          'settings',
+          'activityGraph',
+          'download',
+          'fullscreen',
+          'zoom',
+        ].map((name) => [name, false]),
+      );
+      await page.evaluate((controls) => player.$set({ controls }), hidden);
+      await toolbar.waitFor({ state: 'detached' });
+      await slider.waitFor();
+      assert.equal(fullHeight - (await height()), 44);
+      assert.equal(
+        await graph.count(),
+        Number(available.includes('activityGraph')),
+      );
+      assert.equal(
+        await replay
+          .getByRole('button', {
+            name: /Activity graph|Timeline activity|Chapters/,
+          })
+          .count(),
+        0,
+      );
+      await page.evaluate((controls) => player.$set({ controls }), {
+        ...hidden,
+        play: true,
+      });
+      await toolbar
+        .getByRole('button', { name: 'Play', exact: true })
+        .waitFor();
+      assert.equal(await height(), fullHeight);
+      await page.evaluate(() => player.$destroy());
+    }
+
     const hasTracks = await page.evaluate((flags) => {
       window.player = mount();
       if (typeof player.setTimelineMarkers !== 'function') return false;

@@ -71,6 +71,9 @@
   export let features: PlayerFeatures = {};
   export let modules: PlayerModules = defaultModules;
   export let toolbar: ToolbarSettings = { kind: 'classic' };
+  let toolbarVisible = true;
+  export let controllerHeight = 80;
+  $: controllerHeight = (toolbar.kind === 'compact' && !toolbarVisible ? 36 : 80) + markerDepth;
   $: downloads = downloadSettings(features?.download);
   export let playerElement: HTMLElement;
   $: jumpOptions = jumpSettings(features?.jump);
@@ -233,7 +236,7 @@
   $: chapterTitleSettings = markerSetting.kind === 'on' ? markerSetting.option.chapterTitles : undefined;
 
   /* Extra controller height in pixels, including space above and below the track. */
-  export let markerDepth = 0;
+  let markerDepth = 0;
   let rowsDepth = 0;
   let markerAbove = 0;
   let trackStack: HTMLDivElement | undefined;
@@ -1412,7 +1415,7 @@
 
   .rr-controller {
     width: 100%;
-    height: calc(80px + var(--rr-marker-depth, 0px));
+    height: var(--rr-controller-height);
     background: #fff;
     display: flex;
     flex-direction: column;
@@ -1640,7 +1643,7 @@
 </style>
 
 {#if showController}
-  <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} bind:this={controls} style:--rr-marker-depth={hasMarkerLayer || selectionMode.kind === 'tracks' ? `${markerDepth}px` : undefined} style:--rr-marker-rows-depth={hasMarkerLayer ? `${rowsDepth}px` : undefined} style:--rr-marker-above={hasMarkerLayer ? `${markerAbove}px` : undefined}>
+  <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} style:--rr-controller-height={controllerHeight + 'px'} bind:this={controls} style:--rr-marker-depth={hasMarkerLayer || selectionMode.kind === 'tracks' ? `${markerDepth}px` : undefined} style:--rr-marker-rows-depth={hasMarkerLayer ? `${rowsDepth}px` : undefined} style:--rr-marker-above={hasMarkerLayer ? `${markerAbove}px` : undefined}>
     <div
       class="rr-timeline"
       role="group"
@@ -1819,6 +1822,7 @@
     </div>
     {#if toolbar.kind === 'compact' && modules.toolbar}
       <svelte:component this={modules.toolbar}
+        bind:visible={toolbarVisible}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
         download={downloads}
