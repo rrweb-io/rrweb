@@ -1137,14 +1137,14 @@ describe('range markers', () => {
     wide();
     const bar = button('Short');
     const handles = bar.parentElement!.querySelectorAll(
-      '.rr-custom-event__edge',
+      '.rr-custom-event__stretch',
     );
     expect(handles).toHaveLength(2);
-    pointer('pointerdown', 112, bar);
-    pointer('pointerup', 112);
+    pointer('pointerdown', 104, bar);
+    pointer('pointerup', 104);
     expect(selected.map((selection) => selection.id)).toEqual(['short']);
-    pointer('pointerdown', 120, handles[1]);
-    pointer('pointerup', 220);
+    pointer('pointerdown', 112, handles[1]);
+    pointer('pointerup', 212);
     expect(changes).toEqual([
       { type: 'adjust', id: 'short', timeOffset: 1000, endOffset: 2020 },
     ]);

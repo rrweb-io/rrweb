@@ -25,6 +25,7 @@
   import { onMount, onDestroy, beforeUpdate, afterUpdate, createEventDispatcher, tick } from 'svelte';
   import PointMarker from './PointMarker.svelte';
   import RangeMarker from './RangeMarker.svelte';
+  import { POINT_HANDLE_OFFSET_PX, POINT_HANDLE_WIDTH_PX, type MarkerEdge } from './MarkerHandles.svelte';
   import MarkerPanel from './MarkerPanel.svelte';
   import { overHoverPanel } from './popover-position';
   import { groupTimelineMarkers, markerKey, stackTicks, stackWidth, ticksShown } from '../timeline-markers';
@@ -125,21 +126,23 @@
       sameLine(list[index + 1], group) ? (list[index + 1].position - group.position) * at.pixels / 100 : Infinity,
     )));
   $: hitWidths = hitWidthsOf(groups, track, active);
-  const MIN_BAR_PX = 8;
-  // Editable bars need room for two 8px handles and a separate move target.
-  const MIN_EDITABLE_BAR_PX = 24;
+  const MIN_BAR_PX = POINT_HANDLE_OFFSET_PX * 2;
   const canMove = (marker: DisplayTimelineMarker, permissions: EditPermissions) =>
     allowsEdit(marker, permissions) && marker.movable !== false;
   // A stretch of a row, in percent of the timeline.
   type Slot = { start: number; end: number };
-  type RangeLayout = { row: number; span: Slot; movable: boolean };
+  type Bar = Slot & { pointSized: boolean };
+  type RangeLayout = { row: number; bar: Bar; movable: boolean };
   // Where a bar is drawn: at least its minimum width, ending inside the
   // timeline, so one at or past the end still shows there. Without a
   // layout, bars have no minimum width.
-  function drawnSpan(start: number, end: number, at: TrackWidth, movable: boolean): Slot {
-    const minWidth = movable ? MIN_EDITABLE_BAR_PX : MIN_BAR_PX;
-    const drawnEnd = Math.max(end, start + (at.kind === 'measured' ? (minWidth / at.pixels) * 100 : 0));
-    return drawnEnd <= 100 ? { start, end: drawnEnd } : { start: Math.max(0, 100 - (drawnEnd - start)), end: 100 };
+  function drawnSpan(start: number, end: number, at: TrackWidth): Bar {
+    const minWidth = at.kind === 'measured' ? (MIN_BAR_PX / at.pixels) * 100 : 0;
+    const pointSized = at.kind === 'measured' && end - start <= minWidth;
+    const drawnEnd = Math.max(end, start + minWidth);
+    return drawnEnd <= 100
+      ? { start, end: drawnEnd, pointSized }
+      : { start: Math.max(0, 100 - (drawnEnd - start)), end: 100, pointSized };
   }
   // Point markers placed with the ranges hold their slots in the first row,
   // so a range that would cover one takes a row below. Rows depend on the
@@ -149,11 +152,14 @@
     const rows = new Map<DisplayTimelineMarker, RangeLayout>();
     for (const marker of [...list].sort((a, b) => a.timeOffset - b.timeOffset)) {
       const movable = canMove(marker, permissions);
-      const span = drawnSpan(within(place(marker.timeOffset)), within(place(marker.endOffset!)), at, movable);
-      const free = taken.findIndex((row) => row.every((other) => other.end <= span.start || other.start >= span.end));
+      const bar = drawnSpan(within(place(marker.timeOffset)), within(place(marker.endOffset!)), at);
+      // Outside handles must stay clear of other markers on the same row.
+      const handleSpace = movable && bar.pointSized && at.kind === 'measured' ? (POINT_HANDLE_WIDTH_PX / at.pixels) * 100 : 0;
+      const slot = { start: bar.start - handleSpace, end: bar.end + handleSpace };
+      const free = taken.findIndex((row) => row.every((other) => other.end <= slot.start || other.start >= slot.end));
       const row = free === -1 ? taken.push([]) - 1 : free;
-      taken[row].push(span);
-      rows.set(marker, { row, span, movable });
+      taken[row].push(slot);
+      rows.set(marker, { row, bar, movable });
     }
     return rows;
   }
@@ -582,7 +588,7 @@
     hideGhost();
     if (at.kind === 'at') begin({ kind: 'create', grab: at.percent }, at.percent, event);
   }
-  function startAdjust(marker: DisplayTimelineMarker, part: 'start' | 'end' | 'bar', event: PointerEvent) {
+  function startAdjust(marker: DisplayTimelineMarker, part: MarkerEdge | 'bar', event: PointerEvent) {
     // Within the timeline, so a range the host set past the end resizes to
     // the part the recording covers.
     const start = within(positionOf(marker.timeOffset));
@@ -813,13 +819,14 @@
       {/each}
       {#each [...rangeRows] as [marker, layout] (markerKey(marker))}
         {@const adjusting = drawn.kind === 'adjust' && drawn.key === markerKey(marker) ? drawn : undefined}
-        {@const span = adjusting
-          ? drawnSpan(adjusting.positions[0], adjusting.positions[1], track, layout.movable)
-          : layout.span}
+        {@const bar = adjusting
+          ? drawnSpan(adjusting.positions[0], adjusting.positions[1], track)
+          : layout.bar}
         <RangeMarker
           {marker}
-          start={span.start}
-          end={span.end}
+          start={bar.start}
+          end={bar.end}
+          pointSized={bar.pointSized}
           top={(adjusting?.row ?? layout.row) * ROW_PX + 2}
           movable={layout.movable}
           removable={canRemove(marker, removable)}

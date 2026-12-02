@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
+  import MarkerHandles, { type MarkerEdge } from './MarkerHandles.svelte';
   import { groupLabel, isActive, markerAccessibleName, markerKey, markerTimeDescription, stackTicks, stackWidth, ticksShown, shortcutsOf } from '../timeline-markers';
   import type { ActiveMarker, TimelineMarkerGroup } from '../timeline-markers';
 
@@ -37,8 +38,7 @@
   $: layout = fit(group.markers, hitWidth, active);
   $: ticks = stackTicks(group.markers, layout.tickCount, active);
   $: more = layout.counted ? group.markers.length - ticks.length : 0;
-  const edges = ['start', 'end'] as const;
-  const dispatch = createEventDispatcher<{ grab: { part: typeof edges[number] | 'bar'; event: PointerEvent } }>();
+  const dispatch = createEventDispatcher<{ grab: { part: MarkerEdge | 'bar'; event: PointerEvent } }>();
 </script>
 
 <div
@@ -79,36 +79,12 @@
     {/if}
   </button>
   {#if adjustable}
-    {#each edges as part}
-      <span
-        class="rr-custom-event__stretch rr-custom-event__stretch--{part}"
-        aria-hidden="true"
-        on:pointerdown={(event) => dispatch('grab', { part, event })}
-      />
-    {/each}
+    <MarkerHandles outside grab={(part, event) => dispatch('grab', { part, event })} />
   {/if}
 </div>
 
 <style>
-  .rr-custom-event__stretch {
-    position: absolute;
-    top: 50%;
-    width: 5px;
-    height: 12px;
-    margin-top: -6px;
-    border: 1px solid var(--rr-muted, #6b7280);
-    border-radius: 2px;
-    background: var(--rr-surface, #fff);
-    cursor: ew-resize;
-    touch-action: pan-y;
-    opacity: 0;
-    z-index: 2;
-  }
-  .rr-custom-event__stretch--start { right: calc(50% + 4px); }
-  .rr-custom-event__stretch--end { left: calc(50% + 4px); }
   .rr-custom-event.rr-custom-event--movable { cursor: grab; touch-action: pan-y; }
-  .rr-custom-event-container:hover .rr-custom-event__stretch,
-  .rr-custom-event-container:focus-within .rr-custom-event__stretch { opacity: 1; }
   .rr-custom-event-container {
     position: absolute;
     top: calc(100% + var(--rr-marker-gap));

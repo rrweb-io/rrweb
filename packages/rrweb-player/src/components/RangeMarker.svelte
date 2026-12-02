@@ -1,5 +1,6 @@
 <script lang="ts">
   import { afterUpdate, createEventDispatcher } from 'svelte';
+  import MarkerHandles, { type MarkerEdge } from './MarkerHandles.svelte';
   import { isActive, markerAccessibleName, markerKey, textOn, shortcutsOf } from '../timeline-markers';
   import type { ActiveMarker, DisplayTimelineMarker } from '../timeline-markers';
 
@@ -12,6 +13,7 @@
   export let active: ActiveMarker;
   export let defaultColor: string;
   export let movable: boolean;
+  export let pointSized: boolean;
   export let removable = false;
   export let renamable = false;
 
@@ -30,11 +32,10 @@
     const next = drawn === 'unknown' ? textOn(color, surface) : drawn;
     if (next !== tone) tone = next;
   });
-  const EDGES = ['start', 'end'] as const;
   const dispatch = createEventDispatcher<{
-    grab: { part: 'start' | 'end' | 'bar'; event: PointerEvent };
+    grab: { part: MarkerEdge | 'bar'; event: PointerEvent };
   }>();
-  function grab(part: 'start' | 'end' | 'bar', event: PointerEvent) {
+  function grab(part: MarkerEdge | 'bar', event: PointerEvent) {
     if (movable) dispatch('grab', { part, event });
   }
 </script>
@@ -77,14 +78,7 @@
     <span bind:this={surfaceProbe} class="rr-custom-event__surface" aria-hidden="true" />
   </button>
   {#if movable}
-    {#each EDGES as edge}
-      <!-- The range button provides the keyboard target for the pointer handles. -->
-      <span
-        class="rr-custom-event__edge rr-custom-event__edge--{edge}"
-        aria-hidden="true"
-        on:pointerdown={(event) => grab(edge, event)}
-      />
-    {/each}
+    <MarkerHandles outside={pointSized} {grab} />
   {/if}
 </div>
 
@@ -147,17 +141,4 @@
   }
   .rr-custom-event__surface { display: none; color: var(--rr-surface, #fff); }
   .rr-custom-event__range-title--dark { color: #1a1a1a; text-shadow: none; }
-
-  .rr-custom-event__edge {
-    position: absolute;
-    top: -3px;
-    width: min(8px, 33.333%);
-    height: calc(100% + 6px);
-    cursor: ew-resize;
-    touch-action: pan-y;
-    z-index: 1;
-  }
-  /* Inside the bar, so the ends of ranges that meet never overlap. */
-  .rr-custom-event__edge--start { left: 0; }
-  .rr-custom-event__edge--end { right: 0; }
 </style>

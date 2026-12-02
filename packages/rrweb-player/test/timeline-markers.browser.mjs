@@ -634,8 +634,8 @@ async function namedTracks(browser) {
     assert.ok(Math.abs((cart.x - after.x) / after.width - 0.3) > 0.05, 'the fixture has a compressed interval');
     assert.ok(Math.abs(cart.x - (timeout.x + timeout.width / 2)) <= 1, 'the same timestamp aligns across rows');
     const confirmation = row('pages').getByRole('button', { name: /^Page views: Confirmation/ });
-    assert.ok((await confirmation.boundingBox()).width < 24, 'a read-only range keeps its compact bar');
-    assert.equal(await row('pages').locator('.rr-custom-event__edge').count(), 0);
+    assert.ok((await confirmation.boundingBox()).width <= 9, 'a read-only range keeps its compact bar');
+    assert.equal(await row('pages').locator('.rr-custom-event__edge, .rr-custom-event__stretch').count(), 0);
     const errorMark = row('errors').getByRole('button', { name: /^Errors: Timeout/ });
     await errorMark.click();
     assert.equal(await page.evaluate(() => player.getReplayer().getCurrentTime()), 3000);
@@ -655,7 +655,7 @@ async function namedTracks(browser) {
     assert.ok((await note.boundingBox()).x < noteBox.x, 'the host applies the range edit in the same row');
 
     const shortNote = lane.getByRole('button', { name: /^Notes: Short note/ });
-    const startHandle = shortNote.locator('..').locator('.rr-custom-event__edge--start');
+    const startHandle = shortNote.locator('..').locator('.rr-custom-event__stretch--start');
     assert.equal(await startHandle.count(), 1);
     await dragHorizontally(page, startHandle, -20);
     const { id, timeOffset, endOffset } = await page.evaluate(() => window.lastNoteChange);
@@ -848,26 +848,35 @@ async function ranges(browser) {
   assert.equal(changes[0].id, 'meetA');
   near(changes[0].endOffset, 4000);
 
-  // Shrink a range to a sliver, then drag its end back out. Its center is
-  // still the move target, and resizing keeps the start at the stored time.
+  // Narrow the in-bar handles first, then switch to point handles when the
+  // bar reaches its minimum width. Dragging an end keeps the start time.
   await page.evaluate(() => {
     changes.length = 0;
     setItems([{ id: 'short', timeOffset: 5000, endOffset: 6000, text: 'Short' }]);
   });
   const short = page.getByRole('button', { name: timedMarker('Timeline marker: Short') });
-  const shortEnd = short.locator('..').locator('.rr-custom-event__edge--end');
-  await dragHorizontally(page, shortEnd, x(5100) - x(6000));
-  const shrunk = (await state()).changes[0];
+  const shortRange = short.locator('..');
+  const insideEnd = shortRange.locator('.rr-custom-event__edge--end');
+  const outsideEnd = shortRange.locator('.rr-custom-event__stretch--end');
+  await dragHorizontally(page, insideEnd, x(5000) + 16 - x(6000));
+  assert.ok((await insideEnd.boundingBox()).width < 8, 'in-bar handles narrow with the range');
+  assert.equal(await outsideEnd.count(), 0);
+  await dragHorizontally(page, insideEnd, -13);
+  const shrunk = (await state()).changes[1];
   assert.equal(shrunk.timeOffset, 5000);
   assert.ok(shrunk.endOffset > shrunk.timeOffset);
-  near(shrunk.endOffset, 5100);
+  assert.ok((await short.boundingBox()).width <= 9, 'a tiny range keeps its compact bar');
+  assert.equal(await insideEnd.count(), 0);
   await short.hover();
   assert.equal(await short.evaluate((el) => getComputedStyle(el).cursor), 'grab');
-  assert.equal(await shortEnd.count(), 1, 'the end handle is available even on a short range');
-  await dragHorizontally(page, shortEnd, x(7000) - x(5100));
-  const expanded = (await state()).changes[1];
+  assert.equal(await outsideEnd.evaluate((el) => getComputedStyle(el).opacity), '1');
+  const rangeBox = await short.boundingBox();
+  assert.ok((await outsideEnd.boundingBox()).x >= rangeBox.x + rangeBox.width - 0.5);
+  await dragHorizontally(page, outsideEnd, x(7000) - x(shrunk.endOffset));
+  const expanded = (await state()).changes[2];
   assert.equal(expanded.timeOffset, 5000);
   near(expanded.endOffset, 7000);
+  assert.equal(await insideEnd.count(), 1, 'the wider range uses its in-bar handles again');
 
   await page.evaluate(() => {
     selections.length = 0;
