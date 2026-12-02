@@ -516,9 +516,10 @@ only to markers.
 ### Named selection tracks
 
 Set `features.timeline.selectionTracks` to show separate rows for your data.
-The array sets the row order. Each row has a label to the left and uses the
-same time scale as the scrubber. Offsets are milliseconds from recording
-start.
+The array sets the row order, and each track requires a `label`. A nonempty
+array automatically adds a left-hand column for the labels. The labels stay
+visible while the tracks are shown. All rows share the scrubber's time scale.
+Offsets are milliseconds from recording start.
 
 ```ts
 features: {
@@ -559,7 +560,7 @@ that track from the scrubber.
 
 Track IDs must be unique within the player. Item IDs must be unique within
 their track. If you also pass `selection`, `selectionTracks` takes precedence.
-An empty array displays zero tracks.
+An empty array hides the tracks and their label column.
 
 ### Kinds of markers
 
