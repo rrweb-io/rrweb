@@ -78,7 +78,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('preserves the public constructor and component methods', async () => {
+it('keeps the public API working through a proxy', async () => {
   const target = document.createElement('div');
   document.body.append(target);
   const props = { events: recording(), autoPlay: false, width: 800 };
@@ -87,26 +87,24 @@ it('preserves the public constructor and component methods', async () => {
     props,
     data: { ...props, width: 720 },
   });
+  // Vue wraps a player kept in component state like this.
+  const player = new Proxy(instance, {});
+  const width = () =>
+    target.querySelector<HTMLElement>('.rr-player')?.style.width;
+  const onTime = vi.fn();
 
-  try {
-    expect(instance).toBeInstanceOf(PublicPlayer);
-    expect(target.querySelector<HTMLElement>('.rr-player')?.style.width).toBe(
-      '720px',
-    );
-    expect(instance.getMetaData().totalTime).toBe(10000);
-    const unsubscribe = instance.$on('test', vi.fn());
-    unsubscribe();
-
-    instance.$set({ width: 640 });
-    await tick();
-    expect(target.querySelector<HTMLElement>('.rr-player')?.style.width).toBe(
-      '640px',
-    );
-  } finally {
-    instance.$destroy();
-    expect(target.childElementCount).toBe(0);
-    target.remove();
-  }
+  expect(player).toBeInstanceOf(PublicPlayer);
+  expect(width()).toBe('720px');
+  player.addEventListener('ui-update-current-time', onTime);
+  player.goto(4000, false);
+  await tick();
+  expect(onTime).toHaveBeenLastCalledWith({ payload: 4000 });
+  player.$set({ width: 640 });
+  await tick();
+  expect(width()).toBe('640px');
+  player.$destroy();
+  expect(target.childElementCount).toBe(0);
+  target.remove();
 });
 
 describe('player annotations', () => {

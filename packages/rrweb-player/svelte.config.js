@@ -6,6 +6,8 @@ const config = {
   compilerOptions: {
     // Preserve the constructor and imperative API exposed by rrweb-player.
     compatibility: { componentApi: 4 },
+    // Build elements without innerHTML, which a page can forbid for strings.
+    fragments: 'tree',
   },
 };
 

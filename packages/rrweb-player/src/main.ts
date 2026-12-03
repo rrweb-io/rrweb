@@ -1,28 +1,27 @@
 import _Player from './Player.svelte';
-import { asClassComponent } from 'svelte/legacy';
-import type { Component, SvelteComponent } from 'svelte';
-import type { RRwebPlayerExpose, RRwebPlayerOptions } from './types';
+import { createClassComponent } from 'svelte/legacy';
+import type { Component } from 'svelte';
+import type { RRwebPlayerOptions } from './types';
 
-type Props = RRwebPlayerOptions['props'];
+export class Player {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  [method: string]: any;
 
-type PlayerInstance = SvelteComponent<Props, Record<string, CustomEvent>> &
-  Omit<RRwebPlayerExpose, '$set'>;
-
-// Keep Player on the prototype chain when Svelte mounts the component.
-const PlayerComponent: new (options: RRwebPlayerOptions) => PlayerInstance =
-  asClassComponent(_Player as unknown as Component<Props>);
-
-export class Player extends PlayerComponent {
   constructor(
     options: {
       // for compatibility
       data?: RRwebPlayerOptions['props'];
     } & RRwebPlayerOptions,
   ) {
-    super({
+    const component = createClassComponent({
+      component: _Player as unknown as Component,
       target: options.target,
       props: options.data || options.props,
     });
+    // Bound, so they also work through a proxy such as Vue's reactive state.
+    for (const name of [...Object.keys(component), '$set', '$on', '$destroy'])
+      if (typeof component[name] === 'function')
+        this[name] = component[name].bind(component);
   }
 }
 
