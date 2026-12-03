@@ -126,7 +126,8 @@ describe('@rrweb/browser-client event startup', () => {
         queuedFrom: (window as any).__queuedFrom as number,
         queuedUntil: (window as any).__queuedUntil as number,
         storedSequenceId: sessionStorage.getItem(
-          'rrweb-browser-client-sequence-id',
+          'rrweb-browser-client-sequence-id:' +
+            sessionStorage.getItem('rrweb-browser-client-recording-id'),
         ),
       }));
       const isAddedEvent = (event: { type: number; data: { tag?: string } }) =>

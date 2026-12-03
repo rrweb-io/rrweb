@@ -3,6 +3,7 @@ import { getRecordSequentialIdPlugin } from '@rrweb/rrweb-plugin-sequential-id-r
 
 import { EventType } from '@rrweb/types';
 import type {
+  RecordPlugin,
   annotationData,
   annotationEvent,
   customEvent,
@@ -63,7 +64,7 @@ let defaultClientConfig: clientConfig = {
   includePii: false,
 };
 const sessionStorageName = 'rrweb-browser-client-recording-id';
-const sequenceStorageName = 'rrweb-browser-client-sequence-id';
+const sequenceStoragePrefix = 'rrweb-browser-client-sequence-id:';
 const wsLimit = 10e5; // this is approximate and depends on the browser, also on how unicode is encoded (we are comparing against the length of a javascript string)
 const wsReadyStateOpen = 1; // WebSocket.OPEN
 const fallbackPostDelay = 5 * 1000;
@@ -127,21 +128,30 @@ export function stop(resetRecordingId: boolean) {
   }
 }
 
-// Numbers the recording's events from 0. The next number is stored beside the
-// recording id, so a page load in the same tab carries on from where the last
-// page stopped.
+// Numbers a recording's events from 0. The next number is stored under the
+// recording's id, so a page load in the same tab carries on from where the
+// last page stopped, and a different recording in the tab counts from 0.
 //
 // Recording metadata takes no number: the server keeps it apart from the
 // recording's events, so numbering it would leave a gap among them.
-const newSequence = () =>
-  getRecordSequentialIdPlugin({
-    key: 'sequenceId',
-    start: 0,
-    storageKey: sequenceStorageName,
-    skip: (event) =>
-      event.type === EventType.Custom && event.data.tag === 'recording-meta',
-  });
-let sequence = newSequence();
+let sequence: { recordingId: string; plugin: RecordPlugin } | undefined;
+
+function sequenceFor(recordingId: string): RecordPlugin {
+  if (sequence?.recordingId !== recordingId) {
+    sequence = {
+      recordingId,
+      plugin: getRecordSequentialIdPlugin({
+        key: 'sequenceId',
+        start: 0,
+        storageKey: sequenceStoragePrefix + recordingId,
+        skip: (event) =>
+          event.type === EventType.Custom &&
+          event.data.tag === 'recording-meta',
+      }),
+    };
+  }
+  return sequence.plugin;
+}
 
 /**
  * Serializes an event for sending. The recorder runs the sequence plugin, so
@@ -157,13 +167,16 @@ function serialize(event: eventWithTime | customEventWithTime): string {
     return JSON.stringify(event);
   }
   const copy = { ...event };
-  return JSON.stringify(sequence.eventProcessor?.(copy) ?? copy);
+  return JSON.stringify(sequence?.plugin.eventProcessor?.(copy) ?? copy);
 }
 
 function removeRecordingId(): void {
-  sequence = newSequence();
+  sequence = undefined;
   try {
-    sessionStorage.removeItem(sequenceStorageName);
+    const recordingId = sessionStorage.getItem(sessionStorageName);
+    if (recordingId) {
+      sessionStorage.removeItem(sequenceStoragePrefix + recordingId);
+    }
     sessionStorage.removeItem(sessionStorageName);
   } catch {
     // Ignore environments without sessionStorage, such as SSR.
@@ -355,7 +368,6 @@ export function start(
   }
 
   const configEmit = recordOptions.emit;
-  recordOptions.plugins = [...(recordOptions.plugins ?? []), sequence];
 
   const recordingId = getSetRecordingId();
   if (!recordingId) {
@@ -368,6 +380,11 @@ export function start(
     );
     return;
   }
+
+  recordOptions.plugins = [
+    ...(recordOptions.plugins ?? []),
+    sequenceFor(recordingId),
+  ];
 
   const initialPayload: nameValues = {
     domain: document.location.hostname || document.location.href.split('?')[0], // latter is for debugging (e.g. a file:// url)

@@ -860,6 +860,29 @@ describe('@rrweb/browser-client sequence ids across reconnects', () => {
     ]);
   });
 
+  it('counts each recording in the tab from 0, and carries on when one comes back', async () => {
+    const recordingIdName = 'rrweb-browser-client-recording-id';
+    const first = await startNumbered();
+    first.emit(event(2));
+    expect(numbered(first.socket.sent)).toEqual([
+      [1, 0],
+      [2, 1],
+    ]);
+    const firstId = sessionStorage.getItem(recordingIdName)!;
+
+    // The recording id changes without stop(true), which would have reset
+    // the count.
+    sessionStorage.setItem(recordingIdName, 'another-recording');
+    const second = await startClient();
+    second.socket.reopen();
+    expect(numbered(second.socket.sent)).toEqual([[1, 0]]);
+
+    sessionStorage.setItem(recordingIdName, firstId);
+    const back = await startClient();
+    back.socket.reopen();
+    expect(numbered(back.socket.sent)).toEqual([[1, 2]]);
+  });
+
   it('numbers every event once, with no gap, across a drop, a POST and stop()', async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
     vi.stubGlobal('fetch', fetchMock);
