@@ -12,8 +12,9 @@ type Options = Pick<SequentialIdOptions, 'key'> & {
   warnOnMissingId: boolean;
 };
 
-const defaultOptions: Options = {
+const defaultOptions: Options & { start: number } = {
   key: '_sid',
+  start: 1,
   warnOnMissingId: true,
 };
 
@@ -23,7 +24,6 @@ export const getReplaySequentialIdPlugin: (
   const { key, start, warnOnMissingId } = options
     ? Object.assign({}, defaultOptions, options)
     : defaultOptions;
-  const maxFirstId = start ?? 1;
   let currentId: number | undefined;
 
   return {
@@ -31,11 +31,11 @@ export const getReplaySequentialIdPlugin: (
       if (key in event) {
         const id = (event as unknown as Record<string, number>)[key];
         if (currentId === undefined) {
-          if (id <= maxFirstId) {
+          if (id <= start) {
             currentId = id + 1;
           } else {
             console.error(
-              `[sequential-id-plugin]: expect the first id to be at most "${maxFirstId}", but got "${id}"`,
+              `[sequential-id-plugin]: expect the first id to be at most "${start}", but got "${id}"`,
             );
           }
         } else if (id !== currentId) {

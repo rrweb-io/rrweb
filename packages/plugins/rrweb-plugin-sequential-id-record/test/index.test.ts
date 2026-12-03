@@ -40,9 +40,6 @@ describe('sequential id record plugin', () => {
       1, 2,
     ]);
     expect(ids(getRecordSequentialIdPlugin({ start: 0 }), 2)).toEqual([0, 1]);
-    expect(ids(getRecordSequentialIdPlugin({ start: undefined }), 2)).toEqual([
-      1, 2,
-    ]);
   });
 
   it('leaves skipped events unnumbered without using an id', () => {

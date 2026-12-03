@@ -19,8 +19,9 @@ export type SequentialIdOptions = {
   skip?: (event: eventWithTime) => boolean;
 };
 
-const defaultOptions: SequentialIdOptions = {
+const defaultOptions: SequentialIdOptions & { start: number } = {
   key: '_sid',
+  start: 1,
 };
 
 export const PLUGIN_NAME = 'rrweb/sequential-id@1';
@@ -31,7 +32,7 @@ export const getRecordSequentialIdPlugin: (
   const _options = options
     ? Object.assign({}, defaultOptions, options)
     : defaultOptions;
-  let next = _options.start ?? 1;
+  let next = _options.start;
 
   return {
     name: PLUGIN_NAME,
