@@ -154,20 +154,22 @@ function sequenceFor(recordingId: string): RecordPlugin {
 }
 
 /**
- * Serializes an event for sending. The recorder runs the sequence plugin, so
- * its events arrive numbered in the order the recording's events are sent.
- * Timestamps cannot give that order: events share them, and a retried upload
- * can reach the server after newer events.
+ * Gives an event its number unless it has one. The recorder runs the sequence
+ * plugin, so its events arrive numbered in the order the recording's events
+ * are sent. Timestamps cannot give that order: events share them, and a
+ * retried upload can reach the server after newer events.
  *
  * The close event and events queued before the recorder was ready never pass
  * through the recorder, so they take their number from the same plugin here.
+ *
+ * A recorder given a `packFn` emits a packed string, numbered before packing.
  */
-function serialize(event: eventWithTime | customEventWithTime): string {
-  if ('sequenceId' in event) {
-    return JSON.stringify(event);
+function numbered<T extends eventWithTime | customEventWithTime>(event: T): T {
+  if (typeof event !== 'object' || 'sequenceId' in event) {
+    return event;
   }
-  const copy = { ...event };
-  return JSON.stringify(sequence?.plugin.eventProcessor?.(copy) ?? copy);
+  sequence?.plugin.eventProcessor?.(event as eventWithTime);
+  return event;
 }
 
 function removeRecordingId(): void {
@@ -381,11 +383,6 @@ export function start(
     return;
   }
 
-  recordOptions.plugins = [
-    ...(recordOptions.plugins ?? []),
-    sequenceFor(recordingId),
-  ];
-
   const initialPayload: nameValues = {
     domain: document.location.hostname || document.location.href.split('?')[0], // latter is for debugging (e.g. a file:// url)
     includePii: Boolean(includePii), // tell server not to store IP addresses or user agents
@@ -412,6 +409,12 @@ export function start(
   if (activeStop) {
     stop(false);
   }
+  // After the teardown above: a recording being replaced numbers its close
+  // event from its own count.
+  recordOptions.plugins = [
+    ...(recordOptions.plugins ?? []),
+    sequenceFor(recordingId),
+  ];
 
   let ws: Websocket | undefined;
   let wsRejected = false;
@@ -549,10 +552,12 @@ export function start(
     },
   };
   // metadata event should be the first seen server side
-  buffer.add(serialize(metaEvent));
+  buffer.add(JSON.stringify(numbered(metaEvent)));
 
   const emitEvent = (event: eventWithTime) => {
     recorderEmitted = true;
+    // before the caller's emit, so it sees the number that is uploaded
+    numbered(event);
     if (!ws) {
       // don't make a connection until rrweb starts (looks at document.readyState and waits for DOMContentLoaded or load)
       connect();
@@ -581,7 +586,7 @@ export function start(
       metaData.referrer = document.referrer; // could potentially contain PII
     }
 
-    const eventStr = serialize(event);
+    const eventStr = JSON.stringify(event);
     // TODO: add browser native compression
     if (eventStr.length > wsLimit) {
       // Assuming wsLimit is a defined constant, and eventStr.length is intended.
@@ -662,7 +667,7 @@ export function start(
         payload: {},
       },
     };
-    const closeStr = serialize(closeEvent);
+    const closeStr = JSON.stringify(numbered(closeEvent));
     if (ws && ws.readyState === wsReadyStateOpen && !wsRejected) {
       const socket = ws;
       drain(buffer).forEach((eventStr) => socket.send(eventStr));

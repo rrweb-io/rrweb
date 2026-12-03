@@ -883,6 +883,51 @@ describe('@rrweb/browser-client sequence ids across reconnects', () => {
     expect(numbered(back.socket.sent)).toEqual([[1, 2]]);
   });
 
+  it('numbers the close event of a replaced recording from its own count', async () => {
+    const recordingIdName = 'rrweb-browser-client-recording-id';
+    const { client, socket } = await startNumbered();
+
+    sessionStorage.setItem(recordingIdName, 'another-recording');
+    client.start({
+      serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+      publicApiKey: 'public_key_rr_test',
+    });
+    mockState.emit!(event(1));
+    const next = mockState.sockets[1];
+    next.reopen();
+
+    expect(numbered(socket.sent)).toEqual([
+      [1, 0],
+      ['close-temporary', 1],
+    ]);
+    expect(numbered(next.sent)).toEqual([[1, 0]]);
+  });
+
+  it("gives the caller's emit the number that is uploaded", async () => {
+    const seen: unknown[] = [];
+    sessionStorage.clear();
+    vi.useFakeTimers();
+    vi.resetModules();
+    mockState.sockets = [];
+    const client = await import('../src/index');
+    client.start({
+      serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+      publicApiKey: 'public_key_rr_test',
+      emit: (emitted) => seen.push(emitted),
+    });
+    mockState.emit!(event(1));
+    mockState.sockets[0].reopen();
+
+    expect(seen).toMatchObject([{ sequenceId: 0 }]);
+    expect(numbered(mockState.sockets[0].sent)).toEqual([[1, 0]]);
+  });
+
+  it('uploads a packed event as the recorder emitted it', async () => {
+    const { emit, socket } = await startNumbered();
+    emit('packed-event' as unknown as ReturnType<typeof event>);
+    expect(socket.sent.at(-1)).toBe(JSON.stringify('packed-event'));
+  });
+
   it('numbers every event once, with no gap, across a drop, a POST and stop()', async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
     vi.stubGlobal('fetch', fetchMock);
