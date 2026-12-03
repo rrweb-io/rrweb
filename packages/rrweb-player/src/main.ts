@@ -4,8 +4,15 @@ import type { Component } from 'svelte';
 import type { RRwebPlayerOptions } from './types';
 
 export class Player {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  /* eslint-disable @typescript-eslint/no-explicit-any */
   [method: string]: any;
+  declare $set: (props: Record<string, any>) => void;
+  declare $on: (
+    type: string,
+    callback: ((event: any) => void) | null | undefined,
+  ) => () => void;
+  declare $destroy: () => void;
+  /* eslint-enable @typescript-eslint/no-explicit-any */
 
   constructor(
     options: {

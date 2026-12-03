@@ -508,6 +508,112 @@ describe('player annotations', () => {
     expect(target.querySelector('.rr-player__caption')).toBeNull();
   });
 
+  const fakeFrames = () =>
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'Date',
+        'performance',
+      ],
+    });
+  const recordTimes = (player: Player) => {
+    const times: number[] = [];
+    player.addEventListener(
+      'ui-update-current-time',
+      ({ payload }: { payload: number }) => times.push(payload),
+    );
+    return times;
+  };
+
+  it.each([1, 8])(
+    'updates the controls about 30 times a second and pauses at the exact time (%s x)',
+    async (speed) => {
+      fakeFrames();
+      const player = await mount({ speed });
+      const times = recordTimes(player);
+      const onProgress = vi.fn();
+      player.addEventListener('ui-update-progress', onProgress);
+      const exact = () => player.getReplayer().getCurrentTime();
+      const frame = async () => {
+        vi.advanceTimersToNextFrame();
+        await tick();
+      };
+      player.play();
+      for (let i = 0; i < 60; i++) await frame();
+      expect(times.length).toBeGreaterThanOrEqual(25);
+      expect(times.length).toBeLessThanOrEqual(35);
+      expect(onProgress).toHaveBeenCalledTimes(times.length);
+
+      // Pause on a frame the controls skipped.
+      if (times.at(-1) === exact()) await frame();
+      expect(times.at(-1)).toBeLessThan(exact());
+      player.pause();
+      await tick();
+      expect(times.at(-1)).toBe(exact());
+
+      const play = vi.spyOn(player.getReplayer(), 'play');
+      player.play();
+      expect(play).toHaveBeenCalledWith(times.at(-1));
+    },
+  );
+
+  // One of these ends on a frame the controls skip.
+  it.each([6990, 7010])(
+    'shows the end of the recording before it finishes (%s ms)',
+    async (end) => {
+      fakeFrames();
+      const events = recording();
+      events.at(-1)!.timestamp = start + end;
+      const player = await mount({ events });
+      const times = recordTimes(player);
+      let shown: number | undefined;
+      player.addEventListener('finish', () => (shown = times.at(-1)));
+      player.goto(6965, true);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(shown).toBeGreaterThanOrEqual(end);
+    },
+  );
+
+  it('keeps the update rate when a range callback starts playback again', async () => {
+    fakeFrames();
+    const player = await mount();
+    const times = recordTimes(player);
+    player.playRange(0, 64, false, () => player.goto(64, true));
+    await vi.advanceTimersByTimeAsync(1000);
+    await tick();
+    expect(times.length).toBeGreaterThanOrEqual(25);
+    expect(times.length).toBeLessThanOrEqual(38);
+  });
+
+  it('shows a seek while playback is stalled', async () => {
+    const player = await mount();
+    vi.spyOn(player.getReplayer(), 'isStalled').mockReturnValue(true);
+    const onTime = vi.fn();
+    player.addEventListener('ui-update-current-time', onTime);
+    player.play();
+    player.goto(4000);
+    await tick();
+    expect(onTime).toHaveBeenLastCalledWith({ payload: 4000 });
+    player.playRange(6000, 8000);
+    await tick();
+    expect(onTime).toHaveBeenLastCalledWith({ payload: 6000 });
+  });
+
+  it('shows the restart of a range that loops at the end of the recording', async () => {
+    fakeFrames();
+    const player = await mount();
+    const times = recordTimes(player);
+    player.playRange(9000, 10000, true);
+    await vi.advanceTimersByTimeAsync(1300);
+    await tick();
+    const restart = times.lastIndexOf(9000);
+    expect(times[restart - 1]).toBeGreaterThan(9900);
+    expect(times.at(-1)).toBeGreaterThan(9200);
+  });
+
   it('agrees with seeking after appending a caption at a queued timestamp', async () => {
     vi.useFakeTimers({
       toFake: [
