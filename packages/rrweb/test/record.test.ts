@@ -964,6 +964,97 @@ describe('record', function (this: ISuite) {
     expect(JSON.stringify(styleAfter[0])).toContain('rgb(9, 9, 9)');
   });
 
+  it('defers a due checkout until the frozen queue has fully drained', async () => {
+    await ctx.page.evaluate(() => {
+      const { record, freezePage } = (window as unknown as IWindow).rrweb;
+      const style = document.createElement('style');
+      style.id = 'deferred-sheet';
+      document.head.appendChild(style);
+      record({
+        emit: (window as unknown as IWindow).emit,
+        checkoutEveryNms: 1,
+      });
+      freezePage();
+      const sheet = (
+        document.getElementById('deferred-sheet') as HTMLStyleElement
+      ).sheet!;
+      sheet.insertRule('body { color: rgb(7, 7, 7); }', 0);
+      sheet.insertRule('div { color: rgb(8, 8, 8); }', 0);
+    });
+    await ctx.page.waitForTimeout(10);
+
+    await ctx.page.evaluate(() => {
+      document.body.click();
+    });
+    await waitForRAF(ctx.page);
+
+    const fullSnapshots = ctx.events.filter(
+      (e) => e.type === EventType.FullSnapshot,
+    );
+    expect(fullSnapshots.length).toBeGreaterThanOrEqual(2);
+
+    let lastFullSnapshot = -1;
+    ctx.events.forEach((e, i) => {
+      if (e.type === EventType.FullSnapshot) lastFullSnapshot = i;
+    });
+    const styleAfterSnapshot = ctx.events.some(
+      (e, i) =>
+        i > lastFullSnapshot &&
+        e.type === EventType.IncrementalSnapshot &&
+        e.data.source === IncrementalSource.StyleSheetRule,
+    );
+    expect(styleAfterSnapshot).toBe(false);
+
+    const styleEvents = ctx.events.filter(
+      (e) =>
+        e.type === EventType.IncrementalSnapshot &&
+        e.data.source === IncrementalSource.StyleSheetRule,
+    );
+    expect(styleEvents.length).toEqual(2);
+  });
+
+  it('defers a checkout triggered by a pass-through event while still frozen', async () => {
+    await ctx.page.evaluate(() => {
+      const { record, freezePage } = (window as unknown as IWindow).rrweb;
+      const style = document.createElement('style');
+      style.id = 'frozen-passthrough-sheet';
+      document.head.appendChild(style);
+      record({
+        emit: (window as unknown as IWindow).emit,
+        checkoutEveryNth: 1,
+      });
+      freezePage();
+      (
+        document.getElementById('frozen-passthrough-sheet') as HTMLStyleElement
+      ).sheet!.insertRule('body { color: rgb(5, 5, 5); }', 0);
+      customElements.define('x-frozen-probe', class extends HTMLElement {});
+    });
+    await waitForRAF(ctx.page);
+
+    const snapshotsWhileFrozen = ctx.events.filter(
+      (e) => e.type === EventType.FullSnapshot,
+    );
+    expect(snapshotsWhileFrozen.length).toEqual(1);
+
+    await ctx.page.evaluate(() => {
+      document.body.click();
+    });
+    await waitForRAF(ctx.page);
+
+    let lastFullSnapshot = -1;
+    ctx.events.forEach((e, i) => {
+      if (e.type === EventType.FullSnapshot) lastFullSnapshot = i;
+    });
+    expect(lastFullSnapshot).toBeGreaterThan(0);
+    const styleAfterSnapshot = ctx.events.some(
+      (e, i) =>
+        i > lastFullSnapshot &&
+        e.type === EventType.IncrementalSnapshot &&
+        e.data.source === IncrementalSource.StyleSheetRule,
+    );
+    expect(styleAfterSnapshot).toBe(false);
+  });
+
   describe('loading stylesheets', () => {
     let server: Server;
     let serverURL: string;

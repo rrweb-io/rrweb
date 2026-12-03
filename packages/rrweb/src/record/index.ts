@@ -48,19 +48,28 @@ let wrappedEmit!: (e: eventWithoutTime, isCheckout?: boolean) => void;
 let takeFullSnapshot!: (isCheckout?: boolean) => void;
 let canvasManager!: CanvasManager;
 let recording = false;
-let frozen = false;
-const frozenEventQueue: eventWithTime[] = [];
+let frozen: boolean | null = false;
+const frozenEventQueue: eventWithoutTime[] = [];
+let checkoutDeferred = false;
 
 function unfreezeEmit() {
-  frozen = false;
-  // unfreeze mutations first as they might have adds that need
-  // to be referenced by canvas or frozenEventQueue
-  for (const buf of mutationBuffers) {
-    buf.unfreeze();
+  frozen = null;
+  try {
+    // unfreeze mutations first as they might have adds that need
+    // to be referenced by canvas or frozenEventQueue
+    for (const buf of mutationBuffers) {
+      buf.unfreeze();
+    }
+    canvasManager.unfreeze();
+    while (frozen === null && frozenEventQueue.length) {
+      wrappedEmit(frozenEventQueue.shift()!);
+    }
+  } finally {
+    if (frozen === null) frozen = false;
   }
-  canvasManager.unfreeze();
-  while (frozenEventQueue.length) {
-    wrappedEmit(frozenEventQueue.shift()!);
+  if (!frozen && checkoutDeferred) {
+    checkoutDeferred = false;
+    takeFullSnapshot(true);
   }
 }
 
@@ -200,19 +209,19 @@ function record<T = eventWithTime>(
     return e as unknown as T;
   };
   wrappedEmit = (r: eventWithoutTime, isCheckout?: boolean) => {
-    const e = r as eventWithTime;
-    e.timestamp = nowTimestamp();
     if (frozen) {
-      if (isUserInteraction(e)) {
+      if (isUserInteraction(r)) {
         unfreezeEmit();
-      } else if (queueWhileFrozen(e)) {
-        frozenEventQueue.push(e);
+      } else if (queueWhileFrozen(r)) {
+        frozenEventQueue.push(r);
         return;
       } else {
         // pass through i.e. emit Custom events / annotations immediately
         // event though frozen
       }
     }
+    const e = r as eventWithTime;
+    e.timestamp = nowTimestamp();
 
     if (inEmittingFrame) {
       emit?.(eventProcessor(e), isCheckout);
@@ -245,7 +254,11 @@ function record<T = eventWithTime>(
         checkoutEveryNms &&
         e.timestamp - lastFullSnapshotEvent.timestamp > checkoutEveryNms;
       if (exceedCount || exceedTime) {
-        takeFullSnapshot(true);
+        if (frozen !== false) {
+          checkoutDeferred = true;
+        } else {
+          takeFullSnapshot(true);
+        }
       }
     }
   };
@@ -595,6 +608,9 @@ function record<T = eventWithTime>(
     });
 
     const init = () => {
+      frozen = false;
+      frozenEventQueue.length = 0;
+      checkoutDeferred = false;
       takeFullSnapshot();
       handlers.push(observe(document));
       recording = true;
@@ -651,6 +667,9 @@ function record<T = eventWithTime>(
       shadowDomManager.reset();
       canvasManager.reset();
       recording = false;
+      frozen = false;
+      frozenEventQueue.length = 0;
+      checkoutDeferred = false;
       unregisterErrorHandler();
     };
   } catch (error) {
