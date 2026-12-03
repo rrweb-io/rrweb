@@ -3,16 +3,20 @@
  */
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
+import type { elementNode, serializedNodeWithId } from '@rrweb/types';
 
 import snapshot, {
   _isBlockedElement,
   ignoreAttribute,
   serializeNodeWithId,
 } from '../src/snapshot';
-import { elementNode, serializedNodeWithId } from '../src/types';
+import type { MaskInputOptions } from '../src/types';
 import { Mirror, absolutifyURLs } from '../src/utils';
 
-const serializeNode = (node: Node): serializedNodeWithId | null => {
+const serializeNode = (
+  node: Node,
+  maskInputOptions: MaskInputOptions = {},
+): serializedNodeWithId | null => {
   return serializeNodeWithId(node, {
     doc: document,
     mirror: new Mirror(),
@@ -24,6 +28,7 @@ const serializeNode = (node: Node): serializedNodeWithId | null => {
     inlineStylesheet: true,
     maskTextFn: undefined,
     maskInputFn: undefined,
+    maskInputOptions,
     slimDOMOptions: {},
   });
 };
@@ -276,6 +281,33 @@ describe('form', () => {
       },
     });
     expect(sel?.childNodes).toEqual([]); // shouldn't be stored in childNodes while in transit
+  });
+
+  it.each([
+    'current-password',
+    'new-password',
+    'section-login current-password',
+  ] as const satisfies readonly AutoFill[])(
+    'masks a text input with autocomplete="%s"',
+    (autocomplete) => {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.autocomplete = autocomplete;
+      input.value = 'hunter2';
+
+      const serialized = serializeNode(input, { password: true }) as elementNode;
+      expect(serialized.attributes.value).toBe('*******');
+    },
+  );
+
+  it('does not mask an ordinary text input', () => {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.autocomplete = 'username';
+    input.value = 'hunter2';
+
+    const serialized = serializeNode(input, { password: true }) as elementNode;
+    expect(serialized.attributes.value).toBe('hunter2');
   });
 });
 

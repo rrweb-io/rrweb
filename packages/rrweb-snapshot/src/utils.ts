@@ -369,19 +369,34 @@ export function isNodeMetaEqual(a: serializedNode, b: serializedNode): boolean {
 /**
  * Get the type of an input element.
  * This takes care of the case where a password input is changed to a text input.
- * In this case, we continue to consider this of type password, in order to avoid leaking sensitive data
- * where passwords should be masked.
+ * Autocomplete hints also identify password and one-time-code fields rendered as text inputs.
+ * These inputs continue to use password masking to avoid leaking sensitive data.
  */
 export function getInputType(element: HTMLElement): Lowercase<string> | null {
   // when omitting the type of input element(e.g. <input />), the type is treated as text
   const type = (element as HTMLInputElement).type;
 
-  return element.hasAttribute('data-rr-is-password')
-    ? 'password'
-    : type
-    ? // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-      toLowerCase(type)
-    : null;
+  // We set this attribute to identify password fields when the tyoe might have changed to text
+  if (element.hasAttribute('data-rr-is-password')) {
+    return 'password';
+  }
+
+  // Autocomplete attribute can signify this is a password field
+  if (element.tagName === 'INPUT') {
+    const autocomplete = element.getAttribute('autocomplete');
+    const sensitiveTokens = ['current-password', 'new-password'];
+    if (
+      autocomplete &&
+      autocomplete
+        .toLowerCase()
+        .split(/\s+/)
+        .some((token) => sensitiveTokens.includes(token))
+    ) {
+      return 'password';
+    }
+  }
+
+  return type ? toLowerCase(type) : null;
 }
 
 /**
