@@ -40,6 +40,9 @@ describe('sequential id record plugin', () => {
       1, 2,
     ]);
     expect(ids(getRecordSequentialIdPlugin({ start: 0 }), 2)).toEqual([0, 1]);
+    expect(ids(getRecordSequentialIdPlugin({ start: undefined }), 2)).toEqual([
+      1, 2,
+    ]);
   });
 
   it('leaves skipped events unnumbered without using an id', () => {
@@ -58,6 +61,23 @@ describe('sequential id record plugin', () => {
     expect(ids(getRecordSequentialIdPlugin(options), 2)).toEqual([3, 4]);
     items.delete('seq');
     expect(ids(getRecordSequentialIdPlugin(options), 2)).toEqual([0, 1]);
+  });
+
+  it('repeats ids on the next page load when storage cannot be written', () => {
+    const items = stubStorage();
+    const options = { start: 0, storageKey: 'seq' };
+    expect(ids(getRecordSequentialIdPlugin(options), 2)).toEqual([0, 1]);
+    vi.stubGlobal('sessionStorage', {
+      getItem: (name: string) => items.get(name) ?? null,
+      setItem: () => {
+        throw new Error('quota');
+      },
+    });
+    const plugin = getRecordSequentialIdPlugin(options);
+    expect(ids(plugin, 2)).toEqual([2, 3]);
+    stubStorage(items);
+    // the stored number is stale, so a later page reuses 2 and 3
+    expect(ids(getRecordSequentialIdPlugin(options), 2)).toEqual([2, 3]);
   });
 
   it('keeps counting in memory when storage throws', () => {

@@ -8,7 +8,6 @@ type Options = Omit<SequentialIdOptions, 'storageKey' | 'skip'> & {
 
 const defaultOptions: Options = {
   key: '_sid',
-  start: 1,
   warnOnMissingId: true,
 };
 
@@ -18,7 +17,7 @@ export const getReplaySequentialIdPlugin: (
   const { key, start, warnOnMissingId } = options
     ? Object.assign({}, defaultOptions, options)
     : defaultOptions;
-  let currentId = start;
+  let currentId = start ?? 1;
 
   return {
     handler(event: eventWithTime) {
