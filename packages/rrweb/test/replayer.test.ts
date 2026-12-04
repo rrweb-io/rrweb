@@ -34,6 +34,7 @@ import styleDeclarationMissingRuleEvents from './events/style-declaration-missin
 import documentReplacementEvents from './events/document-replacement';
 import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
+import autocompleteMutationEvents from './events/autocomplete-mutation';
 import { ReplayerEvents } from '@rrweb/types';
 
 interface ISuite {
@@ -305,6 +306,38 @@ describe('replayer', function () {
     expect(actionLength).toEqual(0);
     expect(currentTime).toEqual(2500);
     expect(currentState).toEqual('paused');
+  });
+
+  [true, false].forEach((useVirtualDom) => {
+    it(`keeps autocomplete off on replayed fields (virtual dom: ${useVirtualDom})`, async () => {
+      await page.evaluate(`
+        events = ${JSON.stringify(autocompleteMutationEvents)};
+        const { Replayer } = rrweb;
+        var replayer = new Replayer(events, { useVirtualDom: ${useVirtualDom} });
+      `);
+      const replayAt = (time: number) =>
+        page.evaluate(`
+          replayer.pause(${time});
+          [...replayer.iframe.contentDocument.querySelectorAll('form, input, textarea')]
+            .map((el) => [el.localName, el.getAttribute('autocomplete'), el.title]);
+        `);
+
+      expect(await replayAt(150)).toEqual([
+        ['form', 'off', ''], // present in fixture
+        ['input', 'off', ''], // artificially set by rebuild.ts
+        ['textarea', 'off', ''], // artificially set by rebuild.ts
+      ]);
+      expect(await replayAt(250)).toEqual([
+        ['form', 'on', ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
+      expect(await replayAt(350)).toEqual([
+        ['form', null, ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
+    });
   });
 
   it('can fast forward past StyleSheetRule changes on virtual elements', async () => {
