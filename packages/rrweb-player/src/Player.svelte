@@ -29,7 +29,22 @@
   // color of inactive periods indicator
   export let inactiveColor: NonNullable<RRwebPlayerOptions['props']['inactiveColor']> = '#D4D4D4';
 
+  export let showSkipIndicator: NonNullable<RRwebPlayerOptions['props']['showSkipIndicator']> = false;
   let replayer: Replayer;
+  // Pausing or stalling can suspend a skip without another skip-start on resume. Read both machines.
+  let skipping = false;
+  const syncSkip = () => {
+    const state = replayer.service.state;
+    skipping = replayer.speedService.state.matches('skipping') &&
+      !state.matches('paused') && !state.matches('stalled');
+  };
+  $: if (replayer) {
+    replayer.off('state-change', syncSkip);
+    if (showSkipIndicator) {
+      syncSkip();
+      replayer.on('state-change', syncSkip);
+    }
+  }
   let captionText: string | undefined;
 
   export const getMirror = () => replayer.getMirror();
@@ -55,6 +70,8 @@
   $: playerStyle = inlineCss({
     width: `${width}px`,
     height: `${height + (showController ? controllerHeight : 0)}px`,
+    '--rr-timeline-marker-panel-width': `${Math.min(280, width * 0.7)}px`,
+    '--rr-timeline-marker-panel-height': `${Math.max(48, height - 32)}px`,
   });
 
   const updateScale = (
@@ -192,6 +209,7 @@
   });
 
   onDestroy(() => {
+    replayer?.off('state-change', syncSkip);
     fullscreenListener && fullscreenListener();
   });
 </script>
@@ -209,6 +227,32 @@
 
   .rr-player__viewport {
     position: relative;
+  }
+
+  .rr-player__skip-indicator {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 15%);
+    pointer-events: none;
+  }
+
+  .rr-player__skip-indicator > span {
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #222;
+    color: #fff;
+    font: 32px/1 system-ui, sans-serif;
+  }
+
+  .rr-player__skip-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .rr-player__caption {
@@ -253,11 +297,19 @@
   class="rr-player"
   bind:this={player}
   style={playerStyle}
-  style:--rr-timeline-marker-panel-width={`${Math.min(280, width * 0.7)}px`}
-  style:--rr-timeline-marker-panel-height={`${Math.max(48, height - 32)}px`}
 >
   <div class="rr-player__viewport" {style}>
     <div class="rr-player__frame" bind:this={frame} {style} />
+    {#if showSkipIndicator}
+      {#if skipping}
+        <div class="rr-player__skip-indicator" aria-hidden="true">
+          <span>⏩︎</span>
+        </div>
+      {/if}
+      <div class="rr-player__skip-status" role="status">
+        {skipping ? 'Skipping inactivity' : ''}
+      </div>
+    {/if}
     <div role="status" aria-live="polite" aria-atomic="true">
       {#if captionText !== undefined}
         <div class="rr-player__caption">{captionText}</div>

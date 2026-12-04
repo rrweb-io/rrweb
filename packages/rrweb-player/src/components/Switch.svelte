@@ -64,7 +64,12 @@
 </style>
 
 <div class="switch">
-  <input type="checkbox" {id} bind:checked />
+  <input
+    type="checkbox"
+    {id}
+    {checked}
+    on:change={(event) => (checked = event.currentTarget.checked)}
+  />
   <label for={id} />
   <span class="label">{label}</span>
 </div>
