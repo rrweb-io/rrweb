@@ -633,14 +633,20 @@
   /** The moments a gesture covers, as [start, end] milliseconds. */
   function times(operation: Operation, at: number): [number, number] {
     if (operation.kind === 'move') {
-      // The range keeps its duration and stays within the recording, also
-      // where the compressed timeline draws idle time narrower. A range the
-      // host set past the end moves as the part the recording covers.
-      const total = timeOf(100);
-      const start = Math.min(operation.marker.timeOffset, total);
-      const end = Math.min(operation.marker.endOffset ?? operation.marker.timeOffset, total);
-      const shift = Math.max(-start, Math.min(total - end, timeOf(at) - timeOf(operation.grab)));
-      return [start + shift, end + shift];
+      // The bar slides with the pointer and stays within the timeline. Where
+      // the compressed timeline draws idle time narrower, its duration changes
+      // with what it covers. A range the host set past the end moves as the
+      // part the recording covers.
+      const start = within(positionOf(operation.marker.timeOffset));
+      const end = within(positionOf(operation.marker.endOffset ?? operation.marker.timeOffset));
+      const shift = Math.max(-start, Math.min(100 - end, at - operation.grab));
+      if (operation.marker.endOffset === undefined) {
+        const time = timeOf(start + shift);
+        return [time, time];
+      }
+      // At least a millisecond long, so rounding leaves a range.
+      const from = Math.min(timeOf(start + shift), timeOf(100) - 1);
+      return [from, Math.max(timeOf(end + shift), from + 1)];
     }
     const from = operation.kind === 'create' ? operation.grab : operation.fixed;
     const to = operation.kind === 'resize' ? within(at + operation.offset) : at;

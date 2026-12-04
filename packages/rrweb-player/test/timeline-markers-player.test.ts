@@ -1410,7 +1410,7 @@ describe('range markers', () => {
 });
 
 describe('moving a range on the compressed timeline', () => {
-  it('keeps its duration where idle time is drawn narrower', async () => {
+  it('slides with the pointer where idle time is drawn narrower', async () => {
     const move = (at: number): eventWithTime =>
       ({
         type: EventType.IncrementalSnapshot,
@@ -1461,12 +1461,128 @@ describe('moving a range on the compressed timeline', () => {
         bubbles: true,
       }),
     );
+    const place = () => {
+      const { left, width } = bar.parentElement!.style;
+      return [parseFloat(left), parseFloat(width)];
+    };
+    const [left, width] = place();
+    markerLayer().dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: 500,
+        button: 0,
+        bubbles: true,
+      }),
+    );
+    await tick();
+    expect(place()[0]).toBeCloseTo(left - 20);
+    expect(place()[1]).toBeCloseTo(width);
     markerLayer().dispatchEvent(
       new PointerEvent('pointerup', { clientX: 500, button: 0, bubbles: true }),
     );
     expect(changes).toHaveLength(1);
-    expect(changes[0].endOffset - changes[0].timeOffset).toBe(500);
-    expect(changes[0].timeOffset).toBeLessThan(9000);
+    // The same width covers more time in the idle stretch.
+    expect(changes[0].endOffset - changes[0].timeOffset).toBeGreaterThan(500);
+  });
+});
+
+describe('moving a range while the activity overview changes', () => {
+  it('drops the drag, as the timeline under it changed', async () => {
+    const onMarkerChange = vi.fn();
+    const overview = {
+      version: 1 as const,
+      startTime: start,
+      durationMs: 10000,
+      buckets: [],
+      clicks: [],
+      navigations: [],
+    };
+    const features = (idlePeriods: [number, number][]) => ({
+      timeline: {
+        compressInactive: true,
+        activityGraph: { overview: { ...overview, idlePeriods } },
+        markers: {
+          items: [
+            { id: 'r', timeOffset: 1000, endOffset: 2000, text: 'Range' },
+          ],
+          onMarkerChange,
+        },
+      },
+    });
+    await mount({ features: features([]) });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      width: 1000,
+      top: 0,
+      height: 20,
+    } as DOMRect);
+    const pointer = (type: string, clientX: number, on: EventTarget) =>
+      on.dispatchEvent(
+        new PointerEvent(type, { clientX, button: 0, bubbles: true }),
+      );
+    const drag = async (change: () => void) => {
+      pointer('pointerdown', 150, button('Range'));
+      pointer('pointermove', 300, markerLayer());
+      await tick();
+      change();
+      await tick();
+      pointer('pointerup', 250, markerLayer());
+      await tick();
+    };
+    await drag(() => {});
+    expect(onMarkerChange).toHaveBeenCalledTimes(1);
+    await drag(() => player.$set({ features: features([[3000, 9000]]) }));
+    expect(onMarkerChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('moving a short range', () => {
+  it('reports at least a millisecond, also against the end of the recording', async () => {
+    const changes: { timeOffset: number; endOffset: number }[] = [];
+    await mount({
+      features: {
+        timeline: {
+          markers: {
+            items: [
+              {
+                id: 'short',
+                timeOffset: 5000.5,
+                endOffset: 5000.9,
+                text: 'Short',
+              },
+            ],
+            onMarkerChange: (change: {
+              timeOffset: number;
+              endOffset: number;
+            }) => changes.push(change),
+          },
+        },
+      },
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      width: 1000,
+      top: 0,
+      height: 20,
+    } as DOMRect);
+    for (const clientX of [200, 1000]) {
+      button('Short').dispatchEvent(
+        new PointerEvent('pointerdown', {
+          clientX: 500,
+          button: 0,
+          bubbles: true,
+        }),
+      );
+      markerLayer().dispatchEvent(
+        new PointerEvent('pointerup', { clientX, button: 0, bubbles: true }),
+      );
+      await tick();
+    }
+    expect(
+      changes.map(({ timeOffset, endOffset }) => [timeOffset, endOffset]),
+    ).toEqual([
+      [2001, 2002],
+      [9999, 10000],
+    ]);
   });
 });
 
@@ -4485,6 +4601,73 @@ describe('the selection add-on', () => {
     });
     press('Delete', note);
     expect(onRemove.mock.calls).toEqual([[{ id: 'shared' }]]);
+  });
+
+  it('shows the seek line over the rows and their markers', async () => {
+    const timeline = {
+      selectionTracks: [
+        {
+          id: 'pages',
+          label: 'Page views',
+          items: [{ id: 'p', timeOffset: 2000, endOffset: 4000, text: 'Home' }],
+        },
+        { id: 'notes', label: 'Notes', onCreate: vi.fn() },
+      ],
+    };
+    // A host's own attribute of the same name as the markers' changes nothing.
+    await mount({ features: { timeline: { ...timeline, seekPreview: true } } });
+    target.dataset.gesture = 'swipe';
+    wide();
+    vi.spyOn(
+      target.querySelector('.rr-progress')!,
+      'getBoundingClientRect',
+    ).mockReturnValue(new DOMRect(0, 0, 1000, 10));
+    const stack = target.querySelector<HTMLElement>(
+      '.rr-timeline__selection-tracks',
+    )!;
+    const notes = stack.querySelector<HTMLElement>(
+      '[data-rr-selection-track="notes"] .rr-timeline-markers__rows-content',
+    )!;
+    const bar = stack.querySelector<HTMLElement>('button.rr-custom-event')!;
+    const line = async (clientX: number, on: EventTarget) => {
+      pointer('pointermove', clientX, on);
+      await tick();
+      const shown = target.querySelector<HTMLElement>(
+        '.rr-progress > .rr-seek-preview',
+      );
+      return shown ? shown.style.left : 'hidden';
+    };
+    expect(await line(500, notes)).toBe('50%');
+    expect(await line(300, bar)).toBe('30%');
+    // The row labels sit left of the track.
+    expect(await line(-20, stack)).toBe('hidden');
+
+    // A drag shows its own preview.
+    pointer('pointerdown', 600, notes);
+    pointer('pointermove', 700, notes);
+    await tick();
+    expect(await line(800, notes)).toBe('hidden');
+    pointer('pointerup', 800, notes);
+    await tick();
+    expect(await line(500, notes)).toBe('50%');
+    stack.dispatchEvent(new PointerEvent('pointerleave'));
+    await tick();
+    expect(target.querySelector('.rr-seek-preview')).toBeNull();
+
+    // Without the preview, chapters still only follow the pointer over the track.
+    const kinds = { c: { label: 'Chapters', display: 'chapter' as const } };
+    const items = [
+      { id: 'c', timeOffset: 0, endOffset: 10000, text: 'C', kind: 'c' },
+    ];
+    player.$set({
+      features: { timeline: { ...timeline, markers: { items, kinds } } },
+    });
+    await tick();
+    expect(await line(500, notes)).toBe('hidden');
+    expect(target.querySelector('.rr-timeline-markers__chapter')).toBeTruthy();
+    expect(
+      target.querySelector('.rr-timeline-markers__chapter--hovered'),
+    ).toBeNull();
   });
 
   it('sends M to the focused editable track or to the only track that can create', async () => {

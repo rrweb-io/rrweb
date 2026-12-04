@@ -609,6 +609,7 @@ async function namedTracks(browser) {
       function configure() {
         player.$set({ features: { toolbar, timeline: {
           compressInactive: true,
+          seekPreview: true,
           selectionTracks: [
             { id: 'pages', label: 'Page views', items: [
               { id: 'same', timeOffset: 3000, endOffset: 5000, text: 'Cart' },
@@ -633,6 +634,31 @@ async function namedTracks(browser) {
     const timeout = await row('errors').locator('.rr-custom-event__tick').boundingBox();
     assert.ok(Math.abs((cart.x - after.x) / after.width - 0.3) > 0.05, 'the fixture has a compressed interval');
     assert.ok(Math.abs(cart.x - (timeout.x + timeout.width / 2)) <= 1, 'the same timestamp aligns across rows');
+    for (const id of ['pages', 'errors', 'notes']) {
+      const hovered = await row(id).boundingBox();
+      await page.mouse.move(after.x + after.width * 0.7, hovered.y + hovered.height / 2);
+      const line = await page.locator('.rr-progress > .rr-seek-preview').boundingBox();
+      const rows = await page.locator('.rr-timeline__selection-tracks').boundingBox();
+      assert.ok(Math.abs(line.x - (after.x + after.width * 0.7)) <= 1, `the seek line follows the pointer over ${id}`);
+      assert.ok(Math.abs(line.y + line.height - (rows.y + rows.height)) <= 1, 'the seek line runs through every row');
+    }
+    const setScale = (scale) =>
+      page.evaluate((scale) => { document.querySelector('.rr-player').style.transform = scale; }, scale);
+    await setScale('scale(0.5)');
+    await page.mouse.move(0, 0);
+    await row('notes').locator('.rr-timeline-markers__rows-content').hover();
+    const [line, rows] = await Promise.all(
+      ['.rr-progress > .rr-seek-preview', '.rr-timeline__selection-tracks'].map((part) => page.locator(part).boundingBox()),
+    );
+    assert.ok(Math.abs(line.y + line.height - (rows.y + rows.height)) <= 1, 'the seek line runs through every row of a scaled player');
+    await setScale('');
+    await page.mouse.move(0, 0);
+    await row('notes').locator('.rr-timeline-markers__rows-content').hover();
+    const time = page.locator('.rr-progress > .rr-seek-preview > .rr-seek-preview__box');
+    assert.equal(await time.isVisible(), true);
+    await row('pages').getByRole('button', { name: /^Page views: Cart/ }).hover();
+    assert.equal(await page.locator('.rr-progress > .rr-seek-preview').count(), 1);
+    assert.equal(await time.isVisible(), false, "an item's panel takes the place of the time");
     const confirmation = row('pages').getByRole('button', { name: /^Page views: Confirmation/ });
     assert.ok((await confirmation.boundingBox()).width <= 9, 'a read-only range keeps its compact bar');
     assert.equal(await row('pages').locator('.rr-custom-event__edge, .rr-custom-event__stretch').count(), 0);
@@ -654,6 +680,8 @@ async function namedTracks(browser) {
     await dragHorizontally(page, note, -12);
     assert.ok((await note.boundingBox()).x < noteBox.x, 'the host applies the range edit in the same row');
 
+    // The note moved up a row, which can leave the pointer over a toolbar menu.
+    await page.mouse.move(after.x + after.width / 2, 5);
     const shortNote = lane.getByRole('button', { name: /^Notes: Short note/ });
     const startHandle = shortNote.locator('..').locator('.rr-custom-event__stretch--start');
     assert.equal(await startHandle.count(), 1);

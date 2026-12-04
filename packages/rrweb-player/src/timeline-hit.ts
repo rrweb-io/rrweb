@@ -33,3 +33,11 @@ export function markersHandle(event: Event): boolean {
 export function markerAt(element: Element): boolean {
   return element.closest(MARKERS) !== null;
 }
+
+/** Whether a row item's panel or drag hides the seek preview over the rows. */
+export function rowsHidePreview(event: Event): boolean {
+  return pathMatches(
+    event,
+    '.rr-custom-event__timeline-marker-panel, .rr-timeline-markers[data-gesture]',
+  );
+}

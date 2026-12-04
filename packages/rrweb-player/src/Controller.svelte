@@ -43,7 +43,7 @@
   import { pauseBars, pauseCutouts } from './components/pause-icon';
   import type { ActivityOverview } from './activity-overview';
   import type { ActivityPlot, TimelineInteraction } from './timeline-activity';
-  import { graphAt, graphHandles, markerAt, markersHandle } from './timeline-hit';
+  import { graphAt, graphHandles, markerAt, markersHandle, rowsHidePreview } from './timeline-hit';
   import CustomEventMarker from './components/CustomEventMarker.svelte';
   import defaultModules from './advanced-features';
   import type { PlayerModules, TimelineMarker, TimelineMarkerSelection, TimelineMarkerChange, TimelineSelection, TimelineSelectionTrack } from './types';
@@ -693,7 +693,7 @@
     ? compressedPosition([
         // What the scale reads from the index, which grows in place as events
         // arrive.
-        timeline, timeline.start, timeline.end, timeline.periods.length, timeline.periods[timeline.periods.length - 1]?.[1],
+        overviewScale, timeline, timeline.start, timeline.end, timeline.periods.length, timeline.periods[timeline.periods.length - 1]?.[1],
         activeSince(timeline),
         inactiveThreshold, compression.kind === 'on' && compression.maxIdleShare,
       ], scale)
@@ -1158,7 +1158,7 @@
   const previewOf = (
     on: boolean,
     disabled: boolean,
-    at: TrackPointer,
+    at: TrackPointer | RowsPointer,
     chosen: typeof choice,
     start: number,
   ): Preview =>
@@ -1201,7 +1201,8 @@
     }
   }
   $: mappingChanged(compression);
-  $: preview = previewOf(tracksPointer, trackDisabled, pointer, choice, timeline.start);
+  $: aimed = seekPreview && rowsPointer.kind === 'on-track' ? rowsPointer : pointer;
+  $: preview = previewOf(tracksPointer, trackDisabled, aimed, choice, timeline.start);
   $: graphInteraction = ((): TimelineInteraction => {
     if (preview.kind === 'keyboard') return preview;
     if (preview.kind === 'pointer' && seekPreview && !live)
@@ -1212,6 +1213,34 @@
     preview.kind === 'pointer'
       ? { kind: 'over-track', time: scale.positionToTime(preview.position) }
       : { kind: 'away' })();
+  // The pointer over the named selection rows, apart from the track's own.
+  type RowsPointer = { kind: 'outside' } | { kind: 'on-track'; position: number };
+  let rowsPointer: RowsPointer = { kind: 'outside' };
+  $: if (!trackStack) rowsPointer = { kind: 'outside' };
+  // The line runs on through the rows. How far they are below the track
+  // depends on the layout, so it is measured while the line shows. Offsets
+  // ignore any scale the host gives the player.
+  let seekLineDepth = '10px';
+  afterUpdate(() => {
+    if (!trackStack) seekLineDepth = '10px';
+    else if (seekPreview && preview.kind === 'pointer')
+      seekLineDepth = `${
+        trackStack.offsetTop + trackStack.offsetHeight -
+        (progress.offsetTop + progress.clientTop + progress.clientHeight)
+      }px`;
+  });
+  function previewOverRows(event: PointerEvent) {
+    if (event.pointerType === 'touch') return;
+    const { left, right, width } = progress.getBoundingClientRect();
+    const x = event.clientX;
+    rowsPointer =
+      !width || x < left || x > right || rowsHidePreview(event)
+        ? { kind: 'outside' }
+        : { kind: 'on-track', position: (x - left) / width };
+  }
+  function leaveRows() {
+    rowsPointer = { kind: 'outside' };
+  }
   function previewSeek(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
     if (choice.kind === 'chosen') return;
@@ -1254,8 +1283,10 @@
       if (listener.kind !== 'on' || listener.resize === 'unsupported') return;
       const { width, height } = node.getBoundingClientRect();
       const { size } = listener.resize;
-      if (size.kind === 'measured' && (size.width !== width || size.height !== height))
+      if (size.kind === 'measured' && (size.width !== width || size.height !== height)) {
         pointer = { kind: 'awaiting-move' };
+        rowsPointer = { kind: 'outside' };
+      }
       listener.resize.size = { kind: 'measured', width, height };
     };
     const set = (next: boolean) => {
@@ -1556,6 +1587,10 @@
   .rr-timeline__selection-label {
     box-shadow: 0 -1px var(--rr-subtle, #ededf0);
   }
+  /* A row item's panel opens where the line's time would be. */
+  .rr-timeline:has(.rr-timeline__selection-tracks :global(.rr-custom-event-container:hover)) .rr-progress > :global(.rr-seek-preview > .rr-seek-preview__box) {
+    visibility: hidden;
+  }
   .rr-timeline__selection-playhead {
     position: absolute;
     inset-block: 0;
@@ -1756,6 +1791,7 @@
           <SeekPreview
             time={scale.positionToTime(preview.position)}
             position={preview.position}
+            below={seekLineDepth}
             showTime={seekPreviewMode === 'line-and-time'}
             title={titleAt(scale.positionToTime(preview.position), shownChapters)}
           />
@@ -1863,7 +1899,7 @@
         <div class="rr-progress__handler" class:rr-progress__handler--markers={hasMarkerLayer} style="left: {percentage}" />
       </div>
       {#if modules.markers && namedSelections.length}
-        <div class="rr-timeline__selection-tracks" bind:this={trackStack} bind:clientHeight={tracksDepth}>
+        <div class="rr-timeline__selection-tracks" role="presentation" bind:this={trackStack} bind:clientHeight={tracksDepth} on:pointermove={previewOverRows} on:pointerleave={leaveRows}>
           <div class="rr-timeline__selection-playhead" style:left={percentage} aria-hidden="true" />
           {#each namedSelections as { track, color, markers } (track.id)}
             {@const onCreate = creatingTracks.includes(track) ? track.onCreate : undefined}

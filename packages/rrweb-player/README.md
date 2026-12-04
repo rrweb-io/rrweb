@@ -207,6 +207,8 @@ stays linear.
 while a mouse or pen is over the timeline. It follows the same mapping as the
 timeline, compression included. `seekPreview: { time: false }` shows the line
 without the time, for embeds where the recording's timing is beside the point.
+The line also follows the pointer over named selection tracks, where a click
+keeps its own meaning.
 
 ### Toolbar
 
@@ -512,6 +514,11 @@ but replacing external markers never removes recorded annotations or alters the
 recording's event order or evidence indexes. The player does not turn markers
 into captions, infer narration steps, or store application evidence links.
 
+The `--rrweb-player-tooltip` custom property on the mounting element sets the
+marker panel's background, #242936 by default. A translucent color, such as
+`rgba(36, 41, 54, 0.8)`, shows the page blurred behind the panel. The text
+stays white, so keep the color dark.
+
 ### Range markers, and viewers adding markers
 
 A marker with an `endOffset` covers a section of the recording instead of a
@@ -523,7 +530,8 @@ each time one is needed, up to four rows; further rows scroll. Clicking a range 
 Set `onMarkerChange` to let viewers adjust your markers:
 
 - Dragging either end of one of your range markers moves that end, and
-  dragging its bar moves the whole range.
+  dragging its bar slides the whole range with the pointer. On a compressed
+  timeline its duration then follows the stretch it covers.
 - The edit button in one of your markers' panels, above the trash can, or F2
   on the focused marker, turns its text into a field. The checkmark that takes
   the edit button's place, Enter or leaving the field reports a `rename`
