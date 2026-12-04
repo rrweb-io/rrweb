@@ -14,6 +14,7 @@ import type { Mirror, SlimDOMOptions } from 'rrweb-snapshot';
 import { isShadowRoot, IGNORED_NODE, classMatchesRegex } from 'rrweb-snapshot';
 import { RRNode, RRIFrameElement, BaseRRNode } from 'rrdom';
 import dom from '@rrweb/utils';
+export { nowTimestamp } from '@rrweb/utils';
 
 export function on(
   type: string,
@@ -126,15 +127,6 @@ export function hookSetter<T>(
   );
   return () => hookSetter(target, key, original || {}, true);
 }
-
-// guard against old third party libraries which redefine Date.now
-let nowTimestamp = Date.now;
-
-if (!(/*@__PURE__*/ /[1-9][0-9]{12}/.test(Date.now().toString()))) {
-  // they have already redefined it! use a fallback
-  nowTimestamp = () => new Date().getTime();
-}
-export { nowTimestamp };
 
 export function getWindowScroll(win: Window) {
   const doc = win.document;
@@ -478,7 +470,6 @@ export function uniqueTextMutations(mutations: textMutation[]): textMutation[] {
 export class StyleSheetMirror {
   private id = 1;
   private styleIDMap = new WeakMap<CSSStyleSheet, number>();
-  private idStyleMap = new Map<number, CSSStyleSheet>();
 
   getId(stylesheet: CSSStyleSheet): number {
     return this.styleIDMap.get(stylesheet) ?? -1;
@@ -498,17 +489,11 @@ export class StyleSheetMirror {
       newId = this.id++;
     } else newId = id;
     this.styleIDMap.set(stylesheet, newId);
-    this.idStyleMap.set(newId, stylesheet);
     return newId;
-  }
-
-  getStyle(id: number): CSSStyleSheet | null {
-    return this.idStyleMap.get(id) || null;
   }
 
   reset(): void {
     this.styleIDMap = new WeakMap();
-    this.idStyleMap = new Map();
     this.id = 1;
   }
 
