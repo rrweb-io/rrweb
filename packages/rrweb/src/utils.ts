@@ -402,7 +402,7 @@ export function getBaseDimension(
   };
 }
 
-// Currently used on both record and replay side; should we separate into 2 functions?
+// Currently used on both record and replay side; should we separate into two functions?
 // e.g. `n instanceof BaseRRNode` is avoided so the recorder bundle doesn't pull in rrdom
 export function hasShadowRoot<T extends Node | RRNode>(
   n: T,
