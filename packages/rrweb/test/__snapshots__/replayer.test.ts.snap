@@ -18,7 +18,6 @@ exports[`replayer > can fast forward past StyleSheetRule changes on virtual elem
       ><iframe
         sandbox=\\"allow-same-origin\\"
         title=\\"Recorded session\\"
-        inert=\\"\\"
         aria-hidden=\\"true\\"
         tabindex=\\"-1\\"
         scrolling=\\"no\\"
@@ -102,7 +101,6 @@ exports[`replayer > can fast forward past StyleSheetRule deletion on virtual ele
       ><iframe
         sandbox=\\"allow-same-origin\\"
         title=\\"Recorded session\\"
-        inert=\\"\\"
         aria-hidden=\\"true\\"
         tabindex=\\"-1\\"
         scrolling=\\"no\\"
@@ -184,7 +182,6 @@ exports[`replayer > can handle remote stylesheets 1`] = `
       ><iframe
         sandbox=\\"allow-same-origin\\"
         title=\\"Recorded session\\"
-        inert=\\"\\"
         aria-hidden=\\"true\\"
         tabindex=\\"-1\\"
         scrolling=\\"no\\"
@@ -255,7 +252,6 @@ exports[`replayer > can handle removing style elements 1`] = `
       ><iframe
         sandbox=\\"allow-same-origin\\"
         title=\\"Recorded session\\"
-        inert=\\"\\"
         aria-hidden=\\"true\\"
         tabindex=\\"-1\\"
         scrolling=\\"no\\"
@@ -307,7 +303,6 @@ exports[`replayer > replays same timestamp events in correct order (with addActi
       ><iframe
         sandbox=\\"allow-same-origin\\"
         title=\\"Recorded session\\"
-        inert=\\"\\"
         aria-hidden=\\"true\\"
         tabindex=\\"-1\\"
         scrolling=\\"no\\"
@@ -362,7 +357,6 @@ exports[`replayer > replays same timestamp events in correct order 1`] = `
       ><iframe
         sandbox=\\"allow-same-origin\\"
         title=\\"Recorded session\\"
-        inert=\\"\\"
         aria-hidden=\\"true\\"
         tabindex=\\"-1\\"
         scrolling=\\"no\\"
