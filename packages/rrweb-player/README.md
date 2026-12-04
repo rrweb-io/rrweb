@@ -36,7 +36,7 @@ new rrwebPlayer({
 });
 ```
 
-The browser builds below include the toolbar and activity graph.
+The browser builds below include the toolbar, activity graph and markers.
 
 Import the activity graph separately and pass it in `modules` when you
 enable `features.timeline.activityGraph`.
@@ -51,7 +51,28 @@ new rrwebPlayer({
 });
 ```
 
-Recorded annotations, markers and selection tracks are built into the player.
+Import markers separately and pass them in `modules` when you enable
+`features.timeline.markers`, `selection` or `selectionTracks`.
+
+```js
+import { markers } from 'rrweb-player/markers';
+
+new rrwebPlayer({
+  target: document.body,
+  modules: { markers },
+  props: {
+    events,
+    features: {
+      timeline: {
+        markers: { items: [{ id: 'a', timeOffset: 4200, text: 'Checkout' }] },
+      },
+    },
+  },
+});
+```
+
+Captions and recorded timeline markers are built into the player. With the
+markers import, recorded markers that sit close together share a stack.
 
 ### 2) Browser Without Bundler (ESM)
 
@@ -393,8 +414,9 @@ They use the same panels, grouping and selection behavior as recorded
 
 ```ts
 import rrwebPlayer, { type TimelineMarker } from 'rrweb-player';
+import { markers } from 'rrweb-player/markers';
 
-const markers: TimelineMarker[] = [
+let items: TimelineMarker[] = [
   {
     id: 'action:42',
     timeOffset: 4200,
@@ -405,13 +427,14 @@ const markers: TimelineMarker[] = [
 ];
 const player = new rrwebPlayer({
   target: document.getElementById('replay')!,
+  modules: { markers },
   props: {
     events,
     features: {
       timeline: {
         markers: {
           color: '#4950f6',
-          items: markers,
+          items,
           active: null,
           onSelect(selection) {
             if (selection.source !== 'external') return;
@@ -426,7 +449,7 @@ const player = new rrwebPlayer({
 });
 
 // Replace the external collection whenever analysis arrives or is regenerated.
-player.setTimelineMarkers(markers);
+player.setTimelineMarkers(items);
 player.setActiveTimelineMarker('action:42'); // highlight only; does not seek
 player.setActiveTimelineMarker(null);
 player.setTimelineMarkers([]); // recorded annotations remain visible
@@ -512,14 +535,14 @@ marker yourself:
 
 ```ts
 onMarkerChange(change) {
-  markers = markers.map((marker) =>
+  items = items.map((marker) =>
     marker.id !== change.id
       ? marker
       : change.type === 'rename'
         ? { ...marker, text: change.text }
         : { ...marker, timeOffset: change.timeOffset, endOffset: change.endOffset },
   );
-  player.setTimelineMarkers(markers);
+  player.setTimelineMarkers(items);
 },
 ```
 
@@ -566,6 +589,7 @@ const selection = {
 };
 const player = new rrwebPlayer({
   target: document.body,
+  modules: { markers },
   props: { events, features: { timeline: { selection } } },
 });
 ```
@@ -695,8 +719,8 @@ yourself:
 
 ```ts
 onRemove({ id }) {
-  markers = markers.filter((marker) => marker.id !== id);
-  player.setTimelineMarkers(markers);
+  items = items.filter((marker) => marker.id !== id);
+  player.setTimelineMarkers(items);
 },
 ```
 

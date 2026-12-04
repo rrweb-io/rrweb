@@ -7,8 +7,11 @@ import type {
   RRwebPlayerOptions,
   RRwebPlayerExpose,
 } from './types';
-import { markersOption } from './timeline-options';
-import { copySelectionTracks } from './timeline-markers';
+import {
+  markersOption,
+  missingMarkers,
+  selectionModeOf,
+} from './timeline-options';
 
 type Props = RRwebPlayerOptions['props'];
 
@@ -34,12 +37,21 @@ function validateFeatures(
     throw new Error(
       "Import activityGraph from 'rrweb-player/activity-graph' and pass it in modules.",
     );
-  if (timeline?.selectionTracks === undefined) return features;
+  if (
+    !modules.markers &&
+    (markersOption(timeline?.markers).kind === 'on' ||
+      selectionModeOf(timeline).kind !== 'off')
+  )
+    throw missingMarkers();
+  if (timeline?.selectionTracks === undefined || !modules.markers)
+    return features;
   return {
     ...features,
     timeline: {
       ...timeline,
-      selectionTracks: copySelectionTracks(timeline.selectionTracks),
+      selectionTracks: modules.markers.copySelectionTracks(
+        timeline.selectionTracks,
+      ),
     },
   };
 }

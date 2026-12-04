@@ -72,6 +72,16 @@
         "types": "./dist/activity-graph.d.cts",
         "default": "./dist/activity-graph.cjs"
       }
+    },
+    "./markers": {
+      "import": {
+        "types": "./dist/markers.d.ts",
+        "default": "./dist/markers.js"
+      },
+      "require": {
+        "types": "./dist/markers.d.cts",
+        "default": "./dist/markers.cjs"
+      }
     }
   },
   "files": [

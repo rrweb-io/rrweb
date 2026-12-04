@@ -43,12 +43,12 @@
   import { pauseBars, pauseCutouts } from './components/pause-icon';
   import type { ActivityOverview } from './activity-overview';
   import type { ActivityPlot, TimelineInteraction } from './timeline-activity';
-  import { graphAt, graphHandles } from './timeline-hit';
-  import TimelineMarkers, { markerAt, markersHandle } from './components/TimelineMarkers.svelte';
+  import { graphAt, graphHandles, markerAt, markersHandle } from './timeline-hit';
+  import CustomEventMarker from './components/CustomEventMarker.svelte';
   import defaultModules from './advanced-features';
   import type { PlayerModules, TimelineMarker, TimelineMarkerSelection, TimelineMarkerChange, TimelineSelection, TimelineSelectionTrack } from './types';
   import type { ActiveMarker, DisplayTimelineMarker } from './timeline-markers';
-  import { canRemove, markerKey, markerLabel, shapeOf, markerItemsOf } from './timeline-markers';
+  import { canRemove, markerKey, markerLabel, shapeOf } from './timeline-markers';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import { scaleForTimelineIndex } from './recording-timeline';
   import { createReplayTimelineScale } from './timeline-scale';
@@ -138,6 +138,10 @@
   export let captionText: string | undefined = undefined;
   let activeCaptionText: string | undefined;
   let showMarkers = true;
+  let timelineMarkerDismissalVersion = 0;
+  function dismissTimelineMarkersOnEscape(event: KeyboardEvent) {
+    if (event.key === 'Escape') timelineMarkerDismissalVersion += 1;
+  }
   $: captionText = showCaptions ? activeCaptionText : undefined;
   // Index changes and seeks reconcile state; playback updates come from annotation events.
   $: activeCaptionText = resolveCaption(timeline);
@@ -216,7 +220,7 @@
   let markerCaptionsCovered = false;
   let trackCaptionsCovered: Record<string, boolean> = Object.create(null);
   $: captionsCovered = markerCaptionsCovered || selectionTracks.some(({ id }) => trackCaptionsCovered[id]);
-  $: hasMarkerLayer = displayMarkers.length > 0 || canCreateSelection;
+  $: hasMarkerLayer = !!modules.markers && (displayMarkers.length > 0 || canCreateSelection);
   $: if (!hasMarkerLayer) {
     markerCaptionsCovered = false;
     rowsDepth = 0;
@@ -429,12 +433,14 @@
       color: item.color ?? color,
     }));
   }
-  $: selections = selectionMarkers(markerItemsOf(selectionOption), selectionOption?.label ?? 'Selection', selectionColor);
+  $: selections = selectionMarkers(
+    selectionOption?.items === undefined ? [] : modules.markers?.copyTimelineMarkers(selectionOption.items) ?? [],
+    selectionOption?.label ?? 'Selection', selectionColor);
   $: namedSelections = selectionTracks.map((track) => {
     const color = track.color ?? timelineMarkerColor;
     return { track, color, markers: selectionMarkers(track.items ?? [], track.label, color) };
   });
-  $: hasMarkerRows = displayMarkers.some((marker) => shapeOf(marker) !== 'chapter') || canCreateSelection;
+  $: hasMarkerRows = hasMarkerLayer && (displayMarkers.some((marker) => shapeOf(marker) !== 'chapter') || canCreateSelection);
   $: displayMarkers = [
     ...allMarkers.filter((entry) => kindShown(entry.kind)).map((entry) => entry.marker),
     ...(selectionsVisible ? selections : []),
@@ -1442,6 +1448,7 @@
 <svelte:window
   on:keydown|capture={startKeyDispatch}
   on:keydown={handleWindowKeydown}
+  on:keydown={dismissTimelineMarkersOnEscape}
 />
 
 <style>
@@ -1813,9 +1820,23 @@
             {event.position};"
           />
         {/each}
-        {#if hasMarkerLayer}
+        {#if !modules.markers}
+          {#each displayMarkers as marker}
+            <CustomEventMarker
+              dismissalVersion={timelineMarkerDismissalVersion}
+              name={markerLabel(marker)}
+              text={marker.text}
+              background={timelineMarkerColor}
+              position={`${markerPosition(marker.timeOffset)}%`}
+              disabled={trackDisabled}
+              on:seek={() => goto(marker.timeOffset)}
+              on:focus-timeline={() => progressSlider.focus()}
+            />
+          {/each}
+        {/if}
+        {#if modules.markers && hasMarkerLayer}
           <div class="rr-progress__handler-target" style="left: {percentage}" aria-hidden="true" />
-          <TimelineMarkers
+          <svelte:component this={modules.markers.Component}
             bind:coversCaptions={markerCaptionsCovered}
             bind:depth={rowsDepth}
             bind:above={markerAbove}
@@ -1841,7 +1862,7 @@
         {/if}
         <div class="rr-progress__handler" class:rr-progress__handler--markers={hasMarkerLayer} style="left: {percentage}" />
       </div>
-      {#if namedSelections.length}
+      {#if modules.markers && namedSelections.length}
         <div class="rr-timeline__selection-tracks" bind:this={trackStack} bind:clientHeight={tracksDepth}>
           <div class="rr-timeline__selection-playhead" style:left={percentage} aria-hidden="true" />
           {#each namedSelections as { track, color, markers } (track.id)}
@@ -1849,7 +1870,7 @@
             {@const canEdit = !!track.onChange && !live}
             <div class="rr-timeline__selection-track" data-rr-selection-track={track.id}>
               <span class="rr-timeline__selection-label" aria-hidden="true" title={track.label}>{track.label}</span>
-              <TimelineMarkers
+              <svelte:component this={modules.markers.Component}
                 trackLabel={track.label}
                 bind:coversCaptions={trackCaptionsCovered[track.id]}
                 {markers}

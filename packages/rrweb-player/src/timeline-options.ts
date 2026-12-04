@@ -79,3 +79,8 @@ export function selectionModeOf(
   const option = timeline?.selection;
   return option ? { kind: 'single', option } : { kind: 'off' };
 }
+
+export const missingMarkers = () =>
+  new Error(
+    "Import markers from 'rrweb-player/markers' and pass it in modules.",
+  );

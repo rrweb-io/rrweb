@@ -26,6 +26,7 @@ export default defineConfig((env) => {
         'rrweb-player-core': source('main.ts'),
         toolbar: source('toolbar.ts'),
         'activity-graph': source('activity-graph.ts'),
+        markers: source('markers.ts'),
       }
     : source('browser.ts');
   const baseConfig = config(entry, core ? 'rrwebPlayerCore' : 'rrwebPlayer', {

@@ -1,24 +1,6 @@
 <script context="module" lang="ts">
-  import { pathMatches } from '../timeline-hit';
-
   // A popup can cross other tracks or reveal a marker beneath it when dismissed.
   const blocksHover = new WeakMap<Element, (event: MouseEvent) => boolean>();
-  /**
-   * Whether the markers handle this pointer event, so the track leaves it
-   * alone: a press or hover on a marker or its panel, or a drag they follow.
-   * The selection lane handles its own pointer gestures.
-   * The event's path is read, as a click can remove its own target.
-   */
-  export function markersHandle(event: Event): boolean {
-    const path = event.composedPath();
-    const [target] = path;
-    if (target instanceof Element && target.matches('.rr-timeline-markers__lane, .rr-timeline-markers__rows-content'))
-      return false;
-    return pathMatches(event, '.rr-timeline-markers');
-  }
-  export function markerAt(element: Element): boolean {
-    return element.closest('.rr-timeline-markers') !== null;
-  }
 </script>
 
 <script lang="ts">

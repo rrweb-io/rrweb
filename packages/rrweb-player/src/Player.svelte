@@ -16,9 +16,9 @@
   import Controller from './Controller.svelte';
   import { pauseBars } from './components/pause-icon';
   import defaultModules from './advanced-features';
-  import { activeMarkerOf, copyTimelineMarkers, markerItemsOf } from './timeline-markers';
+  import { activeMarkerOf } from './timeline-markers';
   import type { ActiveMarker } from './timeline-markers';
-  import { markersOption, type MarkersOption } from './timeline-options';
+  import { markersOption, missingMarkers, type MarkersOption } from './timeline-options';
   import type { PlayerModules, RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type {
@@ -76,12 +76,17 @@
   // Apply new host markers through the public setters so methods see a synchronous update.
   const optionOf = (setting: MarkersOption) => setting.kind === 'on' ? setting.option : undefined;
   const initialOption = optionOf(markersOption(features?.timeline?.markers));
-  let externalMarkers: TimelineMarker[] = markerItemsOf(initialOption);
+  function copyMarkers(items: readonly TimelineMarker[]) {
+    if (!modules.markers) throw missingMarkers();
+    return modules.markers.copyTimelineMarkers(items);
+  }
+  let externalMarkers: TimelineMarker[] =
+    initialOption?.items === undefined ? [] : copyMarkers(initialOption.items);
   let activeTimelineMarker: ActiveMarker = activeMarkerOf(initialOption?.active);
   $: markerColor = optionOf(markersOption(features?.timeline?.markers))?.color ?? timelineMarkerColor;
 
   export const setTimelineMarkers: RRwebPlayerExpose['setTimelineMarkers'] = (markers) => {
-    const replacement = copyTimelineMarkers(markers);
+    const replacement = copyMarkers(markers);
     externalMarkers = replacement;
     const active = activeTimelineMarker;
     if (active.kind === 'requested' && !replacement.some(({ id }) => id === active.id))

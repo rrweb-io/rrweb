@@ -14,6 +14,7 @@ const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 const entries = {
   toolbar: 'toolbar',
   activityGraph: 'activity-graph',
+  markers: 'markers',
   zoom: 'zoom',
 };
 const supported = Object.keys(entries).filter(
@@ -88,6 +89,7 @@ window.featuresFor = ({ flags, download, overview = false }) => ({
     activityGraph: flags.includes('activityGraph') && (overview && imports.activityGraph?.createActivityOverview
       ? { overview: imports.activityGraph.createActivityOverview(events) }
       : true),
+    markers: flags.includes('markers') ? { items: [] } : undefined,
     seekPreview: true,
     compressInactive: true,
   },
@@ -323,18 +325,19 @@ async function verify(browser, available) {
     if (available.includes('toolbar')) {
       await page.evaluate((flags) => {
         const features = featuresFor({ flags, download: true });
-        features.timeline.markers = {
-          items: [
-            {
-              id: 'chapter',
-              kind: 'chapter',
-              text: 'Start',
-              timeOffset: 0,
-              endOffset: 6000,
-            },
-          ],
-          kinds: { chapter: { label: 'Chapters', display: 'chapter' } },
-        };
+        if (flags.includes('markers'))
+          features.timeline.markers = {
+            items: [
+              {
+                id: 'chapter',
+                kind: 'chapter',
+                text: 'Start',
+                timeOffset: 0,
+                endOffset: 6000,
+              },
+            ],
+            kinds: { chapter: { label: 'Chapters', display: 'chapter' } },
+          };
         window.player = mount({ features });
       }, available);
       await toolbar.waitFor();
@@ -384,7 +387,7 @@ async function verify(browser, available) {
 
     const hasTracks = await page.evaluate((flags) => {
       window.player = mount();
-      if (typeof player.setTimelineMarkers !== 'function') return false;
+      if (!flags.includes('markers')) return false;
       window.created = [];
       const features = featuresFor({ flags });
       features.timeline.selectionTracks = [
@@ -493,6 +496,7 @@ async function verify(browser, available) {
     const implementation = {
       toolbar: 'PlayerToolbar.svelte',
       activityGraph: 'TimelineActivity.svelte',
+      markers: 'TimelineMarkers.svelte',
       zoom: 'cursor-camera.ts',
     };
     for (const name of supported) {

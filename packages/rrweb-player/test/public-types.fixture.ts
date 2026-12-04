@@ -9,6 +9,7 @@ import Player, {
 } from 'rrweb-player';
 import { toolbar } from 'rrweb-player/toolbar';
 import { activityGraph } from 'rrweb-player/activity-graph';
+import { markers as markersModule } from 'rrweb-player/markers';
 declare const player: Player;
 const markers: TimelineMarker[] = [{ id: 'a', timeOffset: 100, text: 'A' }];
 player.setTimelineMarkers(markers);
@@ -108,10 +109,12 @@ const modulesAreTyped: IsAny<import('rrweb-player').PlayerModules['toolbar']> =
 const graphIsTyped: IsAny<
   import('rrweb-player').PlayerModules['activityGraph']
 > = false;
+const markersAreTyped: IsAny<import('rrweb-player').PlayerModules['markers']> =
+  false;
 new Player({
   target: document.body,
   props: { events: [] },
-  modules: { toolbar, activityGraph },
+  modules: { toolbar, activityGraph, markers: markersModule },
 });
 new Player({
   target: document.body,
