@@ -1,35 +1,40 @@
 import {
-  snapshot,
-  slimDOMDefaults,
-  type MaskInputOptions,
   createMirror,
+  type MaskInputFn,
+  type MaskInputOptions,
+  slimDOMDefaults,
+  snapshot,
 } from 'rrweb-snapshot';
 import { initObservers, mutationBuffers } from './observer';
 import {
-  on,
-  getWindowWidth,
   getWindowHeight,
   getWindowScroll,
-  polyfill,
+  getWindowWidth,
   hasShadowRoot,
   isSerializedIframe,
   isSerializedStylesheet,
   nowTimestamp,
+  on,
+  polyfill,
 } from '../utils';
-import type { recordOptions } from '../types';
+import type {
+  CrossOriginIframeMessageEventContent,
+  recordOptions,
+} from '../types';
 import {
-  EventType,
+  type adoptedStyleSheetParam,
   type annotationData,
+  type canvasMutationParam,
+  EventType,
   type eventWithoutTime,
   type eventWithTime,
+  type focusInteractionParam,
+  FocusInteractions,
   IncrementalSource,
   type listenerHandler,
   type mutationCallbackParam,
   type scrollCallback,
-  type canvasMutationParam,
-  type adoptedStyleSheetParam,
 } from '@rrweb/types';
-import type { CrossOriginIframeMessageEventContent } from '../types';
 import { IframeManager } from './iframe-manager';
 import { ShadowDomManager } from './shadow-dom-manager';
 import { CanvasManager } from './observers/canvas/canvas-manager';
@@ -63,9 +68,17 @@ try {
 }
 
 const mirror = createMirror();
+
+const maskStrongInput: MaskInputFn = (text, element) => {
+  const maxLength = (element as HTMLInputElement | HTMLTextAreaElement)
+    .maxLength;
+  return text ? '*'.repeat(maxLength >= 0 ? Math.min(8, maxLength) : 8) : '';
+};
+
 function record<T = eventWithTime>(
   options: recordOptions<T> = {},
 ): listenerHandler | undefined {
+  let { maskAllInputs, maskInputOptions: inputTypes, maskInputFn } = options;
   const {
     emit,
     checkoutEveryNms,
@@ -77,10 +90,8 @@ function record<T = eventWithTime>(
     maskTextClass = 'rr-mask',
     maskTextSelector = null,
     inlineStylesheet = true,
-    maskAllInputs,
-    maskInputOptions: _maskInputOptions,
+    privacy,
     slimDOMOptions: _slimDOMOptions,
-    maskInputFn,
     maskTextFn,
     hooks,
     packFn,
@@ -137,6 +148,13 @@ function record<T = eventWithTime>(
   // reset mirror in case `record` this was called earlier
   mirror.reset();
 
+  // If privacy is provided, override other options
+  if (privacy) {
+    const masking = privacy.masking ?? 'strong';
+    maskAllInputs = masking !== false;
+    inputTypes = {};
+    maskInputFn = masking === 'strong' ? maskStrongInput : undefined;
+  }
   const maskInputOptions: MaskInputOptions =
     maskAllInputs === true
       ? {
@@ -157,9 +175,7 @@ function record<T = eventWithTime>(
           select: true,
           password: true,
         }
-      : _maskInputOptions !== undefined
-      ? _maskInputOptions
-      : { password: true };
+      : inputTypes ?? { password: true };
 
   const slimDOMOptions = slimDOMDefaults(_slimDOMOptions);
 
@@ -448,6 +464,19 @@ function record<T = eventWithTime>(
                 ...d,
               },
             }),
+          focusInteractionCb: function (d: focusInteractionParam) {
+            const type = d.type === FocusInteractions.Focus ? 'focus' : 'blur';
+            return wrappedEmit({
+              type: EventType.IncrementalSnapshot,
+              data: {
+                source: IncrementalSource.FocusInteraction,
+                id: d.id,
+                type,
+                ...(type === 'focus' ? { masked: d.masked } : {}),
+              },
+            });
+          },
+
           scrollCb: wrappedScrollEmit,
           viewportResizeCb: (d) =>
             wrappedEmit({

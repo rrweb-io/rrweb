@@ -160,6 +160,7 @@ export enum IncrementalSource {
   Selection,
   AdoptedStyleSheet,
   CustomElement,
+  FocusInteraction,
 }
 
 export type mutationData = {
@@ -177,6 +178,11 @@ export type mousemoveData = {
 export type mouseInteractionData = {
   source: IncrementalSource.MouseInteraction;
 } & mouseInteractionParam;
+
+export type focusInteractionData = {
+  source: IncrementalSource.FocusInteraction;
+  id: number;
+} & ({ type: 'focus'; masked?: boolean } | { type: 'blur' });
 
 export type scrollData = {
   source: IncrementalSource.Scroll;
@@ -227,6 +233,7 @@ export type incrementalData =
   | mutationData
   | mousemoveData
   | mouseInteractionData
+  | focusInteractionData
   | scrollData
   | viewportResizeData
   | inputData
@@ -447,12 +454,18 @@ export enum MouseInteractions {
   Click,
   ContextMenu,
   DblClick,
+  // Preserve the event values used by recordings before FocusInteraction.
   Focus,
   Blur,
   TouchStart,
   TouchMove_Departed, // we will start a separate observer for touch move event
   TouchEnd,
   TouchCancel,
+}
+
+export enum FocusInteractions {
+  Focus,
+  Blur,
 }
 
 export enum PointerTypes {
@@ -514,6 +527,14 @@ type mouseInteractionParam = {
 };
 
 export type mouseInteractionCallBack = (d: mouseInteractionParam) => void;
+
+export type focusInteractionParam = {
+  type: FocusInteractions;
+  id: number;
+  masked?: boolean;
+};
+
+export type focusInteractionCallBack = (d: focusInteractionParam) => void;
 
 export type scrollPosition = {
   id: number;

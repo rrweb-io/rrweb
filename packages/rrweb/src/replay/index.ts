@@ -59,6 +59,7 @@ import type {
   mutationData,
   scrollData,
   inputData,
+  focusInteractionData,
   canvasMutationData,
   styleValueWithPriority,
   mouseMovePos,
@@ -163,6 +164,17 @@ export class Replayer {
   private mousePos: mouseMovePos | null = null;
   private touchActive: boolean | null = null;
   private lastMouseDownEvent: [Node, Event] | null = null;
+  private maskedEditingIds = new Set<number>();
+  private maskedEditingTimer: ReturnType<typeof setInterval> | undefined;
+  private typingIndicators = new Map<
+    number,
+    {
+      element: HTMLInputElement | HTMLTextAreaElement;
+      value: string;
+      step: number;
+    }
+  >();
+  private pendingFocusInteractions: focusInteractionData[] = [];
 
   // Keep the rootNode of the last hovered element. So  when hovering a new element, we can remove the last hovered element's :hover style.
   private lastHoveredRootNode: Document | ShadowRoot;
@@ -311,6 +323,13 @@ export class Replayer {
         this.adoptedStyleSheets = [];
       }
 
+      const focusInteractions = this.pendingFocusInteractions;
+      this.pendingFocusInteractions = [];
+      for (const interaction of focusInteractions) {
+        const target = this.mirror.getNode(interaction.id);
+        if (target) this.replayFocusInteraction(interaction.type, target);
+      }
+
       if (this.mousePos) {
         this.moveAndHover(
           this.mousePos.x,
@@ -342,6 +361,9 @@ export class Replayer {
     });
     this.emitter.on(ReplayerEvents.PlayBack, () => {
       this.firstFullSnapshot = null;
+      this.stopMaskedTypingIndicator();
+      this.maskedEditingIds.clear();
+      this.pendingFocusInteractions = [];
       this.mirror.reset();
       this.styleSheetMap.clear();
       this.mediaManager.reset();
@@ -375,6 +397,7 @@ export class Replayer {
     );
     this.service.start();
     this.service.subscribe((state) => {
+      this.syncMaskedTypingTimer();
       this.emitter.emit(ReplayerEvents.StateChange, {
         player: state,
       });
@@ -644,6 +667,7 @@ export class Replayer {
    */
   public destroy() {
     this.pause();
+    this.stopMaskedTypingIndicator();
     cancelAnimationFrame(this.addEventEmitThrottle);
     this.mirror.reset();
     this.styleSheetMap.clear();
@@ -956,10 +980,12 @@ export class Replayer {
      * Adding this check to avoid any potential issues.
      */
     if (this.usingVirtualDom) {
+      this.pendingFocusInteractions = [];
       this.virtualDom.destroyTree();
       this.usingVirtualDom = false;
     }
 
+    this.restoreTypingIndicators();
     this.mirror.reset();
     rebuild(event.data.node, {
       doc: this.iframe.contentDocument,
@@ -978,6 +1004,23 @@ export class Replayer {
     }
     const { documentElement, head } = this.iframe.contentDocument;
     this.insertStyleRules(documentElement, head);
+    if (isSync) {
+      // Seeking can start at a checkout that omitted the preceding focus event.
+      this.maskedEditingIds.clear();
+      for (const prior of this.service.state.context.events) {
+        if (prior === event) break;
+        if (
+          prior.type === EventType.IncrementalSnapshot &&
+          prior.data.source === IncrementalSource.FocusInteraction
+        ) {
+          this.updateMaskedEditingState(prior.data);
+        }
+      }
+    }
+    for (const id of this.maskedEditingIds) {
+      if (!this.mirror.getNode(id)) this.maskedEditingIds.delete(id);
+    }
+    this.syncMaskedTypingTimer();
     collectedDialogs.forEach((d) => applyDialogToTopLevel(d));
     if (!this.service.state.matches('playing')) {
       this.iframe.contentDocument
@@ -1279,6 +1322,9 @@ export class Replayer {
           });
         }
         break;
+      case IncrementalSource.FocusInteraction:
+        this.applyFocusInteraction(d);
+        break;
       case IncrementalSource.MouseInteraction: {
         /**
          * Same as the situation of missing input target.
@@ -1286,28 +1332,21 @@ export class Replayer {
         if (d.id === -1) {
           break;
         }
-        const event = new Event(toLowerCase(MouseInteractions[d.type]));
         const target = this.mirror.getNode(d.id);
         if (!target) {
           return this.debugNodeNotFound(d, d.id);
         }
+        const event = new Event(toLowerCase(MouseInteractions[d.type]));
         this.emitter.emit(ReplayerEvents.MouseInteraction, {
           type: d.type,
           target,
         });
-        const { triggerFocus } = this.config;
         switch (d.type) {
-          case MouseInteractions.Blur:
-            if ('blur' in (target as HTMLElement)) {
-              (target as HTMLElement).blur();
-            }
-            break;
           case MouseInteractions.Focus:
-            if (triggerFocus && (target as HTMLElement).focus) {
-              (target as HTMLElement).focus({
-                preventScroll: true,
-              });
-            }
+            this.replayFocusInteraction('focus', target);
+            break;
+          case MouseInteractions.Blur:
+            this.replayFocusInteraction('blur', target);
             break;
           case MouseInteractions.Click:
           case MouseInteractions.TouchStart:
@@ -2043,6 +2082,107 @@ export class Replayer {
     }
   }
 
+  private restoreTypingIndicators(id?: number) {
+    for (const [key, { element, value }] of this.typingIndicators) {
+      if (id !== undefined && key !== id) continue;
+      element.value = value;
+      this.typingIndicators.delete(key);
+    }
+  }
+
+  private stopMaskedTypingIndicator() {
+    if (this.maskedEditingTimer !== undefined) {
+      clearInterval(this.maskedEditingTimer);
+      this.maskedEditingTimer = undefined;
+    }
+    this.restoreTypingIndicators();
+  }
+
+  private syncMaskedTypingTimer() {
+    if (
+      !this.maskedEditingIds.size ||
+      !(
+        this.service.state.matches('playing') ||
+        this.service.state.matches('live')
+      )
+    ) {
+      this.stopMaskedTypingIndicator();
+      return;
+    }
+    if (this.maskedEditingTimer !== undefined) return;
+    this.maskedEditingTimer = setInterval(() => {
+      for (const id of this.maskedEditingIds) {
+        this.renderTypingIndicator(id);
+      }
+    }, 150);
+  }
+
+  private renderTypingIndicator(id: number) {
+    const node = this.mirror.getNode(id);
+    // Selects and non-text inputs cannot display a synthetic text mask.
+    if (
+      !node?.isConnected ||
+      (node.nodeName !== 'TEXTAREA' &&
+        (node.nodeName !== 'INPUT' ||
+          !['text', 'search', 'url', 'tel', 'email', 'password'].includes(
+            (node as HTMLInputElement).type,
+          )))
+    ) {
+      this.restoreTypingIndicators(id);
+      return;
+    }
+    const element = node as HTMLInputElement | HTMLTextAreaElement;
+    if (this.typingIndicators.get(id)?.element !== element) {
+      this.restoreTypingIndicators(id);
+      this.typingIndicators.set(id, {
+        element,
+        value: element.value,
+        step: 0,
+      });
+    }
+    // Use a synthetic fixed-length mask so activity is visible even when
+    // the recorded value consists of identical mask characters.
+    const indicator = this.typingIndicators.get(id)!;
+    const pattern = '●••●•●••';
+    const offset = indicator.step++ % pattern.length;
+    element.value = pattern.slice(offset) + pattern.slice(0, offset);
+  }
+
+  private updateMaskedEditingState(data: focusInteractionData) {
+    if (data.id === -1) return;
+    if (data.type === 'focus' && data.masked) {
+      this.maskedEditingIds.add(data.id);
+    } else if (data.type === 'blur') {
+      this.restoreTypingIndicators(data.id);
+      this.maskedEditingIds.delete(data.id);
+    }
+  }
+
+  private applyFocusInteraction(data: focusInteractionData) {
+    if (data.id === -1) return;
+    this.updateMaskedEditingState(data);
+    this.syncMaskedTypingTimer();
+    if (this.usingVirtualDom) {
+      this.pendingFocusInteractions.push(data);
+      return;
+    }
+    const target = this.mirror.getNode(data.id);
+    if (!target) return this.debugNodeNotFound(data, data.id);
+    this.replayFocusInteraction(data.type, target);
+  }
+
+  private replayFocusInteraction(
+    type: focusInteractionData['type'],
+    target: Node,
+  ) {
+    const element = target as HTMLElement;
+    if (type === 'blur') {
+      element.blur?.();
+    } else if (this.config.triggerFocus) {
+      element.focus?.({ preventScroll: true });
+    }
+  }
+
   private applyInput(d: inputData) {
     const target = this.mirror.getNode(d.id);
     if (!target) {
@@ -2050,6 +2190,14 @@ export class Replayer {
     }
     try {
       (target as HTMLInputElement).checked = d.isChecked;
+      const indicator = this.typingIndicators.get(d.id);
+      if (indicator?.element === target) {
+        // Keep the conveyor visible and preserve its phase. The latest recorded
+        // value is restored when editing ends or playback pauses.
+        indicator.value = d.text;
+        return;
+      }
+      this.restoreTypingIndicators(d.id);
       (target as HTMLInputElement).value = d.text;
     } catch (error) {
       // for safe
@@ -2380,8 +2528,9 @@ export class Replayer {
       return false;
     }
     return (
-      event.data.source > IncrementalSource.Mutation &&
-      event.data.source <= IncrementalSource.Input
+      event.data.source === IncrementalSource.FocusInteraction ||
+      (event.data.source > IncrementalSource.Mutation &&
+        event.data.source <= IncrementalSource.Input)
     );
   }
 

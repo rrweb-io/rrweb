@@ -25,6 +25,7 @@ import {
   MouseInteractions,
   PointerTypes,
   MediaInteractions,
+  FocusInteractions,
 } from '@rrweb/types';
 import type {
   mutationCallBack,
@@ -195,6 +196,67 @@ function initMoveObserver({
   });
 }
 
+export function isMasked(
+  target: HTMLElement | null,
+  maskInputOptions: MaskInputOptions,
+): boolean {
+  if (!target || !INPUT_TAGS.includes(target.tagName)) {
+    return false;
+  }
+
+  const type = getInputType(target);
+  if (type === 'radio' || type === 'checkbox') {
+    return false;
+  }
+
+  const tagName = toLowerCase(target.tagName) as keyof MaskInputOptions;
+  return Boolean(
+    maskInputOptions[tagName] ||
+      (type && maskInputOptions[type as keyof MaskInputOptions]),
+  );
+}
+
+function initFocusObserver({
+  focusInteractionCb,
+  doc,
+  mirror,
+  blockClass,
+  blockSelector,
+  maskInputOptions,
+}: observerParam): listenerHandler {
+  const HTMLElementCtor = (doc.defaultView as IWindow | null)?.HTMLElement;
+
+  const focusBlurHandler = callbackWrapper((event: Event) => {
+    const target = getEventTarget(event);
+    if (!HTMLElementCtor || !(target instanceof HTMLElementCtor)) {
+      return;
+    }
+    if (isBlocked(target, blockClass, blockSelector, true)) {
+      return;
+    }
+
+    const id = mirror.getId(target);
+    if (event.type === 'focus') {
+      focusInteractionCb({
+        type: FocusInteractions.Focus,
+        id,
+        masked: isMasked(target, maskInputOptions),
+      });
+    } else {
+      focusInteractionCb({ type: FocusInteractions.Blur, id });
+    }
+  });
+
+  const handlers = [
+    on('focus', focusBlurHandler, doc),
+    on('blur', focusBlurHandler, doc),
+  ];
+
+  return callbackWrapper(() => {
+    handlers.forEach((remove) => remove());
+  });
+}
+
 function initMouseInteractionObserver({
   mouseInteractionCb,
   doc,
@@ -218,10 +280,11 @@ function initMouseInteractionObserver({
   let currentPointerType: PointerTypes | null = null;
   const getHandler = (eventKey: keyof typeof MouseInteractions) => {
     return (event: MouseEvent | TouchEvent | PointerEvent) => {
-      const target = getEventTarget(event) as Node;
+      const target = getEventTarget(event) as HTMLElement | null;
       if (isBlocked(target, blockClass, blockSelector, true)) {
         return;
       }
+
       let pointerType: PointerTypes | null = null;
       let thisEventKey = eventKey;
       if ('pointerType' in event) {
@@ -287,6 +350,8 @@ function initMouseInteractionObserver({
       (key) =>
         Number.isNaN(Number(key)) &&
         !key.endsWith('_Departed') &&
+        key !== 'Focus' &&
+        key !== 'Blur' &&
         disableMap[key] !== false,
     )
     .forEach((eventKey: keyof typeof MouseInteractions) => {
@@ -1320,6 +1385,7 @@ export function initObservers(
   }
   const mousemoveHandler = initMoveObserver(o);
   const mouseInteractionHandler = initMouseInteractionObserver(o);
+  const focusHandler = initFocusObserver(o);
   const scrollHandler = initScrollObserver(o);
   const viewportResizeHandler = initViewportResizeObserver(o, {
     win: currentWindow,
@@ -1360,6 +1426,7 @@ export function initObservers(
     stopMutationObserver?.();
     mousemoveHandler();
     mouseInteractionHandler();
+    focusHandler();
     scrollHandler();
     viewportResizeHandler();
     inputHandler();

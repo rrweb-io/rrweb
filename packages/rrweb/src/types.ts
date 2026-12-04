@@ -18,6 +18,7 @@ import type {
   canvasMutationCallback,
   customElementCallback,
   eventWithTime,
+  focusInteractionCallBack,
   fontCallback,
   hooksParam,
   inputCallback,
@@ -51,6 +52,10 @@ export type recordOptions<T> = {
   ignoreSelector?: string;
   maskTextClass?: maskTextClass;
   maskTextSelector?: string;
+  /** Providing an empty object enables strong input masking. */
+  privacy?: {
+    masking?: 'strong' | 'per-character' | false;
+  };
   maskAllInputs?: boolean;
   maskInputOptions?: MaskInputOptions;
   maskInputFn?: MaskInputFn;
@@ -88,6 +93,7 @@ export type observerParam = {
   mutationCb: mutationCallBack;
   mousemoveCb: mousemoveCallBack;
   mouseInteractionCb: mouseInteractionCallBack;
+  focusInteractionCb: focusInteractionCallBack;
   scrollCb: scrollCallback;
   viewportResizeCb: viewportResizeCallback;
   inputCb: inputCallback;

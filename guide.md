@@ -180,6 +180,7 @@ The `record` function accepts the following options.
 | ignoreCSSAttributes      | null               | array of CSS attributes that should be ignored                                                                                                                                                |
 | maskTextClass            | 'rr-mask'          | Use a string or RegExp to configure which elements should be masked, refer to the [privacy](#privacy) chapter                                                                                 |
 | maskTextSelector         | null               | Use a string to configure which selector should be masked, refer to the [privacy](#privacy) chapter                                                                                           |
+| privacy                  | undefined          | Opt into the input masking modes described in [Privacy](#privacy).                                                                                                                            |
 | maskAllInputs            | false              | mask all input content as \*                                                                                                                                                                  |
 | maskInputOptions         | { password: true } | mask some kinds of input \*<br />refer to the [list](https://github.com/rrweb-io/rrweb/blob/588164aa12f1d94576f89ae0210b98f6e971c895/packages/rrweb-snapshot/src/types.ts#L77-L95)            |
 | maskInputFn              | -                  | customize mask input content recording logic                                                                                                                                                  |
@@ -208,6 +209,14 @@ You may find some contents on the webpage which are not willing to be recorded, 
 - All text of elements with the class name `.rr-mask` and their children will be masked.
 - `input[type="password"]` will be masked by default.
 - Mask options to mask the content in input elements.
+
+Set `privacy: {}` in your recording options to enable strong masking for the input types covered by `maskAllInputs`. A nonempty value is replaced with eight stars, capped by the field's `maxlength`. An empty value stays empty. The replayer shows a synthetic typing indicator when a masked field is focused.
+
+- `privacy: { masking: 'strong' }` is equivalent to `privacy: {}`.
+- `privacy: { masking: 'per-character' }` masks the same input types with one star per character, revealing the original value length.
+- `privacy: { masking: false }` records input values without input masking, including passwords. DOM text masking and blocking rules still apply.
+
+When you supply `privacy`, it takes precedence over `maskAllInputs`, `maskInputOptions`, and `maskInputFn`. If you omit it, rrweb uses those existing options. Core rrweb masks passwords by default, while Browser Client defaults to masking all supported input types. Checkbox and radio state is still recorded.
 
 #### Checkout
 
