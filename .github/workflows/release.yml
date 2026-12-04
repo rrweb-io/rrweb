@@ -11,14 +11,15 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 jobs:
   release:
     name: Release
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # npm Trusted Publishing (OIDC) and Sigstore provenance require GitHub-hosted runners.
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
       id-token: write
     steps:
       - name: Checkout Repo
-        uses: useblacksmith/checkout@v1
+        uses: actions/checkout@v4
 
       - name: Setup Node.js lts/*
         uses: actions/setup-node@v3
