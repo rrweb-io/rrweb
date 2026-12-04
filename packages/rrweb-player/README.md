@@ -161,6 +161,11 @@ track, pill backgrounds and muted text are mixed from the surface and text
 colors, and the playhead, progress and switches use the accent. A dark surface
 with light text therefore gives a fully dark toolbar.
 
+`--rrweb-player-overlay` sets the background of the toolbar's panels and the
+recording time popup apart from the toolbar itself, and defaults to the
+surface. A translucent color, such as `rgba(255, 255, 255, 0.7)`, shows the
+replay blurred behind them.
+
 ```css
 .customer-replay {
   --rrweb-player-accent: #0b7a75;

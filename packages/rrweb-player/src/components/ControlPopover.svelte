@@ -182,7 +182,7 @@
     overflow-y: auto;
     border: 1px solid var(--rr-line);
     border-radius: 8px;
-    background: var(--rr-surface);
+    background: var(--rr-overlay);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     color: var(--rr-text);

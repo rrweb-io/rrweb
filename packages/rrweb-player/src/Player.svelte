@@ -378,6 +378,8 @@
   .rr-player.rr-player--toolbar {
     container-type: inline-size;
     --rr-surface: var(--rrweb-player-surface, #fff);
+    /* Panels and popups over the replay, which may be translucent. */
+    --rr-overlay: var(--rrweb-player-overlay, var(--rr-surface));
     --rr-text: var(--rrweb-player-text, #11103e);
     --rr-accent: var(--rrweb-player-accent, #4950f6);
     --rr-focus: var(--rrweb-player-focus-ring, var(--rr-accent));
