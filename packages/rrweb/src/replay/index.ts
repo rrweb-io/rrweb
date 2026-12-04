@@ -28,7 +28,7 @@ import type {
   Mirror as RRDOMMirror,
 } from 'rrdom';
 import * as mittProxy from 'mitt';
-import { Timer, addDelay, getEarliestTimestamp } from './timer';
+import { Timer, addDelay, getEarliestTimestamp, type SkipEnd } from './timer';
 import {
   createPlayerService,
   createSpeedService,
@@ -106,6 +106,67 @@ const defaultMouseTailConfig = {
   strokeStyle: 'red',
 } as const;
 
+/**
+ * Before the first interaction, events at the initial timestamp can still be pending. A
+ * mouse batch starts at its first sample and remains active through its timestamp.
+ */
+type Gap =
+  | { kind: 'uninitialised' | 'deferred' }
+  | { kind: 'empty' }
+  | { kind: 'before-first-interaction'; start: number; inactiveFrom: number }
+  | { kind: 'after-interaction'; start: number; inactiveFrom: number };
+
+/** The gap after an interaction runs. An overdue mouse batch can run late. */
+function afterInteraction(gap: Gap, event: eventWithTime): Gap {
+  const time = getEarliestTimestamp(event);
+  if (
+    gap.kind !== 'before-first-interaction' &&
+    gap.kind !== 'after-interaction'
+  ) {
+    return {
+      kind: 'after-interaction',
+      start: time,
+      inactiveFrom: event.timestamp,
+    };
+  }
+  return {
+    kind: 'after-interaction',
+    start: Math.max(gap.start, time),
+    inactiveFrom: Math.max(gap.inactiveFrom, event.timestamp),
+  };
+}
+
+function sameGap(a: Gap, b: Gap) {
+  if (a.kind !== b.kind) return false;
+  if (a.kind !== 'before-first-interaction' && a.kind !== 'after-interaction')
+    return true;
+  const other = b as typeof a;
+  return a.start === other.start && a.inactiveFrom === other.inactiveFrom;
+}
+
+type SkipStop =
+  | { kind: 'interaction' }
+  | { kind: 'stall-marker'; marker: eventWithTime };
+
+type SkipAnnouncement =
+  | { kind: 'unannounced' }
+  | { kind: 'announced'; target: eventWithTime; speed: number };
+
+type Skip =
+  | { kind: 'not-skipping' }
+  // Back to normal speed, while the speed service notifies listeners. One
+  // of them can start a replacement skip, which takes over the announcement.
+  | { kind: 'ending'; announcement: SkipAnnouncement }
+  | {
+      kind: 'skipping';
+      target: eventWithTime;
+      stop: SkipStop;
+      speed: number;
+      // The skip last announced with skip-start, until skip-end.
+      announcement: SkipAnnouncement;
+    };
+type Skipping = Extract<Skip, { kind: 'skipping' }>;
+
 function indicatesTouchDevice(e: eventWithTime) {
   return (
     e.type == EventType.IncrementalSnapshot &&
@@ -138,7 +199,11 @@ export class Replayer {
 
   private emitter: Emitter = mitt();
 
-  private nextUserInteractionEvent: eventWithTime | null;
+  private gap: Gap = { kind: 'uninitialised' };
+  private skip: Skip = { kind: 'not-skipping' };
+  // A mouse batch can run before its timestamp. The largest observed lead bounds the
+  // search for the next interaction.
+  private batchLead = 0;
 
   private legacy_missingNodeRetryMap: missingNodeMap = {};
 
@@ -350,6 +415,7 @@ export class Replayer {
     const timer = new Timer([], {
       speed: this.config.speed,
       onExhausted: this.onTimerExhausted,
+      getSkipEnd: this.getSkipEnd,
     });
     const unpackFn = config && config.unpackFn;
     const initialEvents = (
@@ -369,8 +435,21 @@ export class Replayer {
         getCastFn: this.getCastFn,
         applyEventsSynchronously: this.applyEventsSynchronously,
         emitter: this.emitter,
-        isStallMarker: (event) =>
-          this.stallControllers.some((sc) => sc.isStallMarker(event)),
+        isStallMarker: (event) => {
+          const marker = this.stallControllers.some((sc) =>
+            sc.isStallMarker(event),
+          );
+          const { skip } = this;
+          if (
+            skip.kind === 'skipping' &&
+            skip.stop.kind === 'stall-marker' &&
+            skip.stop.marker === event &&
+            (!marker || !this.service.state.context.events.includes(event))
+          ) {
+            this.checkSkipping();
+          }
+          return marker;
+        },
       },
     );
     this.service.start();
@@ -464,6 +543,9 @@ export class Replayer {
         },
       });
     }
+    // The threshold and skip speed depend on the settings. A speed, even an
+    // unchanged one, also ends a skip in the speed service.
+    if (this.config.skipInactive) this.checkSkipping();
     if (typeof config.mouseTail !== 'undefined') {
       if (config.mouseTail === false) {
         if (this.mouseTail) {
@@ -689,6 +771,20 @@ export class Replayer {
       } else {
         // isSync e.g. live replay 'catchup'
         this.getCastFn(event, true)();
+        if (this.isUserInteraction(event) && this.gap.kind !== 'deferred') {
+          const { gap } = this;
+          // A late interaction can change the start of the gap, including at the first
+          // event's timestamp.
+          this.gap =
+            gap.kind === 'before-first-interaction' &&
+            getEarliestTimestamp(event) < gap.start
+              ? {
+                  ...gap,
+                  inactiveFrom: Math.max(gap.inactiveFrom, event.timestamp),
+                }
+              : afterInteraction(gap, event);
+          if (this.config.skipInactive) this.checkSkipping();
+        }
       }
     } else if (timer.isActive()) {
       addDelay(event, baselineTime);
@@ -696,6 +792,9 @@ export class Replayer {
         doAction: this.getCastFn(event, false),
         delay: event.delay!,
       });
+      if (this.config.skipInactive && this.isUserInteraction(event)) {
+        this.checkSkipping();
+      }
     }
     // throttle to protect against rapid calls to addEvent
     cancelAnimationFrame(this.addEventEmitThrottle);
@@ -705,6 +804,10 @@ export class Replayer {
   }
 
   private registerEvent(event: eventWithTime) {
+    this.batchLead = Math.max(
+      this.batchLead,
+      event.timestamp - getEarliestTimestamp(event),
+    );
     if (indicatesTouchDevice(event)) {
       this.mouse.classList.add('touch-device');
     }
@@ -789,17 +892,57 @@ export class Replayer {
   };
 
   private applyEventsSynchronously = (events: Array<eventWithTime>) => {
-    let gapStart = null;
     for (const event of events) {
-      if (gapStart === null || this.isUserInteraction(event)) {
-        gapStart = event.timestamp;
-      }
       this.getCastFn(event, true)();
     }
-    if (this.config.skipInactive && gapStart !== null) {
-      this.checkSkipping(gapStart);
+    if (!this.config.skipInactive) {
+      this.gap = { kind: 'deferred' };
+      return;
     }
+    this.rebuildGap(this.service.state.context.baselineTime);
+    this.checkSkipping();
   };
+
+  private rebuildGap(baselineTime: number) {
+    const { events: all } = this.service.state.context;
+    // An earlier array entry can run later than a mouse batch. Stop once its timestamp
+    // cannot beat the best cast time.
+    let gap: Gap = all.length
+      ? {
+          kind: 'before-first-interaction',
+          start: all[0].timestamp,
+          inactiveFrom: all[0].timestamp,
+        }
+      : { kind: 'empty' };
+    const index = findEventIndex(all, baselineTime);
+    // The scheduler pauses at the first unresolved stall marker after the last meta event.
+    let applied = index;
+    for (let i = this.stallControllers.length ? index - 1 : -1; i >= 0; i--) {
+      if (this.isStallMarker(all[i])) applied = i;
+      if (all[i].type === EventType.Meta) break;
+    }
+    // A batch stamped after the playhead may already have started if no unresolved marker
+    // held it back.
+    for (
+      let i = index;
+      applied === index &&
+      i < all.length &&
+      all[i].timestamp <= baselineTime + this.batchLead;
+      i++
+    ) {
+      if (this.isStallMarker(all[i])) break;
+      const time = getEarliestTimestamp(all[i]);
+      if (this.isUserInteraction(all[i]) && time < baselineTime) {
+        gap = afterInteraction(gap, all[i]);
+      }
+    }
+    for (let i = applied - 1; i >= 0; i--) {
+      if (gap.kind === 'after-interaction' && all[i].timestamp <= gap.start)
+        break;
+      if (this.isUserInteraction(all[i])) gap = afterInteraction(gap, all[i]);
+    }
+    this.gap = gap;
+  }
 
   private getCastFn = (event: eventWithTime, isSync = false) => {
     let castFn: undefined | (() => void);
@@ -858,10 +1001,15 @@ export class Replayer {
       }
       if (
         !isSync &&
-        this.config.skipInactive &&
-        this.isUserInteraction(event)
+        this.isUserInteraction(event) &&
+        this.gap.kind !== 'deferred'
       ) {
-        this.checkSkipping(event.timestamp);
+        const before = this.gap;
+        this.gap = afterInteraction(before, event);
+        // An interaction tied with one already applied leaves the gap, and so
+        // the skip, as it was; rechecking each would be quadratic.
+        if (this.config.skipInactive && !sameGap(before, this.gap))
+          this.checkSkipping();
       }
       for (const plugin of this.config.plugins || []) {
         if (plugin.handler) plugin.handler(event, isSync, { replayer: this });
@@ -874,49 +1022,131 @@ export class Replayer {
     return wrappedCastFn;
   };
 
-  private checkSkipping(fromTimestamp: number) {
-    if (
-      this.nextUserInteractionEvent &&
-      this.nextUserInteractionEvent.timestamp <= fromTimestamp
-    ) {
-      this.nextUserInteractionEvent = null;
+  private isStallMarker(event: eventWithTime) {
+    return this.stallControllers.some((sc) => sc.isStallMarker(event));
+  }
+
+  private checkSkipping() {
+    if (this.gap.kind === 'deferred') {
+      const { baselineTime, timer } = this.service.state.context;
+      this.rebuildGap(baselineTime + timer.timeOffset);
     }
-    let nEvent: eventWithTime | null = null;
+    const { gap } = this;
+    if (
+      gap.kind !== 'before-first-interaction' &&
+      gap.kind !== 'after-interaction'
+    )
+      return;
     const { events } = this.service.state.context;
-    for (
-      let i = findEventIndex(events, fromTimestamp) + 1;
-      i < events.length;
-      i++
-    ) {
-      if (this.isUserInteraction(events[i])) {
-        nEvent = events[i];
+    const start = findEventIndex(events, gap.start);
+    // Search up to batchLead beyond the first match because a later batch can start
+    // sooner. An unresolved stall marker bounds the search in scheduler order.
+    const includeStart = gap.kind === 'before-first-interaction';
+    let next:
+      | { kind: 'none' }
+      | { kind: 'found'; event: eventWithTime; index: number; time: number } = {
+      kind: 'none',
+    };
+    for (let i = start; i < events.length; i++) {
+      if (
+        next.kind === 'found' &&
+        events[i].timestamp > next.time + this.batchLead
+      )
+        break;
+      if (next.kind === 'found' && this.isStallMarker(events[i])) break;
+      if (!this.isUserInteraction(events[i])) continue;
+      const time = getEarliestTimestamp(events[i]);
+      if (
+        (time > gap.start || (includeStart && time === gap.start)) &&
+        (next.kind === 'none' || time < next.time)
+      ) {
+        next = { kind: 'found', event: events[i], index: i, time };
+      }
+    }
+    if (next.kind === 'none') {
+      this.backToNormalSpeed();
+      return;
+    }
+    // The skip lands on the first sample of the next interaction, but the
+    // inactivity starts after the last sample of those applied. An
+    // interaction still to run inside that movement leaves no gap.
+    const length = next.time - gap.inactiveFrom;
+    // The speed chosen by the user. The speed service only records its
+    // normalSpeed once a skip starts, so it is not set for the first check.
+    if (length <= this.config.inactivePeriodThreshold * this.config.speed) {
+      this.backToNormalSpeed();
+      return;
+    }
+    // A mouse batch still moving until inactiveFrom plays at normal speed;
+    // the skip starts once its last sample has run.
+    const { baselineTime } = this.service.state.context;
+    if (gap.inactiveFrom > baselineTime + this.timer.timeOffset) {
+      this.backToNormalSpeed();
+      this.timer.addAction({
+        doAction: () => {
+          if (this.config.skipInactive) this.checkSkipping();
+        },
+        delay: gap.inactiveFrom - baselineTime,
+      });
+      return;
+    }
+    // Stall markers block in array order, even when a later batch has an earlier sample.
+    let stop: SkipStop = { kind: 'interaction' };
+    for (let i = start; i < next.index; i++) {
+      if (this.isStallMarker(events[i])) {
+        stop = { kind: 'stall-marker', marker: events[i] };
         break;
       }
     }
-    if (nEvent && nEvent !== this.nextUserInteractionEvent) {
-      const gap = getEarliestTimestamp(nEvent) - fromTimestamp;
-      const skipThreshold =
-        this.config.inactivePeriodThreshold *
-        this.speedService.state.context.normalSpeed;
-
-      if (skipThreshold < gap) {
-        const payload = {
-          speed: Math.min(
-            Math.round(gap / SKIP_TIME_INTERVAL),
-            this.config.maxSpeed,
-          ),
-        };
-        this.nextUserInteractionEvent = nEvent;
-        this.speedService.send({ type: 'FAST_FORWARD', payload });
-        this.emitter.emit(ReplayerEvents.SkipStart, payload);
-      } else {
-        this.nextUserInteractionEvent = null; // we are now in a different gap/section
-      }
-    }
-    if (!this.nextUserInteractionEvent) {
-      this.backToNormalSpeed();
-    }
+    const speed = Math.min(
+      Math.round(length / SKIP_TIME_INTERVAL),
+      this.config.maxSpeed,
+    );
+    const previous = this.skip;
+    // Commit before notifying speed listeners because a listener may end or replace the
+    // skip.
+    const skip: Skipping = {
+      kind: 'skipping',
+      target: next.event,
+      stop,
+      speed,
+      announcement:
+        previous.kind === 'not-skipping'
+          ? { kind: 'unannounced' }
+          : previous.announcement,
+    };
+    this.skip = skip;
+    // A speed setting puts the speed service back to normal, so the skip is
+    // resumed without announcing it again.
+    if (
+      !this.speedService.state.matches('skipping') ||
+      speed !== this.timer.speed
+    )
+      this.speedService.send({ type: 'FAST_FORWARD', payload: { speed } });
+    if (this.skip !== skip) return;
+    const { announcement } = skip;
+    if (
+      announcement.kind === 'announced' &&
+      announcement.target === next.event &&
+      announcement.speed === speed
+    )
+      return;
+    skip.announcement = { kind: 'announced', target: next.event, speed };
+    this.emitter.emit(ReplayerEvents.SkipStart, { speed });
   }
+
+  /** Derived on every read, since a seek moves the baseline. */
+  private getSkipEnd = (): SkipEnd => {
+    const { skip } = this;
+    if (skip.kind !== 'skipping') return { kind: 'not-skipping' };
+    const end =
+      skip.stop.kind === 'stall-marker' ? skip.stop.marker : skip.target;
+    return {
+      kind: 'at',
+      delay:
+        getEarliestTimestamp(end) - this.service.state.context.baselineTime,
+    };
+  };
 
   private rebuildFullSnapshot(
     event: fullSnapshotEvent & { timestamp: number },
@@ -2394,14 +2624,22 @@ export class Replayer {
    * 'Normal' here means what was last selected in UI, so could be 8x
    */
   private backToNormalSpeed() {
-    this.nextUserInteractionEvent = null;
-    if (this.speedService.state.matches('normal')) {
-      return;
+    const previous = this.skip;
+    const ending: Skip = {
+      kind: 'ending',
+      announcement:
+        previous.kind === 'not-skipping'
+          ? { kind: 'unannounced' }
+          : previous.announcement,
+    };
+    this.skip = ending;
+    if (this.speedService.state.matches('skipping'))
+      this.speedService.send({ type: 'BACK_TO_NORMAL' });
+    if (this.skip !== ending) return;
+    this.skip = { kind: 'not-skipping' };
+    if (ending.announcement.kind === 'announced') {
+      this.emitter.emit(ReplayerEvents.SkipEnd, { speed: this.timer.speed });
     }
-    this.speedService.send({ type: 'BACK_TO_NORMAL' });
-    this.emitter.emit(ReplayerEvents.SkipEnd, {
-      speed: this.speedService.state.context.normalSpeed,
-    });
   }
 
   private warnNodeNotFound(d: incrementalData, id: number) {

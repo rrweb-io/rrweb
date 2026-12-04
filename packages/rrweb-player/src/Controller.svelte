@@ -77,7 +77,11 @@
   let speedState: 'normal' | 'skipping';
   let progress: HTMLElement;
   let progressSlider: HTMLElement;
-  let finished: boolean;
+  // A positioned play or pause establishes the resume offset. Finish resets it.
+  let resumeFrom: 'unstarted' | 'positioned' | 'finished' = 'unstarted';
+  const markPositioned = () => {
+    resumeFrom = 'positioned';
+  };
 
   let pauseAt: number | false = false;
   let onPauseHook: (() => unknown) | null = null;
@@ -186,11 +190,18 @@
     if (playingInUI) {
       return;
     }
-    if (finished) {
+    if (replayer.isStalled()) {
+      // A stall can hold a position that was never started, such as a pause
+      // at an offset deferred by a stall controller. The replayer resumes it.
       replayer.play();
-      finished = false;
-    } else {
+    } else if (resumeFrom === 'finished') {
+      replayer.play();
+    } else if (resumeFrom === 'unstarted') {
       replayer.play(currentTime);
+    } else {
+      // The displayed time is sampled once per frame and can lag substantially during a
+      // skip.
+      replayer.play(replayer.getCurrentTime());
     }
   };
 
@@ -205,7 +216,6 @@
   export const goto = (timeOffset: number, play?: boolean) => {
     currentTime = timeOffset;
     pauseAt = false;
-    finished = false;
     const resumePlaying =
       typeof play === 'boolean' ? play : playingInUI;
     if (resumePlaying) {
@@ -297,6 +307,7 @@
   onMount(() => {
     replayer.on('annotation', handleAnnotation);
     replayer.on('start', restoreCaptionOnSeek);
+    replayer.on('start', markPositioned);
     isAdvancing = replayer.isPlaying() && !replayer.isStalled();
     playingInUI = replayer.isPlaying();
     speedState = replayer.speedService.state.value;
@@ -320,7 +331,7 @@
       },
     );
     replayer.on('finish', () => {
-      finished = true;
+      resumeFrom = 'finished';
       if (onPauseHook) {
         onPauseHook();
         onPauseHook = null;
@@ -343,6 +354,7 @@
     captionUpdatePending = false;
     replayer.off('annotation', handleAnnotation);
     replayer.off('start', restoreCaptionOnSeek);
+    replayer.off('start', markPositioned);
     replayer.off('events-updated', updateMeta);
     replayer.pause();
     stopTimer();
