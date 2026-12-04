@@ -34,6 +34,19 @@ export function playbackOf(replayer: Replayer): Playback {
   return replayer.isPlaying() ? 'playing' : 'paused';
 }
 
+/** Match the brief pressed state of an existing toolbar button. */
+export function highlightShortcut(control: HTMLElement | null | undefined) {
+  control?.animate?.(
+    {
+      backgroundColor: [
+        'var(--rr-accent-soft, #e0e1fe)',
+        'var(--rr-accent-soft, #e0e1fe)',
+      ],
+    },
+    180,
+  );
+}
+
 export function inlineCss(cssObj: Record<string, string>): string {
   let style = '';
   Object.keys(cssObj).forEach((key) => {

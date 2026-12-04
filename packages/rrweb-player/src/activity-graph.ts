@@ -5,7 +5,12 @@ import {
   plotReplayActivity,
 } from './timeline-activity';
 
-export const activityGraph = {
+export const activityGraph: {
+  Component: typeof TimelineActivity;
+  hasReplayActivity: typeof hasReplayActivity;
+  plotReplayActivity: typeof plotReplayActivity;
+  readReplayActivity: typeof readReplayActivity;
+} = {
   Component: TimelineActivity,
   hasReplayActivity,
   plotReplayActivity,
