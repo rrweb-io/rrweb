@@ -1,3 +1,32 @@
+<script context="module" lang="ts">
+  const players = new Map<HTMLElement, { takesPageKeys: () => boolean }>();
+
+  type KeyRoute = {
+    // Closed roots hide the innermost player from outer listeners. The first root to find
+    // a player claims the key.
+    owner: { kind: 'unclaimed' } | { kind: 'player'; element: HTMLElement };
+    // A closed root hides its focused widget from the window listener.
+    widget: 'not-seen' | 'seen';
+    // Track which controllers saw the key inside a closed root before its path was
+    // retargeted.
+    visitedRoots: Set<object>;
+  };
+  const routes = new WeakMap<Event, KeyRoute>();
+
+  function routeOf(event: Event): KeyRoute {
+    let route = routes.get(event);
+    if (!route) {
+      route = {
+        owner: { kind: 'unclaimed' },
+        widget: 'not-seen',
+        visitedRoots: new Set(),
+      };
+      routes.set(event, route);
+    }
+    return route;
+  }
+</script>
+
 <script lang="ts">
   import type { playerMetaData } from '@rrweb/types';
   import type { Replayer, SpeedMachineState } from '@rrweb/replay';
@@ -6,34 +35,148 @@
     onDestroy,
     createEventDispatcher,
     afterUpdate,
+    tick,
   } from 'svelte';
-  import { formatTime } from './utils';
+  import { formatTime, highlightShortcut } from './utils';
+  import SeekPreview from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
-  import CustomEventMarker from './components/CustomEventMarker.svelte';
+  import { pauseBars, pauseCutouts } from './components/pause-icon';
+  import CustomEventMarker, {
+    markerAt,
+    markersHandle,
+  } from './components/CustomEventMarker.svelte';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
+  import defaultModules from './advanced-features';
+  import type { PlayerModules } from './types';
+  import { scaleForTimelineIndex } from './recording-timeline';
+  import { compressionOption, seekPreviewOption } from './timeline-options';
   import { createTimelineIndex } from './timeline-index';
 
+  import {
+    downloadFileName,
+    downloadSettings,
+    jumpSettings,
+    type ToolbarSettings,
+    type PlayerControls,
+    type PlayerFeatures,
+    type PlayerIcons,
+    type JumpEvent,
+  } from './features';
+  export let features: PlayerFeatures = {};
+  export let modules: PlayerModules = defaultModules;
+  export let toolbar: ToolbarSettings = { kind: 'classic' };
+  let toolbarVisible = true;
+  export let controllerHeight = 80;
+  $: controllerHeight = (toolbar.kind === 'compact' && !toolbarVisible ? 36 : 80);
+  $: downloads = downloadSettings(features?.download);
+  export let playerElement: HTMLElement;
+  $: jumpOptions = jumpSettings(features?.jump);
+  $: seconds = jumpOptions.interval.seconds;
+
+  const takesPageKeys = () =>
+    showController && jumpSettings(features?.jump).keyboard === 'page';
+  let registration:
+    | { kind: 'unregistered' }
+    | { kind: 'registered'; element: HTMLElement } = { kind: 'unregistered' };
+  function register(element: HTMLElement | undefined) {
+    if (registration.kind === 'registered') {
+      if (registration.element === element) return;
+      players.delete(registration.element);
+    }
+    if (!element) {
+      registration = { kind: 'unregistered' };
+      return;
+    }
+    players.set(element, { takesPageKeys });
+    registration = { kind: 'registered', element };
+  }
+  $: register(playerElement);
+  export let controlVisibility: PlayerControls = {};
+  export let icons: PlayerIcons = {};
+  export let recordingTimeZone: string | undefined = undefined;
+
+  /**
+   * Saves the events the player holds, including any appended since it
+   * loaded, as a JSON file.
+   */
+  function downloadRecording() {
+    if (downloads.kind !== 'enabled' || downloads.json.kind !== 'on') return;
+    const fileName = downloadFileName(
+      downloads.json.fileName,
+      replayer.getMetaData().startTime,
+    );
+    const doc = playerElement?.ownerDocument ?? document;
+    const view = doc.defaultView ?? window;
+    const url = view.URL.createObjectURL(
+      new view.Blob([JSON.stringify(replayer.events)], {
+        type: 'application/json',
+      }),
+    );
+    const link = doc.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    // Let the browser start the download before the URL goes away.
+    view.setTimeout(() => view.URL.revokeObjectURL(url), 0);
+  }
   const dispatch = createEventDispatcher();
 
   export let replayer: Replayer;
   export let showCaptions = true;
   const updateTimeline = createTimelineIndex();
-  let timeline = updateTimeline(replayer.events, replayer.config.inactivePeriodThreshold);
+  let inactiveThreshold = replayer.config.inactivePeriodThreshold;
+  let timeline = updateTimeline(replayer.events, inactiveThreshold);
   export let captionText: string | undefined = undefined;
   let activeCaptionText: string | undefined;
-  $: captionText = showCaptions ? activeCaptionText : undefined;
+  // The toolbar switch covers captions and timeline notes. Classic controls always show
+  // notes.
+  let toolbarAnnotations: 'follow-captions' | 'hidden-by-toolbar' =
+    'follow-captions';
+  $: toolbarShowsAnnotations =
+    showCaptions && toolbarAnnotations === 'follow-captions';
+  $: markersShown = toolbar.kind === 'classic' || toolbarShowsAnnotations;
+  $: captionText = showCaptions && markersShown ? activeCaptionText : undefined;
   // Index changes and seeks reconcile state; playback updates come from annotation events.
   $: activeCaptionText = resolveCaption(timeline);
 
   let captionUpdatePending = false;
 
+  // Before playback starts the Replayer has no clock (a negative time).
+  type ReplayClock = { kind: 'unpositioned' } | { kind: 'positioned'; time: number };
+  function replayClock(): ReplayClock {
+    const time = replayer.getCurrentTime();
+    return time >= 0 ? { kind: 'positioned', time } : { kind: 'unpositioned' };
+  }
+
+  // Before the playback clock starts, the cached offset is relative to meta.startTime.
+  function playhead() {
+    const clock = replayClock();
+    if (clock.kind === 'positioned') return clock.time;
+    if (compression.kind === 'off') return currentTime;
+    // Events that arrived before the first one move the start earlier. The
+    // cached time catches up on the next update; until then, shift it here.
+    const { startTime } = replayer.getMetaData();
+    return currentTime + Math.max(0, meta.startTime - startTime);
+  }
+
   function resolveCaption(index: ReturnType<typeof updateTimeline>) {
     captionUpdatePending = false;
-    return getActiveCaption(index.captions, Math.max(0, replayer.getCurrentTime()))?.text;
+    return getActiveCaption(index.captions, Math.max(0, playhead()))?.text;
   }
 
   function restoreCaption(index: ReturnType<typeof updateTimeline>) {
     activeCaptionText = resolveCaption(index);
+  }
+
+  // A streamed annotation can be cast before the event list includes it.
+  let castAnnotation: 'not-seen' | 'seen' = 'not-seen';
+  $: hasAnnotations =
+    castAnnotation === 'seen' ||
+    timeline.hasCaptions ||
+    timeline.markers.some((marker) => marker.text);
+
+  function detectAnnotation(event: unknown) {
+    if (parseAnnotationEvent(event)?.text) castAnnotation = 'seen';
   }
 
   function handleAnnotation(event: unknown) {
@@ -57,14 +200,20 @@
   export let autoPlay: boolean;
   export let skipInactive: boolean;
   export let speedOption: number[];
+  // Classic controls show the last speed chosen there. The toolbar follows the Replayer.
   export let speed = speedOption.length ? speedOption[0] : 1;
+  let replaySpeed = replayer.config.speed;
+  export let fullscreen = false;
   export let tags: Record<string, string> = {};
   export let timelineMarkerColor = 'rgb(73, 80, 246)';
   export let inactiveColor: string;
 
   let currentTime = 0;
+  // What the controls show. Playback updates it about 30 times a second.
+  let displayedTime = 0;
+  let displayedAt = 0;
   $: {
-    dispatch('ui-update-current-time', { payload: currentTime });
+    dispatch('ui-update-current-time', { payload: displayedTime });
   }
   let timer: number | null = null;
   let isAdvancing = false;
@@ -87,11 +236,50 @@
   } | null = null;
 
   let meta: playerMetaData = replayer.getMetaData();
-  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(currentTime / 1000) * 1000));
+  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(displayedTime / 1000) * 1000));
+  // Set before the reactive statements run: the playhead reads it as soon as
+  // the first caption resolves.
+  let compression = compressionOption(features?.timeline?.compressInactive);
+  $: compression = compressionOption(features?.timeline?.compressInactive);
+  $: compressing = compression.kind === 'on';
+  $: seekPreviewMode = seekPreviewOption(features?.timeline?.seekPreview);
+  $: seekPreview = seekPreviewMode !== 'off';
+  // Keep the compression threshold and the threshold used to build the index in sync.
+  function indexFor(current: typeof timeline, threshold: number, useSamples: boolean) {
+    const index = updateTimeline(replayer.events, threshold, useSamples);
+    if (index !== current) timeline = index;
+    return index;
+  }
+  $: scale = scaleForTimelineIndex(
+    indexFor(timeline, inactiveThreshold, compressing),
+    inactiveThreshold,
+    compression,
+  );
+  function position(startTime: number, endTime: number, tagTime: number) {
+    const sessionDuration = endTime - startTime;
+    if (sessionDuration <= 0) return '0.00';
+    const eventDuration = endTime - tagTime;
+    const eventPosition = 100 - (eventDuration / sessionDuration) * 100;
+    return eventPosition.toFixed(2);
+  }
+
+  $: inactivePeriods = timeline.periods.map(([start, end]) => ({
+    left: `${position(timeline.start, timeline.end, start)}%`,
+    width:
+      timeline.end > timeline.start
+        ? `${(((end - start) / (timeline.end - timeline.start)) * 100).toFixed(2)}%`
+        : '0.00%',
+  }));
   let percentage: string;
   $: {
-    const percent = Math.min(1, currentTime / meta.totalTime);
-    percentage = `${100 * percent}%`;
+    const percent = compressing
+      ? meta.totalTime > 0
+        ? Math.min(1, displayedTime / meta.totalTime)
+        : 0
+      : Math.min(1, displayedTime / meta.totalTime);
+    percentage = compressing
+      ? `${100 * scale.timeToPosition(displayedTime)}%`
+      : `${100 * percent}%`;
     dispatch('ui-update-progress', { payload: percent });
   }
   type CustomEvent = {
@@ -102,50 +290,25 @@
     timelineMarkerText: string | undefined;
   };
 
-  /**
-   * Calculate the tag position (percent) to be displayed on the progress bar.
-   * @param startTime - The start time of the session.
-   * @param endTime - The end time of the session.
-   * @param tagTime - The time of the tag.
-   * @returns The position of the tag. unit: percentage
-   */
-  function position(startTime: number, endTime: number, tagTime: number) {
-    const sessionDuration = endTime - startTime;
-    if (sessionDuration <= 0) return '0.00';
-    const eventDuration = endTime - tagTime;
-    const eventPosition = 100 - (eventDuration / sessionDuration) * 100;
-    return eventPosition.toFixed(2);
-  }
-
   $: customEvents = timeline.markers.map((marker): CustomEvent => ({
     name: marker.tag ?? 'Timeline marker',
     timeOffset: marker.timestamp - timeline.start,
     timelineMarkerText: marker.text,
     background: marker.tag === undefined ? timelineMarkerColor : tags[marker.tag] || 'rgb(73, 80, 246)',
-    position: `${position(timeline.start, timeline.end, marker.timestamp)}%`,
-  }));
-
-  let inactivePeriods: {
-    name: string;
-    background: string;
-    position: string;
-    width: string;
-  }[];
-  $: inactivePeriods = timeline.periods.map(([start, end]) => ({
-    name: 'inactive period',
-    background: inactiveColor,
-    position: `${position(timeline.start, timeline.end, start)}%`,
-    width:
-      timeline.end > timeline.start
-        ? `${(((end - start) / (timeline.end - timeline.start)) * 100).toFixed(2)}%`
-        : '0.00%',
+    position: compressing
+      ? `${scale.timeToPosition(marker.timestamp - timeline.start) * 100}%`
+      : `${position(timeline.start, timeline.end, marker.timestamp)}%`,
   }));
 
   const loopTimer = () => {
     stopTimer();
 
-    function update() {
+    function update(now: number) {
       currentTime = replayer.getCurrentTime();
+      if (now - displayedAt >= 30) {
+        displayedTime = currentTime;
+        displayedAt = now;
+      }
 
       if (pauseAt && currentTime >= pauseAt) {
         if (loop) {
@@ -161,6 +324,9 @@
 
       if (currentTime < replayer.getMetaData().totalTime) {
         timer = requestAnimationFrame(update);
+      } else {
+        // Show the end before the replayer reports that it finished.
+        displayedTime = currentTime;
       }
     }
 
@@ -172,7 +338,12 @@
       cancelAnimationFrame(timer);
       timer = null;
     }
+    displayedTime = currentTime;
   };
+
+  export function focusPlayControl() {
+    controls?.querySelector<HTMLButtonElement>('[data-rr-play]')?.focus({ preventScroll: true });
+  }
 
   export const toggle = () => {
     if (playingInUI) {
@@ -190,7 +361,7 @@
       replayer.play();
       finished = false;
     } else {
-      replayer.play(currentTime);
+      replayer.play(compressing ? playhead() : currentTime);
     }
   };
 
@@ -203,7 +374,7 @@
   };
 
   export const goto = (timeOffset: number, play?: boolean) => {
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = false;
     finished = false;
     const resumePlaying =
@@ -229,14 +400,449 @@
     } else {
       loop = null;
     }
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = endTimeOffset;
     onPauseHook = afterHook || null;
     replayer.play(timeOffset);
   };
 
+  let controls: HTMLElement | undefined;
+  const ARROW_KEY_WIDGETS = [
+    'input',
+    'textarea',
+    'select',
+    'video',
+    'audio',
+    '[contenteditable]:not([contenteditable="false"])',
+    '[role="slider"]',
+    '[role="spinbutton"]',
+    '[role="listbox"]',
+    '[role="menu"]',
+    '[role="menubar"]',
+    '[role="radiogroup"]',
+    '[role="tablist"]',
+    '[role="tree"]',
+    '[role="treegrid"]',
+    '[role="grid"]',
+    '[role="toolbar"]',
+    '[role="combobox"]',
+    'dialog',
+    '[role="dialog"]',
+    '[role="alertdialog"]',
+  ].join(', ');
+  const FOCUSABLE =
+    'a[href], area[href], button, input, select, textarea, summary, iframe, [contenteditable]:not([contenteditable="false"])';
+  // Native elements that can host a shadow root, besides custom elements.
+  const SHADOW_HOSTS =
+    'article, aside, blockquote, div, footer, h1, h2, h3, h4, h5, h6, header, main, nav, p, section, span';
+  const SPACE_KEY_WIDGETS = [
+    ARROW_KEY_WIDGETS,
+    'button',
+    'a[href]',
+    'summary',
+    '[role="button"]',
+    '[role="link"]',
+    '[role="checkbox"]',
+    '[role="switch"]',
+    '[role="menuitem"]',
+    '[role="option"]',
+    '[role="tab"]',
+  ].join(', ');
+
+  // Live playback has no seek position. A stalled replay can resume from a new offset.
+  const isLive = () =>
+    replayer.service.state.matches('live') || replayer.config.liveMode;
+  let live = false;
+
+  /**
+   * `seconds` lets the player pass the jump length it holds: a prop set with
+   * `$set` reaches this component only on Svelte's next update.
+   */
+  export function jump(
+    direction: -1 | 1,
+    source: JumpEvent['source'] = 'button',
+    seconds = jumpSettings(features?.jump).interval.seconds,
+  ) {
+    live = isLive();
+    if (live) return;
+    // Appending events updates metadata on the next frame.
+    const { totalTime } = replayer.getMetaData();
+    const now = Math.max(0, Math.min(totalTime, playhead()));
+    const toMs = Math.max(
+      0,
+      Math.min(totalTime, now + direction * seconds * 1000),
+    );
+    // A jump clamped to where the replay already is leaves it alone, so a
+    // finished replay still restarts on Play.
+    if (toMs !== now) goto(toMs);
+    dispatch('ui-jump', { fromMs: now, toMs, source } satisfies JumpEvent);
+  }
+
+  function isVisiblePlayer(element: Element, viewport: Window) {
+    if (!isShown(element)) return false;
+    const rect = element.getBoundingClientRect();
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.bottom > 0 &&
+      rect.top < viewport.innerHeight &&
+      rect.right > 0 &&
+      rect.left < viewport.innerWidth
+    );
+  }
+
+  function isShown(element: Element) {
+    if (element.checkVisibility)
+      return element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+    const view = element.ownerDocument.defaultView;
+    // Visibility is inherited, so the element's own value is enough.
+    const visibility = view?.getComputedStyle(element).visibility;
+    if (visibility === 'hidden' || visibility === 'collapse') return false;
+    for (
+      let node: Element | null = element;
+      node;
+      node = node.parentElement ?? (node.getRootNode() as ShadowRoot).host ?? null
+    ) {
+      const style = view?.getComputedStyle(node);
+      if (style?.display === 'none' || style?.opacity === '0') return false;
+    }
+    return true;
+  }
+
+  // A native dialog opened with show() is not modal and leaves the page's
+  // keyboard alone; one opened with showModal() owns it. The other dialogs
+  // checked here are marked aria-modal.
+  function modalityOf(element: Element): 'modal' | 'nonmodal' | 'unknown' {
+    if (element.localName !== 'dialog') return 'modal';
+    try {
+      return element.matches(':modal') ? 'modal' : 'nonmodal';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  // Root capture sees keys that a closed shadow root hides from the window. Rebind before the next key enters the new root.
+  type RootBinding =
+    | { kind: 'unbound' }
+    | { kind: 'document'; root: Document }
+    | { kind: 'shadow'; root: ShadowRoot };
+  let rootBinding: RootBinding = { kind: 'unbound' };
+  const self = {};
+
+  function bindRoot(node: HTMLElement | undefined) {
+    const root = node?.getRootNode();
+    const next: RootBinding = !root
+      ? { kind: 'unbound' }
+      : 'host' in root
+        ? { kind: 'shadow', root: root as ShadowRoot }
+        : root.nodeType === Node.DOCUMENT_NODE
+          ? { kind: 'document', root: root as Document }
+          : { kind: 'unbound' };
+    if (
+      next.kind === rootBinding.kind &&
+      (next.kind === 'unbound' ||
+        next.root === (rootBinding as typeof next).root)
+    )
+      return;
+    unbindRoot();
+    if (next.kind === 'shadow')
+      next.root.addEventListener('keydown', handleRootKeydown as EventListener);
+    rootBinding = next;
+  }
+
+  function unbindRoot() {
+    if (rootBinding.kind === 'shadow')
+      rootBinding.root.removeEventListener(
+        'keydown',
+        handleRootKeydown as EventListener,
+      );
+    rootBinding = { kind: 'unbound' };
+  }
+
+  function handleRootKeydown(event: KeyboardEvent) {
+    const route = routeOf(event);
+    route.visitedRoots.add(self);
+    // Only this root sees a widget inside it, so mark the key for players
+    // outside even when this one takes no arrows.
+    if (onWidget(event)) route.widget = 'seen';
+    if (route.owner.kind === 'unclaimed') {
+      const nearest = event
+        .composedPath()
+        .find(
+          (node): node is HTMLElement =>
+            node instanceof HTMLElement && players.has(node),
+        );
+      if (nearest) route.owner = { kind: 'player', element: nearest };
+    }
+    handlePageKeydown(event);
+  }
+
+  function onWidget(event: KeyboardEvent) {
+    const widgets = event.key === ' ' ? SPACE_KEY_WIDGETS : ARROW_KEY_WIDGETS;
+    return event
+      .composedPath()
+      .some((node) => node instanceof Element && node.matches(widgets));
+  }
+
+  // Each dispatch of a key starts with a fresh route, even when a page
+  // dispatches the same event again. Rebinding here, before the key reaches
+  // any shadow root, lets a root the player just moved into see it.
+  function startKeyDispatch(event: KeyboardEvent) {
+    routes.delete(event);
+    bindRoot(playerElement);
+  }
+
+  function handleWindowKeydown(event: KeyboardEvent) {
+    const route = routeOf(event);
+    if (route.visitedRoots.has(self)) return;
+    if (route.widget === 'seen') {
+      dismissTimelineMarkersOnEscape(event);
+      return;
+    }
+    if (
+      rootBinding.kind === 'shadow' &&
+      event.composedPath().includes(rootBinding.root.host)
+    )
+      return;
+    handlePageKeydown(event);
+  }
+
+  // A closed shadow host can hide a focused input. Leave its keys to the root listener
+  // that can see the input.
+  function focusOf(event: KeyboardEvent): 'visible' | 'hidden' | 'opaque' {
+    const origin = event.composedPath()[0];
+    if (!(origin instanceof Element)) return 'visible';
+    const root = origin.getRootNode() as Document | ShadowRoot;
+    const doc = origin.ownerDocument;
+    if (
+      origin !== root.activeElement ||
+      origin === doc.body ||
+      origin === doc.documentElement
+    )
+      return 'visible';
+    if (!origin.hasAttribute('tabindex') && !origin.matches(FOCUSABLE))
+      return 'hidden';
+    // An open root shows its focused control in the composed path, so its
+    // host is the focused control here.
+    return (origin.localName.includes('-') || origin.matches(SHADOW_HOSTS)) &&
+      !origin.shadowRoot &&
+      !(origin instanceof HTMLElement && players.has(origin))
+      ? 'opaque'
+      : 'visible';
+  }
+
+  function claimedOutOfSight(event: KeyboardEvent) {
+    const { owner, widget } = routeOf(event);
+    return (
+      (widget === 'seen' && !onWidget(event)) ||
+      (owner.kind === 'player' && !event.composedPath().includes(owner.element))
+    );
+  }
+
+  function toggleWithSpace(event: KeyboardEvent) {
+    event.preventDefault();
+    if (event.repeat) return;
+    toggle();
+    highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
+  }
+
+  function handlePageKeydown(event: KeyboardEvent) {
+    dismissTimelineMarkersOnEscape(event);
+    if (
+      claimedOutOfSight(event) ||
+      focusOf(event) !== 'visible' ||
+      !showController ||
+      !controls ||
+      isLive() ||
+      jumpOptions.keyboard === 'off' ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      (event.key !== 'ArrowLeft' &&
+        event.key !== 'ArrowRight' &&
+        event.key !== ' ')
+    ) {
+      return;
+    }
+
+    const doc = controls.ownerDocument;
+    const player = playerElement;
+    if (onWidget(event)) {
+      routeOf(event).widget = 'seen';
+      return;
+    }
+    const path = event
+      .composedPath()
+      .filter((node): node is Element => node instanceof Element);
+    const nearest = path.find(
+      (element): element is HTMLElement =>
+        element instanceof HTMLElement && players.has(element),
+    );
+    if (nearest && nearest !== player) return;
+    if (!player || !path.includes(player)) {
+      if (jumpOptions.keyboard === 'player') return;
+      if (
+        doc.designMode === 'on' ||
+        doc.body.isContentEditable ||
+        doc.documentElement.isContentEditable
+      ) {
+        return;
+      }
+      const modals = doc.querySelectorAll(
+        'dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
+      );
+      // A dialog of unknown modality may own the keyboard, so it does too.
+      if (
+        Array.from(modals).some(
+          (modal) => modalityOf(modal) !== 'nonmodal' && isShown(modal),
+        )
+      )
+        return;
+      const viewport = doc.defaultView;
+      if (!player || !viewport || !isVisiblePlayer(player, viewport)) return;
+      for (const [otherPlayer, other] of players) {
+        if (
+          otherPlayer !== player &&
+          other.takesPageKeys() &&
+          otherPlayer.ownerDocument === doc &&
+          isVisiblePlayer(otherPlayer, viewport)
+        ) {
+          return;
+        }
+      }
+    }
+    if (event.key === ' ') {
+      toggleWithSpace(event);
+      return;
+    }
+    event.preventDefault();
+    const direction = event.key === 'ArrowLeft' ? -1 : 1;
+    jump(direction, 'keyboard');
+    highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
+  }
+
+  // Keep the seek preview consistent with the position the track accepts.
+  $: trackDisabled = speedState === 'skipping';
+
+  // Store the pointer position so changing the time mapping updates a stationary preview.
+  type TrackPointer =
+    | { kind: 'outside' | 'awaiting-move' }
+    | { kind: 'on-marker'; x: number; y: number }
+    | { kind: 'on-track'; position: number; x: number; y: number };
+  let pointer: TrackPointer = { kind: 'outside' };
+  type Preview =
+    | {
+        kind: 'hidden';
+        reason: 'off' | 'track-disabled' | 'outside' | 'on-marker' | 'awaiting-move';
+      }
+    | { kind: 'visible'; position: number };
+  const previewOf = (on: boolean, disabled: boolean, at: TrackPointer): Preview =>
+    !on
+      ? { kind: 'hidden', reason: 'off' }
+      : disabled
+        ? { kind: 'hidden', reason: 'track-disabled' }
+        : at.kind === 'on-track'
+          ? { kind: 'visible', position: at.position }
+          : { kind: 'hidden', reason: at.kind };
+  // A change of mapping moves the markers under a still pointer: once they
+  // are drawn, look again at what is under it.
+  let mapping = compression.kind === 'on' ? compression.maxIdleShare : 'linear';
+  function mappingChanged(next: typeof compression) {
+    const key = next.kind === 'on' ? next.maxIdleShare : 'linear';
+    if (key === mapping) return;
+    mapping = key;
+    if (pointer.kind === 'on-track' || pointer.kind === 'on-marker')
+      void tick().then(lookAgain);
+  }
+  function lookAgain() {
+    if ((pointer.kind !== 'on-track' && pointer.kind !== 'on-marker') || !progress) return;
+    const { x, y } = pointer;
+    const element = progress.ownerDocument.elementFromPoint(x, y);
+    // A point the document cannot hit-test keeps what was seen last.
+    if (!element || !progress.contains(element)) return;
+    if (markerAt(element)) pointer = { kind: 'on-marker', x, y };
+    else {
+      const rect = progress.getBoundingClientRect();
+      if (rect.width)
+        pointer = { kind: 'on-track', x, y, position: Math.max(0, Math.min(1, (x - rect.left) / rect.width)) };
+    }
+  }
+  $: mappingChanged(compression);
+  $: preview = previewOf(seekPreview, trackDisabled, pointer);
+  function previewSeek(event: PointerEvent) {
+    if (event.pointerType === 'touch') return;
+    const x = event.clientX;
+    const y = event.clientY;
+    if (markersHandle(event)) {
+      pointer = { kind: 'on-marker', x, y };
+      return;
+    }
+    const rect = progress.getBoundingClientRect();
+    if (!rect.width) return;
+    pointer = {
+      kind: 'on-track',
+      x,
+      y,
+      position: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+    };
+  }
+
+  // The first ResizeObserver report describes the initial size. Later reports invalidate
+  // the preview.
+  type TrackSize =
+    | { kind: 'awaiting-initial-size' }
+    | { kind: 'measured'; width: number; height: number };
+  type PreviewListener =
+    | { kind: 'off' }
+    | { kind: 'on'; resize: 'unsupported' | { observer: ResizeObserver; size: TrackSize } };
+  function listenForPreview(node: HTMLElement, on: boolean) {
+    const leave = () => {
+      pointer = { kind: 'outside' };
+    };
+    let listener: PreviewListener = { kind: 'off' };
+    const resized = () => {
+      if (listener.kind !== 'on' || listener.resize === 'unsupported') return;
+      const { width, height } = node.getBoundingClientRect();
+      const { size } = listener.resize;
+      if (size.kind === 'measured' && (size.width !== width || size.height !== height))
+        pointer = { kind: 'awaiting-move' };
+      listener.resize.size = { kind: 'measured', width, height };
+    };
+    const set = (next: boolean) => {
+      if (next === (listener.kind === 'on')) return;
+      const method = next ? 'addEventListener' : 'removeEventListener';
+      node[method]('pointermove', previewSeek as EventListener);
+      node[method]('pointerleave', leave);
+      if (listener.kind === 'on' && listener.resize !== 'unsupported')
+        listener.resize.observer.disconnect();
+      if (!next) {
+        listener = { kind: 'off' };
+        pointer = { kind: 'outside' };
+        return;
+      }
+      if (typeof ResizeObserver === 'undefined') {
+        listener = { kind: 'on', resize: 'unsupported' };
+        return;
+      }
+      const observer = new ResizeObserver(resized);
+      listener = { kind: 'on', resize: { observer, size: { kind: 'awaiting-initial-size' } } };
+      observer.observe(node);
+    };
+    set(on);
+    return {
+      update: set,
+      destroy() {
+        set(false);
+        pointer = { kind: 'outside' };
+      },
+    };
+  }
+
   const handleProgressClick = (event: MouseEvent) => {
-    if (speedState === 'skipping') {
+    if (trackDisabled) {
       return;
     }
     progressSlider.focus();
@@ -248,35 +854,44 @@
     } else if (percent > 1) {
       percent = 1;
     }
-    const timeOffset = meta.totalTime * percent;
+    const timeOffset = scale.positionToTime(percent);
     goto(timeOffset);
   };
 
   const handleProgressKeydown = (event: KeyboardEvent) => { 
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
-    if (speedState === 'skipping') {
+    if (event.key === ' ') {
+      if (jumpOptions.keyboard !== 'off' && !isLive() && !event.defaultPrevented &&
+        !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+        toggleWithSpace(event);
+      return;
+    }
+    if (trackDisabled) {
       return;
     }
     let timeOffset: number;
+    // Appending events updates metadata on the next frame.
+    const { totalTime } = replayer.getMetaData();
+    const now = compressing ? playhead() : currentTime;
     switch (event.key) {
       case 'ArrowLeft':
-        timeOffset = currentTime - 5000;
+        timeOffset = now - 5000;
         break;
       case 'ArrowRight':
-        timeOffset = currentTime + 5000;
+        timeOffset = now + 5000;
         break;
       case 'Home':
         timeOffset = 0;
         break;
       case 'End':
-        timeOffset = meta.totalTime;
+        timeOffset = totalTime;
         break;
       default:
         return;
     }
     event.preventDefault();
-    goto(Math.max(0, Math.min(meta.totalTime, timeOffset)));
+    goto(Math.max(0, Math.min(totalTime, timeOffset)));
   };
 
   export const setSpeed = (newSpeed: number) => {
@@ -296,19 +911,50 @@
   };
 
   const updateMeta = () => {
-    meta = replayer.getMetaData();
-    timeline = updateTimeline(replayer.events, replayer.config.inactivePeriodThreshold);
+    const nextMeta = replayer.getMetaData();
+    // Prepending events changes the origin of offsets. Only the cached pre-playback time
+    // needs rebasing.
+    if (compressing && nextMeta.startTime !== meta.startTime) {
+      const clock = replayClock();
+      currentTime = displayedTime =
+        clock.kind === 'positioned'
+          ? clock.time
+          : Math.max(0, currentTime + meta.startTime - nextMeta.startTime);
+    }
+    meta = nextMeta;
+    timeline = updateTimeline(replayer.events, inactiveThreshold, compressing);
   };
+
+  // Listens on the player's root even while the controls are hidden, so a
+  // player inside a closed root still claims the keys pressed in it.
+  $: bindRoot(playerElement);
+  onDestroy(unbindRoot);
+
+  // A liveMode-only update can leave the machine state unchanged. Refresh jump availability after the update.
+  const setConfig = replayer.setConfig;
+  const observedSetConfig: Replayer['setConfig'] = (config) => {
+    setConfig.call(replayer, config);
+    inactiveThreshold = replayer.config.inactivePeriodThreshold;
+    live = isLive();
+  };
+  replayer.setConfig = observedSetConfig;
+  onDestroy(() => {
+    if (replayer.setConfig === observedSetConfig) replayer.setConfig = setConfig;
+  });
 
   onMount(() => {
     replayer.on('annotation', handleAnnotation);
+    replayer.on('event-cast', detectAnnotation);
     replayer.on('start', restoreCaptionOnSeek);
     isAdvancing = replayer.isPlaying() && !replayer.isStalled();
     playingInUI = replayer.isPlaying();
     speedState = replayer.speedService.state.value;
+    live = isLive();
     replayer.on(
       'state-change',
       (states) => {
+        live = isLive();
+        replaySpeed = replayer.config.speed;
         playingInUI = replayer.isPlaying();
         const advancing = playingInUI && !replayer.isStalled();
         if (advancing !== isAdvancing) {
@@ -345,22 +991,49 @@
     }
   });
 
+  onDestroy(() => register(undefined));
+
   onDestroy(() => {
     captionUpdatePending = false;
     replayer.off('annotation', handleAnnotation);
     replayer.off('start', restoreCaptionOnSeek);
     replayer.off('events-updated', updateMeta);
+    replayer.off('event-cast', detectAnnotation);
     replayer.pause();
     stopTimer();
   });
 </script>
 
-<svelte:window on:keydown={dismissTimelineMarkersOnEscape} />
+<svelte:window
+  on:keydown|capture={startKeyDispatch}
+  on:keydown={handleWindowKeydown}
+/>
 
 <style>
+  .rr-controller.rr-controller--toolbar {
+    background: var(--rr-surface);
+    color: var(--rr-text);
+  }
+  .rr-controller--toolbar .rr-progress {
+    background: color-mix(in srgb, var(--rr-text) 24%, var(--rr-surface));
+    border-color: var(--rr-surface);
+  }
+  .rr-controller--toolbar .rr-inactive-period {
+    color: color-mix(in srgb, var(--rr-text) 45%, var(--rr-surface));
+  }
+  .rr-controller--toolbar .rr-progress__step {
+    background: color-mix(in srgb, var(--rr-accent) 55%, var(--rr-surface));
+  }
+  .rr-controller--toolbar .rr-progress__handler {
+    background: var(--rr-accent);
+  }
+  .rr-controller--toolbar .rr-progress__slider:focus-visible {
+    outline-color: var(--rr-focus);
+  }
+
   .rr-controller {
     width: 100%;
-    height: 80px;
+    height: var(--rr-controller-height);
     background: #fff;
     display: flex;
     flex-direction: column;
@@ -369,6 +1042,19 @@
     border-radius: 0 0 5px 5px;
   }
 
+  .rr-inactive-period {
+    position: absolute;
+    height: 50%;
+    top: 25%;
+    pointer-events: none;
+    background: repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 5px);
+  }
+  .rr-timeline.rr-timeline--toolbar {
+    --rr-timeline-inset: 12px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0 var(--rr-timeline-inset);
+  }
   .rr-timeline {
     width: 80%;
     display: flex;
@@ -408,6 +1094,13 @@
     cursor: not-allowed;
   }
 
+  /* With the seek preview, a taller invisible band around the thin track takes
+     hover and clicks, so the preview is easy to bring up. */
+  .rr-progress--preview::before {
+    content: '';
+    position: absolute;
+    inset: -10px 0;
+  }
   .rr-progress__step {
     height: 100%;
     position: absolute;
@@ -446,6 +1139,14 @@
     cursor: pointer;
   }
 
+  /* Jump labels such as "+3600s" are wider than an icon button. */
+  .rr-controller__btns button.rr-controller__jump {
+    width: auto;
+    min-width: 32px;
+    padding: 0 6px;
+    border-radius: 16px;
+  }
+
   .rr-controller__btns button:active {
     background: #e0e1fe;
   }
@@ -461,15 +1162,19 @@
 </style>
 
 {#if showController}
-  <div class="rr-controller">
-    <div class="rr-timeline">
-      <span class="rr-timeline__time">{formatTime(currentTime)}</span>
+  <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} style:--rr-controller-height={controllerHeight + 'px'} bind:this={controls}>
+    <div class="rr-timeline" role="group" aria-label="Replay timeline" class:rr-timeline--toolbar={toolbar.kind === 'compact'}>
+      {#if toolbar.kind === 'classic'}
+        <span class="rr-timeline__time">{formatTime(displayedTime)}</span>
+      {/if}
       <div
         class="rr-progress"
-        class:disabled={speedState === 'skipping'}
+        class:disabled={trackDisabled}
         bind:this={progress}
         on:click={handleProgressClick}
         on:keydown={handleProgressKeydown}
+        class:rr-progress--preview={seekPreview}
+        use:listenForPreview={seekPreview}
       >
         <div
           class="rr-progress__slider"
@@ -477,26 +1182,47 @@
           role="slider"
           tabindex="0"
           aria-label="Playback position"
+          aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'Space' : undefined}
           aria-valuemin="0"
           aria-valuemax={Math.floor(meta.totalTime / 1000) * 1000}
           aria-valuenow={accessibleTime}
           aria-valuetext={`${formatTime(accessibleTime)} of ${formatTime(meta.totalTime)}`}
-          aria-disabled={speedState === 'skipping'}
+          aria-disabled={trackDisabled}
           on:keydown={handleProgressKeydown}
         />
         <div
           class="rr-progress__step"
           style="width: {percentage}"
         />
-        {#each inactivePeriods as period}
-          <div
-            title={period.name}
-            style="width: {period.width};height: 4px;position: absolute;background: {period.background};left:
-            {period.position};"
+        {#if preview.kind === 'visible'}
+          <SeekPreview
+            time={scale.positionToTime(preview.position)}
+            position={preview.position}
+            showTime={seekPreviewMode === 'line-and-time'}
           />
-        {/each}
+        {/if}
+        {#if compressing}
+          {#each scale.spans.filter((span) => span.idle) as span}
+            <div
+              title="inactive period"
+              class="rr-inactive-period"
+              style:left={`${span.left * 100}%`}
+              style:width={`${(span.right - span.left) * 100}%`}
+              style:color={toolbar.kind === 'compact' ? undefined : inactiveColor}
+            />
+          {/each}
+        {:else}
+          {#each inactivePeriods as period}
+            <div
+              title="inactive period"
+              style="width: {period.width};height: 4px;position: absolute;background: {inactiveColor};left:
+              {period.left};"
+            />
+          {/each}
+        {/if}
         {#each customEvents as event}
           {#if event.timelineMarkerText}
+            {#if markersShown}
             <CustomEventMarker
               dismissalVersion={timelineMarkerDismissalVersion}
               name={event.name}
@@ -507,6 +1233,7 @@
               on:seek={() => goto(event.timeOffset)}
               on:focus-timeline={() => progressSlider.focus()}
             />
+            {/if}
           {:else}
             <div
               title={event.name}
@@ -519,10 +1246,49 @@
 
         <div class="rr-progress__handler" style="left: {percentage}" />
       </div>
-      <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
+      {#if toolbar.kind === 'classic'}
+        <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
+      {/if}
     </div>
+    {#if toolbar.kind === 'compact' && modules.toolbar}
+      <svelte:component this={modules.toolbar}
+        bind:visible={toolbarVisible}
+        recordingStartTime={toolbar.recordingStartTime}
+        jumpButtons={jumpOptions.buttons}
+        jumpShortcuts={jumpOptions.keyboard !== 'off' && !live}
+        download={downloads}
+        startedAt={meta.startTime}
+        {recordingTimeZone}
+        controls={controlVisibility}
+        {icons}
+        {seconds}
+        {fullscreen}
+        container={playerElement}
+        currentTime={displayedTime}
+        totalTime={meta.totalTime}
+        playing={playingInUI}
+        canJump={!live}
+        {hasAnnotations}
+        speed={replaySpeed}
+        {speedOption}
+        annotations={toolbarShowsAnnotations}
+        bind:skipInactive
+        on:toggle={toggle}
+        on:fullscreen={() => dispatch('fullscreen')}
+        on:download={downloadRecording}
+        on:speed={(event) => setSpeed(event.detail)}
+        on:annotations={(event) => {
+          toolbarAnnotations = event.detail
+            ? 'follow-captions'
+            : 'hidden-by-toolbar';
+          showCaptions = event.detail;
+        }}
+        on:jump={(event) => jump(event.detail < 0 ? -1 : 1)}
+      />
+    {:else}
     <div class="rr-controller__btns">
-      <button on:click={toggle}>
+      <button type="button" data-rr-play aria-label={playingInUI ? 'Pause' : 'Play'}
+        aria-keyshortcuts="Space" on:click={toggle}>
         {#if playingInUI}
           <svg
             class="icon"
@@ -533,22 +1299,7 @@
             width="16"
             height="16"
           >
-            <path
-              d="M682.65984 128q53.00224 0 90.50112 37.49888t37.49888 90.50112l0
-              512q0 53.00224-37.49888 90.50112t-90.50112
-              37.49888-90.50112-37.49888-37.49888-90.50112l0-512q0-53.00224
-              37.49888-90.50112t90.50112-37.49888zM341.34016 128q53.00224 0
-              90.50112 37.49888t37.49888 90.50112l0 512q0 53.00224-37.49888
-              90.50112t-90.50112
-              37.49888-90.50112-37.49888-37.49888-90.50112l0-512q0-53.00224
-              37.49888-90.50112t90.50112-37.49888zM341.34016 213.34016q-17.67424
-              0-30.16704 12.4928t-12.4928 30.16704l0 512q0 17.67424 12.4928
-              30.16704t30.16704 12.4928 30.16704-12.4928
-              12.4928-30.16704l0-512q0-17.67424-12.4928-30.16704t-30.16704-12.4928zM682.65984
-              213.34016q-17.67424 0-30.16704 12.4928t-12.4928 30.16704l0 512q0
-              17.67424 12.4928 30.16704t30.16704 12.4928 30.16704-12.4928
-              12.4928-30.16704l0-512q0-17.67424-12.4928-30.16704t-30.16704-12.4928z"
-            />
+            <path d={pauseBars + pauseCutouts} />
           </svg>
         {:else}
           <svg
@@ -567,6 +1318,28 @@
           </svg>
         {/if}
       </button>
+      {#if jumpOptions.buttons === 'on'}
+      <button
+        type="button"
+        class="rr-controller__jump"
+        data-rr-jump="-1"
+        aria-label={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowLeft' : undefined}
+        title={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        disabled={live}
+        on:click={() => jump(-1)}
+      >−{seconds}s</button>
+      <button
+        type="button"
+        class="rr-controller__jump"
+        data-rr-jump="1"
+        aria-label={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowRight' : undefined}
+        title={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        disabled={live}
+        on:click={() => jump(1)}
+      >+{seconds}s</button>
+      {/if}
       {#each speedOption as s}
         <button
           class:active={s === speed && speedState !== 'skipping'}
@@ -620,5 +1393,6 @@
         </svg>
       </button>
     </div>
+    {/if}
   </div>
 {/if}
