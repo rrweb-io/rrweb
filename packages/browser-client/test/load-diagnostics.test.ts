@@ -245,7 +245,13 @@ describe('@rrweb/browser-client load diagnostics', () => {
           timestamp: 100,
           data: { type: 'timelineMarker', text: 'Checkpoint' },
         },
-      ];
+      ].map((event, index) => ({
+        ...event,
+        // Each event carries its place in the recording, and the callback
+        // sees the same number that is sent. The recorder's Meta event, left
+        // out below, took 0.
+        sequenceId: index + 1,
+      }));
       expect(
         emit.mock.calls
           .map(([event]) => event)
@@ -476,10 +482,7 @@ describe('@rrweb/browser-client HTTP fallback batching', () => {
           .split('\n')
           .map((event) => JSON.parse(event).id),
       ),
-    ).toEqual([
-      [0, 1, 2],
-      [3, 4],
-    ]);
+    ).toEqual([[0, 1], [2, 3], [4]]);
     expect(buffer.length()).toBe(0);
   });
 
@@ -495,7 +498,9 @@ describe('@rrweb/browser-client HTTP fallback batching', () => {
     await vi.advanceTimersByTimeAsync(5000);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(buffer.items.map((event) => JSON.parse(event).id)).toEqual([3, 4]);
+    expect(buffer.items.map((event) => JSON.parse(event).id)).toEqual([
+      2, 3, 4,
+    ]);
   });
 
   it('requeues the failed batch ahead of events buffered during the request', async () => {
