@@ -691,8 +691,9 @@
 
   let restoreTabStops = () => {};
   function orderTab(event: Event) {
+    // WebKit can use Option-Tab to include buttons in sequential focus.
     if (!(event instanceof KeyboardEvent) || event.key !== 'Tab' ||
-      event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || state.kind === 'list') return;
+      event.defaultPrevented || event.ctrlKey || event.metaKey || state.kind === 'list') return;
     restoreTabStops();
     const buttons = Array.from(layer.querySelectorAll<HTMLButtonElement>('button[data-marker-start]:not(:disabled)'));
     const ordered = [...buttons].sort((a, b) => Number(a.dataset.markerStart) - Number(b.dataset.markerStart));

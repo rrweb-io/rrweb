@@ -4654,6 +4654,23 @@ describe('the selection add-on', () => {
     await tick();
     expect(target.querySelector('.rr-seek-preview')).toBeNull();
 
+    // A click seeks to the line's time, except on an item or to mark a point.
+    const now = () => player.getReplayer().getCurrentTime();
+    const click = async (clientX: number, on: HTMLElement) => {
+      player.goto(0, false);
+      await line(clientX, on);
+      on.dispatchEvent(new MouseEvent('click', { clientX, bubbles: true }));
+      await tick();
+      return now();
+    };
+    const pages = stack.querySelector<HTMLElement>(
+      '[data-rr-selection-track="pages"] .rr-timeline-markers__rows-content',
+    )!;
+    expect(await click(700, pages)).toBe(7000);
+    expect(await click(-20, stack)).toBe(0);
+    expect(await click(700, notes)).toBe(0);
+    expect(await click(300, bar)).not.toBe(3000);
+
     // Without the preview, chapters still only follow the pointer over the track.
     const kinds = { c: { label: 'Chapters', display: 'chapter' as const } };
     const items = [
@@ -4668,6 +4685,7 @@ describe('the selection add-on', () => {
     expect(
       target.querySelector('.rr-timeline-markers__chapter--hovered'),
     ).toBeNull();
+    expect(await click(700, pages)).toBe(0);
   });
 
   it('sends M to the focused editable track or to the only track that can create', async () => {

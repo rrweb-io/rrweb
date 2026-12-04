@@ -219,15 +219,15 @@ async function markers(browser, name) {
   ]));
   await page.getByRole('slider', { name: 'Playback position' }).focus();
   const focusedName = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab);
   assert.match(await focusedName(), /Recorded\. At 00:02/);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab);
   assert.match(await focusedName(), /First stacked point\. At 00:03.*Second stacked point\. At 00:03/);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab);
   assert.match(await focusedName(), /Middle range\. From 00:04 to 00:06/);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab);
   assert.match(await focusedName(), /Later point\. At 00:08/);
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press(`Shift+${tab}`);
   assert.match(await focusedName(), /Middle range\. From 00:04 to 00:06/);
 
   // Regeneration can move a keyed node without disconnecting it.
@@ -659,6 +659,14 @@ async function namedTracks(browser) {
     await row('pages').getByRole('button', { name: /^Page views: Cart/ }).hover();
     assert.equal(await page.locator('.rr-progress > .rr-seek-preview').count(), 1);
     assert.equal(await time.isVisible(), false, "an item's panel takes the place of the time");
+    // A click seeks to the line's time, beside the items of a read-only row.
+    const empty = await row('errors').locator('.rr-timeline-markers__rows-content').boundingBox();
+    await page.mouse.move(after.x + after.width * 0.55, empty.y + empty.height - 2);
+    const shown = await time.textContent();
+    await page.mouse.down();
+    await page.mouse.up();
+    const sought = await page.evaluate(() => player.getReplayer().getCurrentTime());
+    assert.equal(`00:${String(Math.floor(sought / 1000)).padStart(2, '0')}`, shown.trim().slice(0, 5), 'a click on a row seeks to the time the line shows');
     const confirmation = row('pages').getByRole('button', { name: /^Page views: Confirmation/ });
     assert.ok((await confirmation.boundingBox()).width <= 9, 'a read-only range keeps its compact bar');
     assert.equal(await row('pages').locator('.rr-custom-event__edge, .rr-custom-event__stretch').count(), 0);
@@ -939,7 +947,9 @@ async function ranges(browser) {
   near(changes[0].timeOffset, 1500);
 
   // Removing: the pointer moves from a range up to its preview's Remove
-  // button; Delete removes a focused one.
+  // button; Delete removes a focused one. Leave the last range's hover
+  // corridor before entering the first range again.
+  await page.mouse.move(0, 0);
   const remove = page.getByRole('button', { name: 'Remove Timeline marker: Overlap A', exact: true });
   await overlap('A').hover();
   await remove.waitFor();

@@ -34,6 +34,14 @@ export function markerAt(element: Element): boolean {
   return element.closest(MARKERS) !== null;
 }
 
+/** Whether a click on the rows is for an item, or marks a point. */
+export function rowsHandleClick(event: Event): boolean {
+  return (
+    markersHandle(event) ||
+    pathMatches(event, '.rr-timeline-markers__rows-content--creatable')
+  );
+}
+
 /** Whether a row item's panel or drag hides the seek preview over the rows. */
 export function rowsHidePreview(event: Event): boolean {
   return pathMatches(

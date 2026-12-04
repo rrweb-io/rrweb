@@ -207,8 +207,8 @@ stays linear.
 while a mouse or pen is over the timeline. It follows the same mapping as the
 timeline, compression included. `seekPreview: { time: false }` shows the line
 without the time, for embeds where the recording's timing is beside the point.
-The line also follows the pointer over named selection tracks, where a click
-keeps its own meaning.
+The line also follows the pointer over named selection tracks. A click there
+seeks too, except on an item or on a track where it marks a point.
 
 ### Toolbar
 

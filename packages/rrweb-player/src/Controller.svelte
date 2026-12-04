@@ -43,7 +43,7 @@
   import { pauseBars, pauseCutouts } from './components/pause-icon';
   import type { ActivityOverview } from './activity-overview';
   import type { ActivityPlot, TimelineInteraction } from './timeline-activity';
-  import { graphAt, graphHandles, markerAt, markersHandle, rowsHidePreview } from './timeline-hit';
+  import { graphAt, graphHandles, markerAt, markersHandle, rowsHandleClick, rowsHidePreview } from './timeline-hit';
   import CustomEventMarker from './components/CustomEventMarker.svelte';
   import defaultModules from './advanced-features';
   import type { PlayerModules, TimelineMarker, TimelineMarkerSelection, TimelineMarkerChange, TimelineSelection, TimelineSelectionTrack } from './types';
@@ -1238,6 +1238,12 @@
         ? { kind: 'outside' }
         : { kind: 'on-track', position: (x - left) / width };
   }
+  // A click seeks to the time the line shows.
+  $: rowsSeek = seekPreview && preview.kind === 'pointer' && rowsPointer.kind === 'on-track';
+  function seekFromRows(event: MouseEvent) {
+    if (rowsSeek && rowsPointer.kind === 'on-track' && !rowsHandleClick(event))
+      seekTo(rowsPointer.position);
+  }
   function leaveRows() {
     rowsPointer = { kind: 'outside' };
   }
@@ -1567,6 +1573,9 @@
   }
   .rr-timeline--markers .rr-timeline__selection-tracks {
     margin-top: calc(16px + var(--rr-marker-rows-depth, 0px));
+  }
+  .rr-timeline__selection-tracks--seek :global(.rr-timeline-markers--track .rr-timeline-markers__rows-content:not(.rr-timeline-markers__rows-content--creatable)) {
+    cursor: pointer;
   }
   .rr-timeline__selection-track {
     position: relative;
@@ -1899,7 +1908,7 @@
         <div class="rr-progress__handler" class:rr-progress__handler--markers={hasMarkerLayer} style="left: {percentage}" />
       </div>
       {#if modules.markers && namedSelections.length}
-        <div class="rr-timeline__selection-tracks" role="presentation" bind:this={trackStack} bind:clientHeight={tracksDepth} on:pointermove={previewOverRows} on:pointerleave={leaveRows}>
+        <div class="rr-timeline__selection-tracks" class:rr-timeline__selection-tracks--seek={rowsSeek} role="presentation" on:click={seekFromRows} bind:this={trackStack} bind:clientHeight={tracksDepth} on:pointermove={previewOverRows} on:pointerleave={leaveRows}>
           <div class="rr-timeline__selection-playhead" style:left={percentage} aria-hidden="true" />
           {#each namedSelections as { track, color, markers } (track.id)}
             {@const onCreate = creatingTracks.includes(track) ? track.onCreate : undefined}
