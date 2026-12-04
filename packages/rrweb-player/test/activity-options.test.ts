@@ -5,6 +5,7 @@ import { EventType, IncrementalSource, MouseInteractions } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/Player.svelte';
 import type { PlayerFeatures, PlayerIconContext } from '../src/features';
+import { createActivityOverview } from '../src/activity-overview';
 
 const start = 1_700_000_000_000;
 const events: eventWithTime[] = [
@@ -79,6 +80,72 @@ it('draws no activity graph unless the host turns it on', async () => {
   await mount({ toolbar: true });
   expect(graph()).toBeNull();
   expect(trigger()).toBeNull();
+});
+
+it('plots a full-recording overview and routes an unloaded seek through buffering hooks', async () => {
+  const end = 3_600_000;
+  const overview = createActivityOverview([
+    ...events,
+    { ...events[1], timestamp: start + 2_820_000 },
+    { ...events[3], timestamp: start + end },
+  ]);
+  const readBuckets = vi.fn(() => overview.buckets);
+  const supplied = {
+    ...overview,
+    get buckets() {
+      return readBuckets();
+    },
+  };
+  const features = { timeline: { activityGraph: { overview: supplied } } };
+  await mount(features);
+  player.$set({ features: { ...features, toolbar: true } });
+  await tick();
+
+  const slider = target.querySelector<HTMLElement>('[role="slider"]')!;
+  expect(slider.getAttribute('aria-valuemax')).toBe(String(end));
+  expect(slider.getAttribute('aria-valuetext')).toBe('00:00 of 01:00:00');
+  const path = layer('inputs')?.getAttribute('d');
+  expect(path).toBeTruthy();
+  expect(readBuckets).toHaveBeenCalledTimes(1);
+
+  const replayer = player.getReplayer();
+  const stallOnPause = vi.fn((time: number) => {
+    if (time <= replayer.getMetaData().totalTime) return false;
+    replayer.stall(time);
+    return true;
+  });
+  replayer.addStallController({
+    registerEvent: () => {},
+    isStallMarker: () => false,
+    stallOnPlay: () => false,
+    stallOnPause,
+  });
+  slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+  expect(stallOnPause).toHaveBeenLastCalledWith(end);
+  expect(replayer.isStalled()).toBe(true);
+
+  const updated = new Promise<void>((resolve) =>
+    replayer.on('events-updated', () => resolve()),
+  );
+  player.addEvent({ ...events[3], timestamp: start + end });
+  replayer.clearStall();
+  await updated;
+  await tick();
+  expect(replayer.isStalled()).toBe(false);
+  expect(replayer.getCurrentTime()).toBe(end);
+  expect(layer('inputs')?.getAttribute('d')).toBe(path);
+  expect(readBuckets).toHaveBeenCalledTimes(1);
+});
+
+it('uses recording events when an overview belongs to another recording', async () => {
+  const overview = createActivityOverview([
+    { ...events[0], timestamp: start - 1000 },
+    ...events.slice(1),
+  ]);
+  await mount({ timeline: { activityGraph: { overview } } });
+  const slider = target.querySelector('[role="slider"]');
+  expect(slider?.getAttribute('aria-valuemax')).toBe('4000');
+  expect(layer('inputs')).not.toBeNull();
 });
 
 it('adds no pointer tracking for the graph unless it is on', async () => {
@@ -548,7 +615,7 @@ it('describes the keyboard steps to keyboard users only, with no hover tooltip',
   );
   expect(hint?.hidden).toBe(true);
   expect(button.getAttribute('aria-keyshortcuts')).toBe(
-    'ArrowLeft ArrowRight Home End Enter',
+    'ArrowLeft ArrowRight Home End Enter Escape',
   );
 
   player.getReplayer().speedService.send({

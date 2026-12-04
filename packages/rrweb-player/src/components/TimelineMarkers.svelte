@@ -442,11 +442,14 @@
       ? markers.find((item) => markerKey(item) === key)
       : undefined;
   }
-  function removeFocused(event: KeyboardEvent) {
+  async function removeFocused(event: KeyboardEvent) {
     const marker = focusedMarker(event);
     if (!marker || !canRemove(marker, removable)) return;
     event.preventDefault();
+    const element = event.target as HTMLElement;
     dispatch('remove', marker);
+    await tick();
+    restoreFocus({ key: markerKey(marker), element });
   }
   // F2 opens the focused marker's panel, whether or not its preview shows,
   // with its text in the field, as the Edit button does. The panel takes the
@@ -681,12 +684,17 @@
     renderedRows = rangeRows;
     const was = restoration;
     restoration = { kind: 'none' };
+    if (was.kind === 'pending') restoreFocus(was);
+  });
+
+  function restoreFocus(was: { key: string; element: HTMLElement }) {
+    if (!layer) return;
     const now = focusedElement();
-    if (was.kind === 'none' || (now && now !== layer.ownerDocument.body)) return;
+    if (now && now !== layer.ownerDocument.body) return;
     const next = layer.contains(was.element) ? was.element : triggerOf(was.key);
     if (next) next.focus();
     else focusTrackOrTimeline();
-  });
+  }
 
   function focusTrackOrTimeline() {
     if (trackLabel !== undefined && creatable && rowsElement) rowsElement.focus();

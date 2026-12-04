@@ -2,7 +2,7 @@
   import TrashIcon from './TrashIcon.svelte';
   import EditIcon from './EditIcon.svelte';
   import CheckIcon from './CheckIcon.svelte';
-  import { createEventDispatcher, tick } from 'svelte';
+  import { createEventDispatcher, flushSync } from 'svelte';
   import { groupLabel, isActive, markerAccessibleName, markerKey, markerLabel } from '../timeline-markers';
   import type { ActiveMarker, DisplayTimelineMarker } from '../timeline-markers';
 
@@ -66,14 +66,19 @@
   // An edit ends without a change once the marker can no longer be renamed.
   $: if (editing.kind === 'editing' && !markers.some((marker) => isEditing(marker, editing) && canRename(marker, renamable)))
     editing = { kind: 'none' };
-  async function finishEditing(item: DisplayTimelineMarker, keep: boolean, by: 'control' | 'blur') {
+  function finishEditing(item: DisplayTimelineMarker, keep: boolean, by: 'control' | 'blur') {
     if (editing.kind !== 'editing' || editing.key !== markerKey(item)) return;
     const text = editing.text.trim();
     const key = editing.key;
-    editing = { kind: 'none' };
-    if (keep && text && text !== item.text && canRename(item, renamable)) dispatch('rename', { marker: item, text });
-    if (by === 'blur') return;
-    await tick();
+    const endEdit = () => {
+      editing = { kind: 'none' };
+      if (keep && text && text !== item.text && canRename(item, renamable)) dispatch('rename', { marker: item, text });
+    };
+    if (by === 'blur') {
+      endEdit();
+      return;
+    }
+    flushSync(endEdit);
     Array.from(element?.querySelectorAll<HTMLElement>('.rr-custom-event__choice') ?? [])
       .find((choice) => choice.dataset.markerKey === key)
       ?.focus();
@@ -174,7 +179,7 @@
             class="rr-custom-event__action"
             aria-label={`Confirm new text for ${markerLabel(item)}: ${item.text}`}
             on:mousedown|preventDefault
-            on:click={() => finishEditing(item, true, 'control')}
+            on:click|stopPropagation={() => finishEditing(item, true, 'control')}
           ><CheckIcon size={16} /></button>
         {:else if showsEdit(item, renamable, mode, markers.length)}
           <button

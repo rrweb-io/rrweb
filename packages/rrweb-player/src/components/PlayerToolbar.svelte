@@ -21,6 +21,7 @@
   import type { PanelState } from './control-panel';
   export let recordingStartTime: boolean;
   export let jumpButtons: 'off' | 'on';
+  export let jumpShortcuts = false;
   export let download: DownloadSettings;
   export let controls: PlayerControls = {};
   export let icons: PlayerIcons = {};
@@ -144,7 +145,9 @@
     <button
       type="button"
       class="rr-toolbar__control"
+      data-rr-play
       aria-label={playing ? 'Pause' : 'Play'}
+      aria-keyshortcuts="Space"
       title={playing ? 'Pause' : 'Play'}
       on:click={() => dispatch('toggle')}
       ><ControlIcon {icons} name={playing ? 'pause' : 'play'} /></button
@@ -154,7 +157,9 @@
     <button
       type="button"
       class="rr-toolbar__control"
+      data-rr-jump="-1"
       aria-label={jumpLabel('Back', seconds)}
+      aria-keyshortcuts={jumpShortcuts ? 'ArrowLeft' : undefined}
       title={jumpLabel('Back', seconds)}
       disabled={!canJump}
       on:click={() => dispatch('jump', -1)}
@@ -163,7 +168,9 @@
     <button
       type="button"
       class="rr-toolbar__control"
+      data-rr-jump="1"
       aria-label={jumpLabel('Forward', seconds)}
+      aria-keyshortcuts={jumpShortcuts ? 'ArrowRight' : undefined}
       title={jumpLabel('Forward', seconds)}
       disabled={!canJump}
       on:click={() => dispatch('jump', 1)}

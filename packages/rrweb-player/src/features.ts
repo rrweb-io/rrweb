@@ -1,3 +1,5 @@
+import type { ActivityOverview } from './activity-overview';
+
 /** Activity graph layers: three stacked bands, and a lane of dots for clicks
  * and for page loads at a new URL. Marks close together share one dot. */
 export type ActivityLayer =
@@ -54,7 +56,13 @@ export type PlayerFeatures = {
      * offers all of them. With the toolbar, a panel lets the viewer show or
      * hide each one.
      */
-    activityGraph?: boolean | { layers?: ActivityLayer[] };
+    activityGraph?:
+      | boolean
+      | {
+          layers?: ActivityLayer[];
+          /** Full-recording activity for hosts that load replay events progressively. */
+          overview?: ActivityOverview;
+        };
     /**
      * Markers on the timeline. Recorded `timelineMarker` annotations always
      * show; `items` adds the host's own, which never change the recording.

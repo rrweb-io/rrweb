@@ -128,9 +128,10 @@
       Home: 0,
       End: scale.total,
     }[event.key];
-    if (event.key === 'Escape' && interaction.kind === 'keyboard') {
-      dispatch('choose', { kind: 'cleared', reason: 'escape' });
+    if (event.key === 'Escape') {
+      event.preventDefault();
       event.stopPropagation();
+      dispatch('choose', { kind: 'cleared', reason: 'escape' });
       return;
     }
     if (next === undefined) return;
@@ -155,7 +156,7 @@
 <button bind:this={graph} type="button" disabled={!seekable} class="rr-activity" class:shown={hover.kind === 'watching' && hover.below}
   aria-label={!seekable ? 'Replay activity' : interaction.kind !== 'keyboard' ? 'Seek on activity graph' : `Seek to ${formatTime(interaction.time)} on activity graph`}
   aria-describedby={seekable ? hintId : undefined}
-  aria-keyshortcuts={seekable ? 'ArrowLeft ArrowRight Home End Enter' : undefined}
+  aria-keyshortcuts={seekable ? 'ArrowLeft ArrowRight Home End Enter Escape' : undefined}
   on:click|stopPropagation={click} on:keydown={key} on:blur={() => interaction.kind === 'keyboard' && dispatch('choose', { kind: 'cleared', reason: 'blur' })}
   on:pointermove={track} on:pointerleave={() => preview && dispatch('preview', { kind: 'cleared' })}>
   <svg aria-hidden="true" viewBox="0 0 1000 110" preserveAspectRatio="none">
@@ -219,11 +220,5 @@
   /* Align the icons with the click lane at SVG coordinate 106. */
   .rr-activity__icon {position:absolute;bottom:calc(100% * 4 / 110);display:flex;transform:translate(-50%, 50%);pointer-events:none;color:var(--rr-text, #262957);}
   .rr-activity__dot {display:block;box-sizing:border-box;width:7px;height:7px;border-radius:50%;border:1.5px solid currentColor;background:var(--rr-surface, #fff);}
-  /* Touch screens cannot hover, so the graph stays visible there, also on
-     ones next to a mouse. */
-  @media (hover: none), (any-pointer: coarse) {
-    .rr-activity { opacity: 1; }
-    .rr-activity:not(:disabled) { pointer-events: auto; }
-  }
   @media (prefers-reduced-motion:reduce){.rr-activity{transition:none;}}
 </style>

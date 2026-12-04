@@ -37,10 +37,11 @@
     afterUpdate,
     tick,
   } from 'svelte';
-  import { formatTime } from './utils';
+  import { formatTime, highlightShortcut } from './utils';
   import SeekPreview, { type PreviewTitle } from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
   import { pauseBars, pauseCutouts } from './components/pause-icon';
+  import type { ActivityOverview } from './activity-overview';
   import type { ActivityPlot, TimelineInteraction } from './timeline-activity';
   import { graphAt, graphHandles } from './timeline-hit';
   import TimelineMarkers, { markerAt, markersHandle } from './components/TimelineMarkers.svelte';
@@ -50,6 +51,7 @@
   import { canRemove, markerKey, markerLabel, shapeOf, markerItemsOf } from './timeline-markers';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import { scaleForTimelineIndex } from './recording-timeline';
+  import { createReplayTimelineScale } from './timeline-scale';
   import {
     activityGraphOption,
     compressionOption,
@@ -526,23 +528,41 @@
     navigation: layers.navigation && allowedLayers.includes('navigation'),
   };
   let recording = { events: replayer.events };
-  $: activityDuration = meta.totalTime;
+  $: suppliedOverview = activityOption.kind === 'on' ? activityOption.overview : undefined;
+  $: overviewMatches = suppliedOverview?.version === 1 &&
+    suppliedOverview.startTime === meta.startTime &&
+    Number.isFinite(suppliedOverview.durationMs) &&
+    suppliedOverview.durationMs >= meta.totalTime;
+  let overview: ActivityOverview | undefined;
+  $: {
+    const next = overviewMatches ? suppliedOverview : undefined;
+    if (overview !== next) overview = next;
+  }
   $: graphModule = modules.activityGraph;
-  $: wantsActivityGraph = showController && allowedLayers.length > 0;
-  $: activityData = wantsActivityGraph
-    ? graphModule?.readReplayActivity(recording.events, activityDuration)
+  $: localActivity = showController && allowedLayers.length > 0 && !overview
+    ? graphModule?.readReplayActivity(recording.events, meta.totalTime)
     : undefined;
-  $: activity = activityData ? graphModule?.plotReplayActivity(activityData, scale) : undefined;
+  // Read the host's buckets once even when the timeline scale changes.
+  $: overviewActivity = overview ? {
+    buckets: new Map(overview.buckets.map(bucket => [bucket.second, bucket])),
+    clicks: overview.clicks,
+    navigations: overview.navigations,
+  } : undefined;
+  $: overviewPlot = overviewActivity && overviewScale
+    ? graphModule?.plotReplayActivity(overviewActivity, overviewScale)
+    : undefined;
+  $: localPlot = localActivity ? graphModule?.plotReplayActivity(localActivity, scale) : undefined;
+  $: activity = overviewPlot ?? localPlot;
   type Graph =
-    | { kind: 'off' | 'nothing-recorded' | 'viewer-hidden' | 'layers-hidden' }
+    | { kind: 'off' | 'no-allowed-layers' | 'nothing-recorded' | 'viewer-hidden' | 'layers-hidden' }
     | ({ kind: 'visible' } & ActivityPlot);
   $: graph = ((): Graph => {
     if (!graphModule || !activity) return { kind: 'off' };
-    const { hasReplayActivity } = graphModule;
-    if (!hasReplayActivity(activity, (layer) => allowedLayers.includes(layer)))
+    if (allowedLayers.length === 0) return { kind: 'no-allowed-layers' };
+    if (!graphModule.hasReplayActivity(activity, (layer) => allowedLayers.includes(layer)))
       return { kind: 'nothing-recorded' };
     if (!activityVisible) return { kind: 'viewer-hidden' };
-    if (!hasReplayActivity(activity, (layer) => visibleLayers[layer]))
+    if (!graphModule.hasReplayActivity(activity, (layer) => visibleLayers[layer]))
       return { kind: 'layers-hidden' };
     return { ...activity, kind: 'visible' };
   })();
@@ -566,10 +586,13 @@
   ].sort((a, b) => a.time - b.time) : [];
 
   $: activityPanel =
-    graph.kind !== 'off' && graph.kind !== 'nothing-recorded';
+    graph.kind !== 'off' && graph.kind !== 'no-allowed-layers' && graph.kind !== 'nothing-recorded';
   let currentTime = 0;
+  // What the controls show. Playback updates it about 30 times a second.
+  let displayedTime = 0;
+  let displayedAt = 0;
   $: {
-    dispatch('ui-update-current-time', { payload: currentTime });
+    dispatch('ui-update-current-time', { payload: displayedTime });
   }
   let timer: number | null = null;
   let isAdvancing = false;
@@ -592,7 +615,8 @@
   } | null = null;
 
   let meta: playerMetaData = replayer.getMetaData();
-  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(currentTime / 1000) * 1000));
+  $: duration = overview?.durationMs ?? meta.totalTime;
+  $: accessibleTime = Math.max(0, Math.min(duration, Math.floor(displayedTime / 1000) * 1000));
   // Set before the reactive statements run: the playhead reads it as soon as
   // the first caption resolves.
   let compression = compressionOption(features?.timeline?.compressInactive);
@@ -606,11 +630,16 @@
     if (index !== current) timeline = index;
     return index;
   }
-  $: scale = scaleForTimelineIndex(
-    indexFor(timeline, inactiveThreshold, compressing),
-    inactiveThreshold,
-    compression,
-  );
+  $: localTimeline = indexFor(timeline, inactiveThreshold, compressing);
+  $: overviewIdleShare = compression.kind === 'on' ? compression.maxIdleShare : 1;
+  $: overviewScale = overview
+    ? createReplayTimelineScale(
+        overview.durationMs,
+        overview.idlePeriods ?? [],
+        overviewIdleShare,
+      )
+    : undefined;
+  $: scale = overviewScale ?? scaleForTimelineIndex(localTimeline, inactiveThreshold, compression);
   function position(startTime: number, endTime: number, tagTime: number) {
     const sessionDuration = endTime - startTime;
     if (sessionDuration <= 0) return '0.00';
@@ -619,22 +648,18 @@
     return eventPosition.toFixed(2);
   }
 
-  $: inactivePeriods = timeline.periods.map(([start, end]) => ({
-    left: `${position(timeline.start, timeline.end, start)}%`,
-    width:
-      timeline.end > timeline.start
-        ? `${(((end - start) / (timeline.end - timeline.start)) * 100).toFixed(2)}%`
-        : '0.00%',
+  $: inactivePeriods = (overview
+    ? overview.idlePeriods ?? []
+    : timeline.periods.map(([start, end]) => [start - timeline.start, end - timeline.start])
+  ).map(([start, end]) => ({
+    left: `${position(0, duration, start)}%`,
+    width: duration > 0 ? `${(((end - start) / duration) * 100).toFixed(2)}%` : '0.00%',
   }));
   let percentage: string;
   $: {
-    const percent = compressing
-      ? meta.totalTime > 0
-        ? Math.min(1, currentTime / meta.totalTime)
-        : 0
-      : Math.min(1, currentTime / meta.totalTime);
+    const percent = duration > 0 ? Math.min(1, displayedTime / duration) : 0;
     percentage = compressing
-      ? `${100 * scale.timeToPosition(currentTime)}%`
+      ? `${100 * scale.timeToPosition(displayedTime)}%`
       : `${100 * percent}%`;
     dispatch('ui-update-progress', { payload: percent });
   }
@@ -675,14 +700,18 @@
     background: tags[marker.tag] || 'rgb(73, 80, 246)',
     position: compressing
       ? `${scale.timeToPosition(marker.timestamp - timeline.start) * 100}%`
-      : `${position(timeline.start, timeline.end, marker.timestamp)}%`,
+      : `${position(0, duration, marker.timestamp - timeline.start)}%`,
   }]);
 
   const loopTimer = () => {
     stopTimer();
 
-    function update() {
+    function update(now: number) {
       currentTime = replayer.getCurrentTime();
+      if (now - displayedAt >= 30) {
+        displayedTime = currentTime;
+        displayedAt = now;
+      }
 
       if (pauseAt && currentTime >= pauseAt) {
         if (loop) {
@@ -698,6 +727,9 @@
 
       if (currentTime < replayer.getMetaData().totalTime) {
         timer = requestAnimationFrame(update);
+      } else {
+        // Show the end before the replayer reports that it finished.
+        displayedTime = currentTime;
       }
     }
 
@@ -709,7 +741,12 @@
       cancelAnimationFrame(timer);
       timer = null;
     }
+    displayedTime = currentTime;
   };
+
+  export function focusPlayControl() {
+    controls?.querySelector<HTMLButtonElement>('[data-rr-play]')?.focus({ preventScroll: true });
+  }
 
   export const toggle = () => {
     if (playingInUI) {
@@ -740,7 +777,7 @@
   };
 
   export const goto = (timeOffset: number, play?: boolean) => {
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = false;
     finished = false;
     const resumePlaying =
@@ -766,7 +803,7 @@
     } else {
       loop = null;
     }
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = endTimeOffset;
     onPauseHook = afterHook || null;
     replayer.play(timeOffset);
@@ -832,7 +869,7 @@
     live = isLive();
     if (live) return;
     // Appending events updates metadata on the next frame.
-    const { totalTime } = replayer.getMetaData();
+    const totalTime = overview?.durationMs ?? replayer.getMetaData().totalTime;
     const now = Math.max(0, Math.min(totalTime, playhead()));
     const toMs = Math.max(
       0,
@@ -1002,6 +1039,13 @@
     );
   }
 
+  function toggleWithSpace(event: KeyboardEvent) {
+    event.preventDefault();
+    if (event.repeat) return;
+    toggle();
+    highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
+  }
+
   function handlePageKeydown(event: KeyboardEvent) {
     if (
       claimedOutOfSight(event) ||
@@ -1069,12 +1113,14 @@
         }
       }
     }
-    event.preventDefault();
     if (event.key === ' ') {
-      if (!event.repeat) toggle();
+      toggleWithSpace(event);
       return;
     }
-    jump(event.key === 'ArrowLeft' ? -1 : 1, 'keyboard');
+    event.preventDefault();
+    const direction = event.key === 'ArrowLeft' ? -1 : 1;
+    jump(direction, 'keyboard');
+    highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
   }
 
   // Keep the seek preview consistent with the position the track accepts.
@@ -1251,12 +1297,18 @@
   const handleProgressKeydown = (event: KeyboardEvent) => { 
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
+    if (event.key === ' ') {
+      if (jumpOptions.keyboard !== 'off' && !isLive() && !event.defaultPrevented &&
+        !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+        toggleWithSpace(event);
+      return;
+    }
     if (trackDisabled) {
       return;
     }
     let timeOffset: number;
     // Appending events updates metadata on the next frame.
-    const { totalTime } = replayer.getMetaData();
+    const totalTime = overview?.durationMs ?? replayer.getMetaData().totalTime;
     const now = compressing ? playhead() : currentTime;
     switch (event.key) {
       case 'ArrowLeft':
@@ -1300,7 +1352,7 @@
     // needs rebasing.
     if (compressing && nextMeta.startTime !== meta.startTime) {
       const clock = replayClock();
-      currentTime =
+      currentTime = displayedTime =
         clock.kind === 'positioned'
           ? clock.time
           : Math.max(0, currentTime + meta.startTime - nextMeta.startTime);
@@ -1655,7 +1707,7 @@
       class:rr-timeline--raised={hasMarkerLayer && markerAbove > 0}
     >
       {#if toolbar.kind === 'classic'}
-        <span class="rr-timeline__time">{formatTime(currentTime)}</span>
+        <span class="rr-timeline__time">{formatTime(displayedTime)}</span>
       {/if}
       <div
         class="rr-progress"
@@ -1672,10 +1724,11 @@
           role="slider"
           tabindex="0"
           aria-label="Playback position"
+          aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'Space' : undefined}
           aria-valuemin="0"
-          aria-valuemax={Math.floor(meta.totalTime / 1000) * 1000}
+          aria-valuemax={Math.floor(duration / 1000) * 1000}
           aria-valuenow={accessibleTime}
-          aria-valuetext={`${formatTime(accessibleTime)} of ${formatTime(meta.totalTime)}`}
+          aria-valuetext={`${formatTime(accessibleTime)} of ${formatTime(duration)}`}
           aria-disabled={trackDisabled}
           on:keydown={handleProgressKeydown}
         />
@@ -1727,7 +1780,7 @@
             navigationMarks={graph.navigationMarks}
             icons={toolbar.kind === 'compact' ? icons : {}}
             layers={visibleLayers}
-            {currentTime}
+            currentTime={displayedTime}
             container={playerElement}
             hoverEnabled={showController}
             seekable={!trackDisabled && !live}
@@ -1745,7 +1798,10 @@
               if (detail.kind === 'chosen') {
                 choice = { kind: 'chosen', timestamp: timeline.start + detail.time };
                 pointer = { kind: 'outside' };
-              } else choice = { kind: 'none' };
+              } else {
+                choice = { kind: 'none' };
+                if (detail.reason === 'escape') progressSlider.focus();
+              }
             }}
           />
         {/if}
@@ -1818,7 +1874,7 @@
         </div>
       {/if}
       {#if toolbar.kind === 'classic'}
-        <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
+        <span class="rr-timeline__time">{formatTime(duration)}</span>
       {/if}
     </div>
     {#if toolbar.kind === 'compact' && modules.toolbar}
@@ -1826,6 +1882,7 @@
         bind:visible={toolbarVisible}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
+        jumpShortcuts={jumpOptions.keyboard !== 'off' && !live}
         download={downloads}
         startedAt={meta.startTime}
         {recordingTimeZone}
@@ -1834,8 +1891,8 @@
         {seconds}
         {fullscreen}
         container={playerElement}
-        {currentTime}
-        totalTime={meta.totalTime}
+        currentTime={displayedTime}
+        totalTime={duration}
         playing={playingInUI}
         canJump={!live}
         hasActivity={activityPanel}
@@ -1869,7 +1926,8 @@
       />
     {:else}
     <div class="rr-controller__btns">
-      <button on:click={toggle}>
+      <button type="button" data-rr-play aria-label={playingInUI ? 'Pause' : 'Play'}
+        aria-keyshortcuts="Space" on:click={toggle}>
         {#if playingInUI}
           <svg
             class="icon"
@@ -1903,7 +1961,9 @@
       <button
         type="button"
         class="rr-controller__jump"
+        data-rr-jump="-1"
         aria-label={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowLeft' : undefined}
         title={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
         disabled={live}
         on:click={() => jump(-1)}
@@ -1911,7 +1971,9 @@
       <button
         type="button"
         class="rr-controller__jump"
+        data-rr-jump="1"
         aria-label={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowRight' : undefined}
         title={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
         disabled={live}
         on:click={() => jump(1)}

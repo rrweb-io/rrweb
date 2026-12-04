@@ -10,7 +10,10 @@ async function css(component: string) {
     sveltePreprocess(),
     { filename: file.pathname },
   );
-  return compile(code, { css: 'external', filename: file.pathname }).css.code;
+  return compile(code, {
+    css: 'external',
+    filename: file.pathname,
+  }).css!.code.replace(/\s*([{}:;])\s*/g, '$1');
 }
 function rule(code: string, selector: RegExp) {
   const match = code.match(new RegExp(`${selector.source}\\{([^}]*)\\}`));
@@ -27,14 +30,14 @@ it('extends the activity fade by the timeline inset and the selection label colu
   const controller = await css('Controller.svelte');
   const toolbarTimeline = rule(
     controller,
-    /\.rr-timeline\.rr-timeline--toolbar(?:\.svelte-\w+)+/,
+    /\.rr-timeline\.rr-timeline--toolbar(?:\.svelte-\w+|:where\(\.svelte-\w+\))+/,
   );
   expect(toolbarTimeline).toMatch(/--rr-timeline-inset:\s*12px/);
   expect(toolbarTimeline).toMatch(/padding:0 var\(--rr-timeline-inset\)/);
 
   const fade = rule(
     await css('components/TimelineActivity.svelte'),
-    /\.rr-activity(?:\.svelte-\w+)+::before/,
+    /\.rr-activity(?:\.svelte-\w+|:where\(\.svelte-\w+\))+::before/,
   );
   expect(fade).toContain('inset:0 calc(-1 * var(--rr-timeline-inset, 0px))');
   expect(fade).toContain(
@@ -44,11 +47,17 @@ it('extends the activity fade by the timeline inset and the selection label colu
 
 it('draws the navigation mark as a ring that reads apart from a click dot, centred on the click lane', async () => {
   const code = await css('components/TimelineActivity.svelte');
-  const dot = rule(code, /\.rr-activity__dot(?:\.svelte-\w+)+/);
+  const dot = rule(
+    code,
+    /\.rr-activity__dot(?:\.svelte-\w+|:where\(\.svelte-\w+\))+/,
+  );
   expect(dot).toMatch(/width:7px;height:7px;border-radius:50%/);
   expect(dot).toContain('border:1.5px solid currentColor');
   expect(dot).toContain('background:var(--rr-surface, #fff)');
-  const mark = rule(code, /\.rr-activity__icon(?:\.svelte-\w+)+/);
+  const mark = rule(
+    code,
+    /\.rr-activity__icon(?:\.svelte-\w+|:where\(\.svelte-\w+\))+/,
+  );
   expect(mark).toContain('bottom:calc(100% * 4 / 110)');
   expect(mark).toContain('transform:translate(-50%, 50%)');
 });

@@ -1,21 +1,22 @@
 import _Player from './Player.svelte';
+import { createClassComponent } from 'svelte/legacy';
+import type { Component, SvelteComponent } from 'svelte';
 import defaultModules from './advanced-features';
 import type {
   PlayerModules,
   RRwebPlayerOptions,
   RRwebPlayerExpose,
 } from './types';
-import type { SvelteComponent } from 'svelte';
 import { markersOption } from './timeline-options';
 import { copySelectionTracks } from './timeline-markers';
 
-// A clean build initially sees Svelte's generic declaration for this import.
-const PlayerComponent = _Player as new (options: {
-  target: HTMLElement;
-  props: Props & { modules: PlayerModules };
-}) => SvelteComponent<RRwebPlayerOptions['props']> & RRwebPlayerExpose;
-
 type Props = RRwebPlayerOptions['props'];
+
+// Keeps the published type a Svelte component. The constructor adds the methods.
+const ComponentType = class {} as unknown as new (
+  options: RRwebPlayerOptions,
+) => SvelteComponent<Props> & RRwebPlayerExpose;
+
 type MarkerOption = NonNullable<
   NonNullable<Props['features']>['timeline']
 >['markers'];
@@ -43,11 +44,11 @@ function validateFeatures(
   };
 }
 
-export class Player extends PlayerComponent {
+export class Player extends ComponentType {
   constructor(
     options: {
       // for compatibility
-      data?: RRwebPlayerOptions['props'];
+      data?: Props;
     } & RRwebPlayerOptions,
   ) {
     const input = options.data || options.props;
@@ -57,30 +58,46 @@ export class Player extends PlayerComponent {
       modules,
       features: validateFeatures(input.features, modules),
     };
-    super({ target: options.target, props });
+    super(options);
+    let component: SvelteComponent | null = createClassComponent({
+      component: _Player as unknown as Component,
+      target: options.target,
+      props,
+    });
+    // Closures also work through a proxy such as Vue's reactive state.
+    for (const name of [...Object.keys(component), '$set', '$on'])
+      if (typeof component[name] === 'function')
+        this[name] = (...args: unknown[]) =>
+          (component?.[name] as (...args: unknown[]) => unknown)?.(...args);
     // Apply the new marker object synchronously so the next public method sees it.
     const optionOf = (features: Props['features']): MarkerOption => {
       const setting = markersOption(features?.timeline?.markers);
       return setting.kind === 'on' ? setting.option : undefined;
     };
     let applied = optionOf(props.features);
-    const set = this.$set.bind(this);
     this.$set = (next: Partial<Props>) => {
-      if (!('features' in next)) return set(next);
+      if (!('features' in next)) return component?.$set(next);
       next = { ...next, features: validateFeatures(next.features, modules) };
       const markers = optionOf(next.features);
-      if (markers === applied) return set(next);
+      if (markers === applied) return component?.$set(next);
       this.setTimelineMarkers(
         markers?.items === undefined ? [] : markers.items,
       );
-      set(next);
+      component?.$set(next);
       applied = markers;
       this.setActiveTimelineMarker(markers?.active ?? null);
+    };
+    this.$destroy = () => {
+      component?.$destroy();
+      // A player kept in a variable no longer keeps its recording.
+      component = null;
     };
   }
 }
 
 export default Player;
+
+export type { ActivityOverview } from './activity-overview';
 
 export type { annotationData } from '@rrweb/types';
 export type { PlayerModules } from './types';

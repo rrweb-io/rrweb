@@ -28,9 +28,9 @@ export type PlayerModules = {
 };
 
 export type RRwebPlayerOptions = {
-  target: HTMLElement;
   /** Feature implementations imported by the host. */
   modules?: PlayerModules;
+  target: HTMLElement;
   props: {
     /**
      * The events to replay.

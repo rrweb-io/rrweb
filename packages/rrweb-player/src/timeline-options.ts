@@ -1,4 +1,5 @@
 import type { ActivityLayer, PlayerFeatures } from './features';
+import type { ActivityOverview } from './activity-overview';
 import { DEFAULT_MAX_IDLE_SHARE } from './timeline-scale';
 
 type TimelineOptions = NonNullable<PlayerFeatures['timeline']>;
@@ -35,14 +36,22 @@ export const ALL_ACTIVITY_LAYERS: readonly ActivityLayer[] = [
 
 export type ActivityGraphOption =
   | { kind: 'off' }
-  | { kind: 'on'; allowedLayers: readonly ActivityLayer[] };
+  | {
+      kind: 'on';
+      allowedLayers: readonly ActivityLayer[];
+      overview?: ActivityOverview;
+    };
 
 export function activityGraphOption(
   option: TimelineOptions['activityGraph'],
 ): ActivityGraphOption {
   if (!option) return { kind: 'off' };
-  const layers = typeof option === 'object' ? option.layers : undefined;
-  return { kind: 'on', allowedLayers: layers ?? ALL_ACTIVITY_LAYERS };
+  const settings = typeof option === 'object' ? option : undefined;
+  return {
+    kind: 'on',
+    allowedLayers: settings?.layers ?? ALL_ACTIVITY_LAYERS,
+    overview: settings?.overview,
+  };
 }
 
 export type MarkersOption =
