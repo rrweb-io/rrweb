@@ -1,6 +1,6 @@
 <script lang="ts">
   import { anchorPosition, observeAnchor } from './popover-position';
-  import { onMount, tick } from 'svelte';
+  import { flushSync, onMount } from 'svelte';
   import ControlIcon from './ControlIcon.svelte';
 
   import type { PlayerIcons } from '../features';
@@ -85,14 +85,13 @@
   function observe(_node: HTMLElement) {
     return observeAnchor(container, trigger, position);
   }
-  async function click() {
+  function click() {
     if (pinned) {
       if (panel?.contains(getActiveElement() ?? null)) trigger.focus();
       close();
       return;
     }
-    openAs('pinned');
-    await tick();
+    flushSync(() => openAs('pinned'));
     panel?.focus();
   }
   // Set by presses on the trigger or panel. Inside a closed shadow root the
