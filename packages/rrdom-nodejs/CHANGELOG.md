@@ -200,7 +200,7 @@ Patch Changes only following changes to rrweb-snapshot and rrdom
   - rrweb-snapshot@2.0.0-alpha.5
   - rrdom@2.0.0-alpha.5
 
-## 0.1.7
+## 0.1.7 [last independent rrdom-nodejs version prior to monorepo]
 
 This was the last `rrdom-nodejs` release with an independent version number. From
 `2.0.0-alpha.5`, it uses the shared monorepo version.
