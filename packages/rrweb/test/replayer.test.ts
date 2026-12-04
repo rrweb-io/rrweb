@@ -323,9 +323,9 @@ describe('replayer', function () {
         `);
 
       expect(await replayAt(150)).toEqual([
-        ['form', 'off', ''],
-        ['input', 'off', ''],
-        ['textarea', 'off', ''],
+        ['form', 'off', ''], // present in fixture
+        ['input', 'off', ''], // artificially set by rebuild.ts
+        ['textarea', 'off', ''], // artificially set by rebuild.ts
       ]);
       expect(await replayAt(250)).toEqual([
         ['form', 'on', ''],
