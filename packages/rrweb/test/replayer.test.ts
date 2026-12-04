@@ -322,6 +322,11 @@ describe('replayer', function () {
             .map((el) => [el.localName, el.getAttribute('autocomplete'), el.title]);
         `);
 
+      expect(await replayAt(50)).toEqual([
+        ['form', 'off', ''],
+        ['input', 'off', ''],
+        ['textarea', 'off', ''],
+      ]);
       expect(await replayAt(250)).toEqual([
         ['form', 'on', ''],
         ['input', 'off', 'updated'],
