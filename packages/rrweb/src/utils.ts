@@ -402,12 +402,12 @@ export function getBaseDimension(
   };
 }
 
+// Currently used on both record and replay side; should we separate into 2 functions?
+// e.g. `n instanceof BaseRRNode` is avoided so the recorder bundle doesn't pull in rrdom
 export function hasShadowRoot<T extends Node | RRNode>(
   n: T,
 ): n is T & { shadowRoot: ShadowRoot } {
   if (!n) return false;
-  // Duck-type RRNodes rather than `instanceof BaseRRNode`, so the recorder
-  // bundle doesn't pull in rrdom.
   if ('RRNodeType' in n && 'shadowRoot' in n) {
     return Boolean(n.shadowRoot);
   }
