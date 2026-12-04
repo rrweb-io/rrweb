@@ -34,6 +34,7 @@ import styleDeclarationMissingRuleEvents from './events/style-declaration-missin
 import documentReplacementEvents from './events/document-replacement';
 import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
+import autocompleteMutationEvents from './events/autocomplete-mutation';
 import { ReplayerEvents } from '@rrweb/types';
 
 interface ISuite {
@@ -308,62 +309,31 @@ describe('replayer', function () {
   });
 
   [true, false].forEach((useVirtualDom) => {
-    it(`keeps autocomplete disabled after attribute mutations (virtual dom: ${useVirtualDom})`, async () => {
+    it(`keeps autocomplete off on replayed fields (virtual dom: ${useVirtualDom})`, async () => {
       await page.evaluate(`
-        const { Replayer, EventType, IncrementalSource } = rrweb;
-        const replayEvents = events.slice(0, 4);
-        const start = events[0].timestamp;
-        replayEvents.push({
-          type: EventType.IncrementalSnapshot,
-          timestamp: start + 1500,
-          data: {
-            source: IncrementalSource.Mutation,
-            texts: [], attributes: [], removes: [],
-            adds: ['input', 'textarea'].map((tagName, index) => ({
-              parentId: 4,
-              nextId: null,
-              node: {
-                type: 2, id: 5 + index, tagName,
-                attributes: { autocomplete: 'on' }, childNodes: [],
-              },
-            })),
-          },
-        });
-        ['on', 'email', null].forEach((autocomplete, index) => {
-          replayEvents.push({
-            type: EventType.IncrementalSnapshot,
-            timestamp: start + 2000 + index * 500,
-            data: {
-              source: IncrementalSource.Mutation,
-              texts: [], adds: [], removes: [],
-              attributes: [5, 6].map((id) => ({
-                id, attributes: { autocomplete, title: 'updated' },
-              })),
-            },
-          });
-        });
-        const replayer = new Replayer(replayEvents, {
-          useVirtualDom: ${useVirtualDom},
-        });
+        events = ${JSON.stringify(autocompleteMutationEvents)};
+        const { Replayer } = rrweb;
+        var replayer = new Replayer(events, { useVirtualDom: ${useVirtualDom} });
       `);
-
-      for (const time of [1750, 2250, 2750, 3250]) {
-        await page.evaluate(`replayer.pause(${time});`);
-        await waitForRAF(page);
-        const attributes = await page.evaluate(`
-          [...replayer.iframe.contentDocument.querySelectorAll('input, textarea')]
-            .map((node) => ({
-              autocomplete: node.getAttribute('autocomplete'),
-              title: node.getAttribute('title'),
-            }));
+      const replayAt = (time: number) =>
+        page.evaluate(`
+          replayer.pause(${time});
+          [...replayer.iframe.contentDocument.querySelectorAll('form, input, textarea')]
+            .map((el) => [el.localName, el.getAttribute('autocomplete'), el.title]);
         `);
-        expect(attributes).toEqual(
-          [5, 6].map(() => ({
-            autocomplete: 'off',
-            title: time === 1750 ? null : 'updated',
-          })),
-        );
-      }
+
+      // autocomplete turned on
+      expect(await replayAt(250)).toEqual([
+        ['form', 'on', ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
+      // autocomplete removed
+      expect(await replayAt(350)).toEqual([
+        ['form', null, ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
     });
   });
 
