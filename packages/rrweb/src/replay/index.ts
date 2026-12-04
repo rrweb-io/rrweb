@@ -1542,7 +1542,6 @@ export class Replayer {
 
     // filter into a local list rather than reassigning `d.removes`: the event
     // object is re-applied on every seek, so a node that is only transiently
-    // absent here must not drop the removal from later replays
     const removes = d.removes.filter((mutation) => {
       // warn of absence from mirror before we start applying each removal
       // as earlier removals could remove a tree that includes a later removal
