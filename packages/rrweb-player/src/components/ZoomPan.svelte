@@ -26,8 +26,10 @@
     const suppressed =
       gesture.kind === 'click-suppressed' || gesture.kind === 'dragging';
     if (gesture.kind === 'click-suppressed') gesture = { kind: 'idle' };
-    if (clickToPlay && playback !== 'live' && (!event.detail || !suppressed))
+    if (clickToPlay && playback !== 'live' && (!event.detail || !suppressed)) {
+      surface.focus({ preventScroll: true });
       dispatch('toggle');
+    }
   }
   export let frame: HTMLElement;
   export let replay: HTMLElement;
