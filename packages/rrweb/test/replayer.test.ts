@@ -1429,7 +1429,7 @@ describe('replayer', function () {
       var replayer = new rrweb.Replayer(${JSON.stringify(focusEvents)});
       var isFocused = (time) => {
         replayer.pause(time);
-        return replayer.iframe.contentDocument.querySelector('input').matches(':focus');
+        return replayer.iframe.contentDocument.activeElement.localName === 'input';
       };
     `);
     expect(await page.evaluate('isFocused(250)')).toBe(true);
