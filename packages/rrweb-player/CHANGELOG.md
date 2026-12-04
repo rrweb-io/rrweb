@@ -1,5 +1,59 @@
 # rrweb-player
 
+## 2.3.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @rrweb/replay@2.3.1
+  - @rrweb/packer@2.3.1
+
+## 2.3.0
+
+### Minor Changes
+
+- [#2031](https://github.com/rrweb-io/rrweb/pull/2031) [`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Introduce a STALL state in the Replayer to support pausing replay programmatically (e.g. for confirmation or buffering)
+
+### Patch Changes
+
+- Updated dependencies [[`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b), [`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b), [`9b9b9dd`](https://github.com/rrweb-io/rrweb/commit/9b9b9dd868ed369c2718d6cf581fa1abf7f0d63f), [`3339038`](https://github.com/rrweb-io/rrweb/commit/3339038d31bc15491e9def76fd4f4818b2eae6aa)]:
+  - @rrweb/replay@2.3.0
+  - @rrweb/packer@2.3.0
+
+## 2.2.2
+
+### Patch Changes
+
+- Updated dependencies [[`756765f`](https://github.com/rrweb-io/rrweb/commit/756765f898c654696d25781c3d588f24177cfbc7)]:
+  - @rrweb/packer@2.2.2
+  - @rrweb/replay@2.2.2
+
+## 2.2.1
+
+### Patch Changes
+
+- Updated dependencies [[`b706a91`](https://github.com/rrweb-io/rrweb/commit/b706a91fa52966e4cd43a8f2469a35d752da6e24), [`339683f`](https://github.com/rrweb-io/rrweb/commit/339683f34bf2dd5df2e7cc18fe59fb924b65661b)]:
+  - @rrweb/replay@2.2.1
+  - @rrweb/packer@2.2.1
+
+## 2.2.0
+
+### Minor Changes
+
+- [#1928](https://github.com/rrweb-io/rrweb/pull/1928) [`9b9a1ff`](https://github.com/rrweb-io/rrweb/commit/9b9a1ff30dd281d00317b0fbece3dbd90a9e0a80) Thanks [@Juice10](https://github.com/Juice10)! - Display annotation events as captions and timeline markers. Captions stay visible until replaced or cleared with `text: ''`, `text: null`, or `text: false`. Seeking restores the caption for that replay time. Hovering or focusing timeline markers reveals their text, and clicking seeks to their timestamp.
+
+  Captions are shown by default; set `showCaptions: false` to hide them initially. Recordings with nonempty captions show a CC toggle when the controls are visible. Use `timelineMarkerColor` to configure annotation marker colors separately from custom-event `tags`.
+
+- [#1928](https://github.com/rrweb-io/rrweb/pull/1928) [`9b9a1ff`](https://github.com/rrweb-io/rrweb/commit/9b9a1ff30dd281d00317b0fbece3dbd90a9e0a80) Thanks [@Juice10](https://github.com/Juice10)! - Make the playback timeline a keyboard-focusable slider with an accessible playback position. Use Home and End to seek to the start and end of the recording. Clicking the timeline focuses the slider so keyboard seeking can continue after scrubbing.
+
+### Patch Changes
+
+- [#1928](https://github.com/rrweb-io/rrweb/pull/1928) [`9b9a1ff`](https://github.com/rrweb-io/rrweb/commit/9b9a1ff30dd281d00317b0fbece3dbd90a9e0a80) Thanks [@Juice10](https://github.com/Juice10)! - Fix the playback timeline's ArrowLeft and ArrowRight keys to seek backward and forward by five seconds instead of five milliseconds.
+
+- Updated dependencies [[`9b9a1ff`](https://github.com/rrweb-io/rrweb/commit/9b9a1ff30dd281d00317b0fbece3dbd90a9e0a80), [`0d6fc66`](https://github.com/rrweb-io/rrweb/commit/0d6fc6685a0e99eb0cc7fd310e1d7e8164c74568)]:
+  - @rrweb/replay@2.2.0
+  - @rrweb/packer@2.2.0
+
 ## 2.1.7
 
 ### Patch Changes
