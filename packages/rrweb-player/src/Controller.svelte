@@ -63,8 +63,11 @@
   export let inactiveColor: string;
 
   let currentTime = 0;
+  // What the controls show. Playback updates it about 30 times a second.
+  let displayedTime = 0;
+  let displayedAt = 0;
   $: {
-    dispatch('ui-update-current-time', { payload: currentTime });
+    dispatch('ui-update-current-time', { payload: displayedTime });
   }
   let timer: number | null = null;
   let isAdvancing = false;
@@ -91,10 +94,10 @@
   } | null = null;
 
   let meta: playerMetaData = replayer.getMetaData();
-  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(currentTime / 1000) * 1000));
+  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(displayedTime / 1000) * 1000));
   let percentage: string;
   $: {
-    const percent = Math.min(1, currentTime / meta.totalTime);
+    const percent = Math.min(1, displayedTime / meta.totalTime);
     percentage = `${100 * percent}%`;
     dispatch('ui-update-progress', { payload: percent });
   }
@@ -148,8 +151,12 @@
   const loopTimer = () => {
     stopTimer();
 
-    function update() {
+    function update(now: number) {
       currentTime = replayer.getCurrentTime();
+      if (now - displayedAt >= 30) {
+        displayedTime = currentTime;
+        displayedAt = now;
+      }
 
       if (pauseAt && currentTime >= pauseAt) {
         if (loop) {
@@ -165,6 +172,9 @@
 
       if (currentTime < replayer.getMetaData().totalTime) {
         timer = requestAnimationFrame(update);
+      } else {
+        // Show the end before the replayer reports that it finished.
+        displayedTime = currentTime;
       }
     }
 
@@ -176,6 +186,7 @@
       cancelAnimationFrame(timer);
       timer = null;
     }
+    displayedTime = currentTime;
   };
 
   export const toggle = () => {
@@ -214,7 +225,7 @@
   };
 
   export const goto = (timeOffset: number, play?: boolean) => {
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = false;
     const resumePlaying =
       typeof play === 'boolean' ? play : playingInUI;
@@ -239,7 +250,7 @@
     } else {
       loop = null;
     }
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = endTimeOffset;
     onPauseHook = afterHook || null;
     replayer.play(timeOffset);
@@ -469,7 +480,7 @@
 {#if showController}
   <div class="rr-controller">
     <div class="rr-timeline">
-      <span class="rr-timeline__time">{formatTime(currentTime)}</span>
+      <span class="rr-timeline__time">{formatTime(displayedTime)}</span>
       <div
         class="rr-progress"
         bind:this={progress}
