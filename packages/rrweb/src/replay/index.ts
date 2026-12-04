@@ -1515,7 +1515,7 @@ export class Replayer {
    * @param d - The mutation data.
    * @param isSync - Whether the mutation should be applied synchronously (while fast-forwarding).
    */
-  private applyMutation(d: mutationData, isSync: boolean) {
+  private applyMutation(d: Readonly<mutationData>, isSync: boolean) {
     // Only apply virtual dom optimization if the fast-forward process has node mutation. Because the cost of creating a virtual dom tree and executing the diff algorithm is usually higher than directly applying other kind of events.
     if (this.config.useVirtualDom && !this.usingVirtualDom && isSync) {
       this.usingVirtualDom = true;
@@ -1540,7 +1540,8 @@ export class Replayer {
     const mirror = this.usingVirtualDom ? this.virtualDom.mirror : this.mirror;
     type TNode = typeof mirror extends Mirror ? Node : RRNode;
 
-    d.removes = d.removes.filter((mutation) => {
+    // prettier-ignore
+    d.removes.filter((mutation) => {
       // warn of absence from mirror before we start applying each removal
       // as earlier removals could remove a tree that includes a later removal
       if (!mirror.getNode(mutation.id)) {
@@ -1548,8 +1549,7 @@ export class Replayer {
         return false;
       }
       return true;
-    });
-    d.removes.forEach((mutation) => {
+    }).forEach((mutation) => {
       const target = mirror.getNode(mutation.id);
       if (!target) {
         // no need to warn here, an ancestor may have already been removed
