@@ -1,34 +1,34 @@
 import _Player from './Player.svelte';
 import { createClassComponent } from 'svelte/legacy';
-import type { Component } from 'svelte';
+import type { Component, SvelteComponentTyped } from 'svelte';
 import type { RRwebPlayerOptions } from './types';
 
-export class Player {
-  /* eslint-disable @typescript-eslint/no-explicit-any */
-  [method: string]: any;
-  declare $set: (props: Record<string, any>) => void;
-  declare $on: (
-    type: string,
-    callback: ((event: any) => void) | null | undefined,
-  ) => () => void;
-  declare $destroy: () => void;
-  /* eslint-enable @typescript-eslint/no-explicit-any */
+// Keeps the published type a Svelte component. The constructor adds the methods.
+const ComponentType = class {} as unknown as typeof SvelteComponentTyped;
 
+export class Player extends ComponentType {
   constructor(
     options: {
       // for compatibility
       data?: RRwebPlayerOptions['props'];
     } & RRwebPlayerOptions,
   ) {
-    const component = createClassComponent({
+    super(options);
+    let component: SvelteComponentTyped | null = createClassComponent({
       component: _Player as unknown as Component,
       target: options.target,
       props: options.data || options.props,
     });
-    // Bound, so they also work through a proxy such as Vue's reactive state.
-    for (const name of [...Object.keys(component), '$set', '$on', '$destroy'])
+    // Closures also work through a proxy such as Vue's reactive state.
+    for (const name of [...Object.keys(component), '$set', '$on'])
       if (typeof component[name] === 'function')
-        this[name] = component[name].bind(component);
+        this[name] = (...args: unknown[]) =>
+          (component?.[name] as (...args: unknown[]) => unknown)?.(...args);
+    this.$destroy = () => {
+      component?.$destroy();
+      // A player kept in a variable no longer keeps its recording.
+      component = null;
+    };
   }
 }
 

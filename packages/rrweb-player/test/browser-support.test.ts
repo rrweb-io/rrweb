@@ -2,7 +2,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { EventType } from '@rrweb/types';
 
-// Loads the built player, as embedders do.
 async function mount(width?: number) {
   const { Player } = await import('rrweb-player');
   const target = document.createElement('div');
@@ -29,15 +28,22 @@ async function mount(width?: number) {
   return { player, target };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.resetModules();
+});
 
-// A page can limit Trusted Types policies to its own.
-it('replays on a page that rejects other Trusted Types policies', async () => {
+it('replays on a page that enforces Trusted Types and rejects other policies', async () => {
   vi.stubGlobal('trustedTypes', {
     createPolicy(name: string) {
       throw new TypeError(`Policy "${name}" disallowed.`);
     },
   });
+  for (const { prototype } of [Element, HTMLTemplateElement])
+    vi.spyOn(prototype, 'innerHTML', 'set').mockImplementation(() => {
+      throw new TypeError('This document requires TrustedHTML.');
+    });
   const { player, target } = await mount();
 
   player.goto(4000, false);
@@ -47,7 +53,10 @@ it('replays on a page that rejects other Trusted Types policies', async () => {
 });
 
 it('mounts in browsers without String.prototype.replaceAll', async () => {
-  const { replaceAll } = String.prototype;
+  const replaceAll = Object.getOwnPropertyDescriptor(
+    String.prototype,
+    'replaceAll',
+  )!;
   Reflect.deleteProperty(String.prototype, 'replaceAll');
   try {
     const { target } = await mount(200);
@@ -57,11 +66,6 @@ it('mounts in browsers without String.prototype.replaceAll', async () => {
       '140px',
     );
   } finally {
-    // Not enumerable, like the original.
-    Object.defineProperty(String.prototype, 'replaceAll', {
-      value: replaceAll,
-      writable: true,
-      configurable: true,
-    });
+    Object.defineProperty(String.prototype, 'replaceAll', replaceAll);
   }
 });

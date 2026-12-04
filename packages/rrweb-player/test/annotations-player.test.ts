@@ -7,6 +7,7 @@ import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/Player.svelte';
 import PublicPlayer from '../src/main';
 import * as annotations from '../src/annotations';
+import { formatTime } from '../src/utils';
 
 const start = 1700000000000;
 const annotation = (offset: number, text: string): eventWithTime => ({
@@ -94,6 +95,7 @@ it('keeps the public API working through a proxy', async () => {
   const onTime = vi.fn();
 
   expect(player).toBeInstanceOf(PublicPlayer);
+  expect(player.width).toBeUndefined();
   expect(width()).toBe('720px');
   player.addEventListener('ui-update-current-time', onTime);
   player.goto(4000, false);
@@ -104,7 +106,27 @@ it('keeps the public API working through a proxy', async () => {
   expect(width()).toBe('640px');
   player.$destroy();
   expect(target.childElementCount).toBe(0);
+  expect(player.getReplayer()).toBeUndefined();
+  player.$destroy();
   target.remove();
+});
+
+it('keeps skipping inactivity when a form around the player resets', async () => {
+  const player = await mount({ skipInactive: true });
+  const form = document.createElement('form');
+  target.replaceWith(form);
+  form.append(target);
+  const skips = async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    return player.getReplayer().config.skipInactive;
+  };
+  click('.switch input');
+  expect(await skips()).toBe(false);
+  click('.switch input');
+  expect(await skips()).toBe(true);
+  form.reset();
+  expect(await skips()).toBe(true);
+  form.remove();
 });
 
 describe('player annotations', () => {
@@ -553,6 +575,10 @@ describe('player annotations', () => {
       player.pause();
       await tick();
       expect(times.at(-1)).toBe(exact());
+      expect(onProgress).toHaveBeenLastCalledWith({ payload: exact() / 10000 });
+      expect(target.querySelector('.rr-timeline__time')?.textContent).toBe(
+        formatTime(exact()),
+      );
 
       const play = vi.spyOn(player.getReplayer(), 'play');
       player.play();
@@ -581,9 +607,12 @@ describe('player annotations', () => {
     fakeFrames();
     const player = await mount();
     const times = recordTimes(player);
-    player.playRange(0, 64, false, () => player.goto(64, true));
+    const onEnd = vi.fn(() => player.goto(5000, true));
+    player.playRange(0, 64, false, onEnd);
     await vi.advanceTimersByTimeAsync(1000);
     await tick();
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(times.at(-1)).toBeGreaterThan(5500);
     expect(times.length).toBeGreaterThanOrEqual(25);
     expect(times.length).toBeLessThanOrEqual(38);
   });
