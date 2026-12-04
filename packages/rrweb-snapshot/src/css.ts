@@ -30,7 +30,14 @@ const pseudoClassPlugin: AcceptedPlugin = {
         fixed.push(rule);
         rule.selectors.forEach(function (selector) {
           if (selector.includes(':hover')) {
-            rule.selector += ',\n' + selector.replace(/:hover/g, '.\\:hover');
+            // skip escape sequences so an escaped `\:hover` inside a class
+            // name (e.g. `.dark\:hover\:bg-blue`) is not rewritten
+            const replaced = selector.replace(/\\[\s\S]|:hover/g, (match) =>
+              match === ':hover' ? '.\\:hover' : match,
+            );
+            if (replaced !== selector) {
+              rule.selector += ',\n' + replaced;
+            }
           }
         });
       },
