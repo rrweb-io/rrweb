@@ -729,6 +729,19 @@ describe('replayer', function () {
         (element) => window.getComputedStyle(element).display,
       ),
     ).toEqual('none');
+    expect(
+      await iframeOneDocument!.$eval('style', (style) =>
+        Array.from((style as HTMLStyleElement).sheet!.cssRules)
+          .map((rule) => rule.cssText)
+          .join(' '),
+      ),
+    ).toContain('html { text-size-adjust: 100%; }');
+    expect(
+      await iframeOneDocument!.$eval(
+        'html',
+        (html) => html.firstElementChild?.tagName,
+      ),
+    ).toBe('STYLE');
 
     // add 'iframe two' and 'iframe three' at 1000
     await page.evaluate('replayer.play(0);');
