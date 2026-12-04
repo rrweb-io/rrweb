@@ -165,6 +165,8 @@
   $: playerStyle = inlineCss({
     width: `${width}px`,
     height: `${height + (showController ? controllerHeight : 0)}px`,
+    '--rr-timeline-marker-panel-width': `${Math.min(280, viewportSize.width * 0.7)}px`,
+    '--rr-timeline-marker-panel-height': `${Math.max(48, viewportSize.height - 32)}px`,
   });
 
   const updateScale = (
@@ -481,8 +483,6 @@
       : undefined}
   bind:this={player}
   style={playerStyle}
-  style:--rr-timeline-marker-panel-width={`${Math.min(280, viewportSize.width * 0.7)}px`}
-  style:--rr-timeline-marker-panel-height={`${Math.max(48, viewportSize.height - 32)}px`}
 >
   <div class="rr-player__viewport" {style}>
     {#if clickToPlay === true}
