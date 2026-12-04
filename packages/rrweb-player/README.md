@@ -23,6 +23,21 @@ import rrwebPlayer from 'rrweb-player';
 import 'rrweb-player/dist/style.css';
 ```
 
+Import the compact toolbar from `rrweb-player/toolbar` and pass it in
+`modules` when you enable `features.toolbar` or use the download menu.
+
+```js
+import { toolbar } from 'rrweb-player/toolbar';
+
+new rrwebPlayer({
+  target: document.body,
+  modules: { toolbar },
+  props: { events, features: { toolbar: true } },
+});
+```
+
+The browser builds below include the toolbar.
+
 ### 2) Browser Without Bundler (ESM)
 
 ```html
@@ -218,6 +233,7 @@ Two props adjust the toolbar. Neither does anything without it.
 
 - `controls` leaves out the controls set to `false`: `play`, `jump`, `time`,
   `speed`, `settings`, `download` and `fullscreen`.
+  The toolbar row collapses when all its controls are hidden.
 - `icons` replaces built-in icons. Each entry is a function that receives
   `{ name, seconds, document }` and returns an SVG element. The names are
   `play`, `pause`, `jump-back`, `jump-forward`, `speed`, `settings`, `download`,

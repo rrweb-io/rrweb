@@ -37,15 +37,17 @@
     afterUpdate,
     tick,
   } from 'svelte';
-  import { formatTime } from './utils';
+  import { formatTime, highlightShortcut } from './utils';
   import SeekPreview from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
+  import { pauseBars, pauseCutouts } from './components/pause-icon';
   import CustomEventMarker, {
     markerAt,
     markersHandle,
   } from './components/CustomEventMarker.svelte';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
-  import PlayerToolbar from './components/PlayerToolbar.svelte';
+  import defaultModules from './advanced-features';
+  import type { PlayerModules } from './types';
   import { scaleForTimelineIndex } from './recording-timeline';
   import { compressionOption, seekPreviewOption } from './timeline-options';
   import { createTimelineIndex } from './timeline-index';
@@ -61,7 +63,11 @@
     type JumpEvent,
   } from './features';
   export let features: PlayerFeatures = {};
+  export let modules: PlayerModules = defaultModules;
   export let toolbar: ToolbarSettings = { kind: 'classic' };
+  let toolbarVisible = true;
+  export let controllerHeight = 80;
+  $: controllerHeight = (toolbar.kind === 'compact' && !toolbarVisible ? 36 : 80);
   $: downloads = downloadSettings(features?.download);
   export let playerElement: HTMLElement;
   $: jumpOptions = jumpSettings(features?.jump);
@@ -203,8 +209,11 @@
   export let inactiveColor: string;
 
   let currentTime = 0;
+  // What the controls show. Playback updates it about 30 times a second.
+  let displayedTime = 0;
+  let displayedAt = 0;
   $: {
-    dispatch('ui-update-current-time', { payload: currentTime });
+    dispatch('ui-update-current-time', { payload: displayedTime });
   }
   let timer: number | null = null;
   let isAdvancing = false;
@@ -227,7 +236,7 @@
   } | null = null;
 
   let meta: playerMetaData = replayer.getMetaData();
-  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(currentTime / 1000) * 1000));
+  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(displayedTime / 1000) * 1000));
   // Set before the reactive statements run: the playhead reads it as soon as
   // the first caption resolves.
   let compression = compressionOption(features?.timeline?.compressInactive);
@@ -265,11 +274,11 @@
   $: {
     const percent = compressing
       ? meta.totalTime > 0
-        ? Math.min(1, currentTime / meta.totalTime)
+        ? Math.min(1, displayedTime / meta.totalTime)
         : 0
-      : Math.min(1, currentTime / meta.totalTime);
+      : Math.min(1, displayedTime / meta.totalTime);
     percentage = compressing
-      ? `${100 * scale.timeToPosition(currentTime)}%`
+      ? `${100 * scale.timeToPosition(displayedTime)}%`
       : `${100 * percent}%`;
     dispatch('ui-update-progress', { payload: percent });
   }
@@ -294,8 +303,12 @@
   const loopTimer = () => {
     stopTimer();
 
-    function update() {
+    function update(now: number) {
       currentTime = replayer.getCurrentTime();
+      if (now - displayedAt >= 30) {
+        displayedTime = currentTime;
+        displayedAt = now;
+      }
 
       if (pauseAt && currentTime >= pauseAt) {
         if (loop) {
@@ -311,6 +324,9 @@
 
       if (currentTime < replayer.getMetaData().totalTime) {
         timer = requestAnimationFrame(update);
+      } else {
+        // Show the end before the replayer reports that it finished.
+        displayedTime = currentTime;
       }
     }
 
@@ -322,7 +338,12 @@
       cancelAnimationFrame(timer);
       timer = null;
     }
+    displayedTime = currentTime;
   };
+
+  export function focusPlayControl() {
+    controls?.querySelector<HTMLButtonElement>('[data-rr-play]')?.focus({ preventScroll: true });
+  }
 
   export const toggle = () => {
     if (playingInUI) {
@@ -353,7 +374,7 @@
   };
 
   export const goto = (timeOffset: number, play?: boolean) => {
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = false;
     finished = false;
     const resumePlaying =
@@ -379,7 +400,7 @@
     } else {
       loop = null;
     }
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = endTimeOffset;
     onPauseHook = afterHook || null;
     replayer.play(timeOffset);
@@ -618,6 +639,13 @@
     );
   }
 
+  function toggleWithSpace(event: KeyboardEvent) {
+    event.preventDefault();
+    if (event.repeat) return;
+    toggle();
+    highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
+  }
+
   function handlePageKeydown(event: KeyboardEvent) {
     dismissTimelineMarkersOnEscape(event);
     if (
@@ -686,12 +714,14 @@
         }
       }
     }
-    event.preventDefault();
     if (event.key === ' ') {
-      if (!event.repeat) toggle();
+      toggleWithSpace(event);
       return;
     }
-    jump(event.key === 'ArrowLeft' ? -1 : 1, 'keyboard');
+    event.preventDefault();
+    const direction = event.key === 'ArrowLeft' ? -1 : 1;
+    jump(direction, 'keyboard');
+    highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
   }
 
   // Keep the seek preview consistent with the position the track accepts.
@@ -831,6 +861,12 @@
   const handleProgressKeydown = (event: KeyboardEvent) => { 
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
+    if (event.key === ' ') {
+      if (jumpOptions.keyboard !== 'off' && !isLive() && !event.defaultPrevented &&
+        !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+        toggleWithSpace(event);
+      return;
+    }
     if (trackDisabled) {
       return;
     }
@@ -880,7 +916,7 @@
     // needs rebasing.
     if (compressing && nextMeta.startTime !== meta.startTime) {
       const clock = replayClock();
-      currentTime =
+      currentTime = displayedTime =
         clock.kind === 'positioned'
           ? clock.time
           : Math.max(0, currentTime + meta.startTime - nextMeta.startTime);
@@ -997,7 +1033,7 @@
 
   .rr-controller {
     width: 100%;
-    height: 80px;
+    height: var(--rr-controller-height);
     background: #fff;
     display: flex;
     flex-direction: column;
@@ -1126,10 +1162,10 @@
 </style>
 
 {#if showController}
-  <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} bind:this={controls}>
+  <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} style:--rr-controller-height={controllerHeight + 'px'} bind:this={controls}>
     <div class="rr-timeline" role="group" aria-label="Replay timeline" class:rr-timeline--toolbar={toolbar.kind === 'compact'}>
       {#if toolbar.kind === 'classic'}
-        <span class="rr-timeline__time">{formatTime(currentTime)}</span>
+        <span class="rr-timeline__time">{formatTime(displayedTime)}</span>
       {/if}
       <div
         class="rr-progress"
@@ -1146,6 +1182,7 @@
           role="slider"
           tabindex="0"
           aria-label="Playback position"
+          aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'Space' : undefined}
           aria-valuemin="0"
           aria-valuemax={Math.floor(meta.totalTime / 1000) * 1000}
           aria-valuenow={accessibleTime}
@@ -1213,10 +1250,12 @@
         <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
       {/if}
     </div>
-    {#if toolbar.kind === 'compact'}
-      <PlayerToolbar
+    {#if toolbar.kind === 'compact' && modules.toolbar}
+      <svelte:component this={modules.toolbar}
+        bind:visible={toolbarVisible}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
+        jumpShortcuts={jumpOptions.keyboard !== 'off' && !live}
         download={downloads}
         startedAt={meta.startTime}
         {recordingTimeZone}
@@ -1225,7 +1264,7 @@
         {seconds}
         {fullscreen}
         container={playerElement}
-        {currentTime}
+        currentTime={displayedTime}
         totalTime={meta.totalTime}
         playing={playingInUI}
         canJump={!live}
@@ -1248,7 +1287,8 @@
       />
     {:else}
     <div class="rr-controller__btns">
-      <button on:click={toggle}>
+      <button type="button" data-rr-play aria-label={playingInUI ? 'Pause' : 'Play'}
+        aria-keyshortcuts="Space" on:click={toggle}>
         {#if playingInUI}
           <svg
             class="icon"
@@ -1259,22 +1299,7 @@
             width="16"
             height="16"
           >
-            <path
-              d="M682.65984 128q53.00224 0 90.50112 37.49888t37.49888 90.50112l0
-              512q0 53.00224-37.49888 90.50112t-90.50112
-              37.49888-90.50112-37.49888-37.49888-90.50112l0-512q0-53.00224
-              37.49888-90.50112t90.50112-37.49888zM341.34016 128q53.00224 0
-              90.50112 37.49888t37.49888 90.50112l0 512q0 53.00224-37.49888
-              90.50112t-90.50112
-              37.49888-90.50112-37.49888-37.49888-90.50112l0-512q0-53.00224
-              37.49888-90.50112t90.50112-37.49888zM341.34016 213.34016q-17.67424
-              0-30.16704 12.4928t-12.4928 30.16704l0 512q0 17.67424 12.4928
-              30.16704t30.16704 12.4928 30.16704-12.4928
-              12.4928-30.16704l0-512q0-17.67424-12.4928-30.16704t-30.16704-12.4928zM682.65984
-              213.34016q-17.67424 0-30.16704 12.4928t-12.4928 30.16704l0 512q0
-              17.67424 12.4928 30.16704t30.16704 12.4928 30.16704-12.4928
-              12.4928-30.16704l0-512q0-17.67424-12.4928-30.16704t-30.16704-12.4928z"
-            />
+            <path d={pauseBars + pauseCutouts} />
           </svg>
         {:else}
           <svg
@@ -1297,7 +1322,9 @@
       <button
         type="button"
         class="rr-controller__jump"
+        data-rr-jump="-1"
         aria-label={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowLeft' : undefined}
         title={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
         disabled={live}
         on:click={() => jump(-1)}
@@ -1305,7 +1332,9 @@
       <button
         type="button"
         class="rr-controller__jump"
+        data-rr-jump="1"
         aria-label={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowRight' : undefined}
         title={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
         disabled={live}
         on:click={() => jump(1)}

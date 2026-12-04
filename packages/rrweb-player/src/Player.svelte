@@ -14,7 +14,9 @@
     type Playback,
   } from './utils';
   import Controller from './Controller.svelte';
-  import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
+  import defaultModules from './advanced-features';
+  import { pauseBars } from './components/pause-icon';
+  import type { PlayerModules, RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type {
     PlayerControls,
@@ -24,6 +26,7 @@
   } from './features';
   import { jumpSeconds, jumpSettings, toolbarSettings } from './features';
   export let features: PlayerFeatures = {};
+  export let modules: PlayerModules = defaultModules;
   $: toolbar = toolbarSettings(features?.toolbar);
   export let controls: PlayerControls = {};
   export let icons: PlayerIcons = {};
@@ -54,12 +57,10 @@
   };
   $: if (tracksPlayback && replayer) syncPlayback();
   $: paused = playback === 'paused' || playback === 'stalled-paused';
-  // Playing removes the button; keep keyboard focus in the player.
   function playFromOverlay(event: MouseEvent) {
-    const root = player.getRootNode() as Document | ShadowRoot;
-    const focused = root.activeElement === event.currentTarget;
-    controller.play();
-    if (focused) player.focus();
+    controller.toggle();
+    if (showController) controller.focusPlayControl();
+    else (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true });
   }
   export let speedOption: NonNullable<RRwebPlayerOptions['props']['speedOption']> = [1, 2, 4, 8];
   export let speed: NonNullable<RRwebPlayerOptions['props']['speed']> = 1;
@@ -75,7 +76,7 @@
 
   export const getMirror = () => replayer.getMirror();
 
-  const controllerHeight = 80;
+  let controllerHeight = 80;
   let player: HTMLElement;
   let frame: HTMLElement;
   // A drag or a cancelled press suppresses the click it ends in, once.
@@ -134,7 +135,10 @@
       gesture.kind === 'click-suppressed' || gesture.kind === 'dragging';
     gesture = { kind: 'idle' };
     // A keyboard click has no detail and always toggles.
-    if (!event.detail || !suppressed) toggle();
+    if (!event.detail || !suppressed) {
+      (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true });
+      toggle();
+    }
   }
 
   let fullscreenListener: undefined | (() => void);
@@ -148,6 +152,7 @@
   let fullscreenObserver: ResizeObserver | undefined;
   let controller: {
     toggle: () => void;
+    focusPlayControl: () => void;
     setSpeed: (speed: number) => void;
     toggleSkipInactive: () => void;
   } & Controller;
@@ -171,6 +176,8 @@
   $: playerStyle = inlineCss({
     width: `${width}px`,
     height: `${height + (showController ? controllerHeight : 0)}px`,
+    '--rr-timeline-marker-panel-width': `${Math.min(280, viewportSize.width * 0.7)}px`,
+    '--rr-timeline-marker-panel-height': `${Math.max(48, viewportSize.height - 32)}px`,
   });
 
   const updateScale = (
@@ -435,7 +442,12 @@
     }
   }
   .rr-player__play-overlay > button {
-    padding: 8px 12px;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: 50px;
+    block-size: 48px;
+    padding: 0;
     border: 0;
     border-radius: 8px;
     background: #222;
@@ -509,8 +521,6 @@
       : undefined}
   bind:this={player}
   style={playerStyle}
-  style:--rr-timeline-marker-panel-width={`${Math.min(280, viewportSize.width * 0.7)}px`}
-  style:--rr-timeline-marker-panel-height={`${Math.max(48, viewportSize.height - 32)}px`}
 >
   <div class="rr-player__viewport" {style}>
     {#if clickToPlay === true}
@@ -532,11 +542,19 @@
       />
     {/if}
     <div class="rr-player__frame" bind:this={frame} {style} />
-    {#if showPlayOverlay && paused}
+    {#if showPlayOverlay && (paused || (!showController && playback !== 'live'))}
       <div class="rr-player__play-overlay">
-        <button type="button" aria-label="Play" on:click={playFromOverlay}
-          >▶︎</button
+        <button type="button" tabindex={showController ? -1 : undefined}
+          aria-label={paused ? 'Play' : 'Pause'} on:click={playFromOverlay}
         >
+          {#if paused}
+            ▶︎
+          {:else}
+            <svg width="32" height="32" viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true">
+              <path d={pauseBars} />
+            </svg>
+          {/if}
+        </button>
       </div>
     {/if}
     <div role="status" aria-live="polite" aria-atomic="true">
@@ -547,8 +565,10 @@
   </div>
   {#if replayer}
     <Controller
+      bind:controllerHeight
       bind:this={controller}
       {features}
+      {modules}
       playerElement={player}
       {toolbar}
       controlVisibility={controls}
