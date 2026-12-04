@@ -1,7 +1,9 @@
 import { record } from '@rrweb/record';
+import { getRecordSequentialIdPlugin } from '@rrweb/rrweb-plugin-sequential-id-record';
 
 import { EventType } from '@rrweb/types';
 import type {
+  RecordPlugin,
   annotationData,
   annotationEvent,
   customEvent,
@@ -62,6 +64,7 @@ let defaultClientConfig: clientConfig = {
   includePii: false,
 };
 const sessionStorageName = 'rrweb-browser-client-recording-id';
+const sequenceStoragePrefix = 'rrweb-browser-client-sequence-id:';
 const wsLimit = 10e5; // this is approximate and depends on the browser, also on how unicode is encoded (we are comparing against the length of a javascript string)
 const wsReadyStateOpen = 1; // WebSocket.OPEN
 const fallbackPostDelay = 5 * 1000;
@@ -125,8 +128,57 @@ export function stop(resetRecordingId: boolean) {
   }
 }
 
+// Numbers a recording's events from 0. The next number is stored under the
+// recording's id, so a page load in the same tab carries on from where the
+// last page stopped, and a different recording in the tab counts from 0.
+//
+// Recording metadata takes no number: the server keeps it apart from the
+// recording's events, so numbering it would leave a gap among them.
+let sequence: { recordingId: string; plugin: RecordPlugin } | undefined;
+
+function sequenceFor(recordingId: string): RecordPlugin {
+  if (sequence?.recordingId !== recordingId) {
+    sequence = {
+      recordingId,
+      plugin: getRecordSequentialIdPlugin({
+        key: 'sequenceId',
+        start: 0,
+        storageKey: sequenceStoragePrefix + recordingId,
+        skip: (event) =>
+          event.type === EventType.Custom &&
+          event.data.tag === 'recording-meta',
+      }),
+    };
+  }
+  return sequence.plugin;
+}
+
+/**
+ * Gives an event its number unless it has one. The recorder runs the sequence
+ * plugin, so its events arrive numbered in the order the recording's events
+ * are sent. Timestamps cannot give that order: events share them, and a
+ * retried upload can reach the server after newer events.
+ *
+ * The close event and events queued before the recorder was ready never pass
+ * through the recorder, so they take their number from the same plugin here.
+ *
+ * A recorder given a `packFn` emits a packed string, numbered before packing.
+ */
+function numbered<T extends eventWithTime | customEventWithTime>(event: T): T {
+  if (typeof event !== 'object' || 'sequenceId' in event) {
+    return event;
+  }
+  sequence?.plugin.eventProcessor?.(event as eventWithTime);
+  return event;
+}
+
 function removeRecordingId(): void {
+  sequence = undefined;
   try {
+    const recordingId = sessionStorage.getItem(sessionStorageName);
+    if (recordingId) {
+      sessionStorage.removeItem(sequenceStoragePrefix + recordingId);
+    }
     sessionStorage.removeItem(sessionStorageName);
   } catch {
     // Ignore environments without sessionStorage, such as SSR.
@@ -357,6 +409,12 @@ export function start(
   if (activeStop) {
     stop(false);
   }
+  // After the teardown above: a recording being replaced numbers its close
+  // event from its own count.
+  recordOptions.plugins = [
+    ...(recordOptions.plugins ?? []),
+    sequenceFor(recordingId),
+  ];
 
   let ws: Websocket | undefined;
   let wsRejected = false;
@@ -494,10 +552,12 @@ export function start(
     },
   };
   // metadata event should be the first seen server side
-  buffer.add(JSON.stringify(metaEvent));
+  buffer.add(JSON.stringify(numbered(metaEvent)));
 
   const emitEvent = (event: eventWithTime) => {
     recorderEmitted = true;
+    // before the caller's emit, so it sees the number that is uploaded
+    numbered(event);
     if (!ws) {
       // don't make a connection until rrweb starts (looks at document.readyState and waits for DOMContentLoaded or load)
       connect();
@@ -607,7 +667,7 @@ export function start(
         payload: {},
       },
     };
-    const closeStr = JSON.stringify(closeEvent);
+    const closeStr = JSON.stringify(numbered(closeEvent));
     if (ws && ws.readyState === wsReadyStateOpen && !wsRejected) {
       const socket = ws;
       drain(buffer).forEach((eventStr) => socket.send(eventStr));
