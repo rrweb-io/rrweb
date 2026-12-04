@@ -1540,8 +1540,6 @@ export class Replayer {
     const mirror = this.usingVirtualDom ? this.virtualDom.mirror : this.mirror;
     type TNode = typeof mirror extends Mirror ? Node : RRNode;
 
-    // filter into a local list rather than reassigning `d.removes`: the event
-    // object is re-applied on every seek, so a node that is only transiently
     const removes = d.removes.filter((mutation) => {
       // warn of absence from mirror before we start applying each removal
       // as earlier removals could remove a tree that includes a later removal
