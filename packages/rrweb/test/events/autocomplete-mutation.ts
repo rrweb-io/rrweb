@@ -59,7 +59,6 @@ const events: eventWithTime[] = [
     },
     timestamp: now + 100,
   },
-  // autocomplete is turned on
   {
     type: EventType.IncrementalSnapshot,
     data: {
@@ -75,7 +74,6 @@ const events: eventWithTime[] = [
     },
     timestamp: now + 200,
   },
-  // autocomplete is removed
   {
     type: EventType.IncrementalSnapshot,
     data: {
