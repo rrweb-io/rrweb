@@ -1,0 +1,20 @@
+<html>
+  <head>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="style-src-attr 'none'"
+    />
+  </head>
+  <body>
+    <div id="target"></div>
+    <script>
+      window.cspViolations = [];
+      document.addEventListener('securitypolicyviolation', (e) => {
+        window.cspViolations.push(e.violatedDirective);
+      });
+      // a style attribute in the markup would be blocked by the CSP above, so set it via CSSOM
+      document.getElementById('target').style.cssText =
+        'color: red; background-color: blue; border-top-color: green; display: none;';
+    </script>
+  </body>
+</html>
