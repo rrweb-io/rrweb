@@ -204,6 +204,31 @@ test('includes staged deletions, renames, and untracked source against an explic
   assert.match(updated, /"@rrweb\/replay": minor/);
 });
 
+test('excludes source already present on the PR target branch', (t) => {
+  const { cwd, git, write } = repository(t);
+  git('checkout', '-qb', 'maintenance', 'main');
+  write('packages/rrweb/src/record/index.ts', 'maintenance record edit');
+  git('add', '.');
+  git('commit', '-qm', 'maintenance record change');
+  git('checkout', '-qb', 'pr', 'maintenance');
+  write('.changeset/new.md', source);
+  write('docs/readme.md', 'unrelated');
+  git('add', '.');
+  git('commit', '-qm', 'docs only changeset');
+  assert.equal(
+    spawnSync(process.execPath, [script, '--check', '--since', 'maintenance'], {
+      cwd,
+    }).status,
+    0,
+  );
+  assert.equal(
+    spawnSync(process.execPath, [script, '--check', '--since', 'main'], {
+      cwd,
+    }).status,
+    1,
+  );
+});
+
 test('keeps status read-only when flags precede the subcommand', (t) => {
   const { cwd, git, write } = repository(t);
   write(
