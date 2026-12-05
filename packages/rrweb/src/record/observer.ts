@@ -1040,10 +1040,14 @@ function initMediaInteractionObserver({
         ) {
           return;
         }
+        const id = mirror.getId(target as Node);
+        if (id === -1) {
+          return;
+        }
         const { currentTime, volume, muted, playbackRate, loop } = target;
         mediaInteractionCb({
           type,
-          id: mirror.getId(target as Node),
+          id,
           currentTime,
           volume,
           muted,
