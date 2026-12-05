@@ -30,18 +30,36 @@ import type {
 import * as mittProxy from 'mitt';
 import { Timer, addDelay } from './timer';
 import {
+  cursorKeyword,
+  cursorMode,
+  followTouch,
+  initialPointer,
+  isPressed,
+  pointerTypeOf,
+  positionOf,
+  presentationOf,
+  resolveCursor,
+  samePresentation,
+  type Pointer,
+  type PointerInput,
+  type Position,
+  type Presentation,
+  type TouchEmulation,
+} from './cursor';
+import {
   createPlayerService,
   createSpeedService,
   findEventIndex,
   type PlayerMachineState,
   type SpeedMachineState,
 } from './machine';
-import type { playerConfig, missingNodeMap } from '../types';
+import type { playerConfig, missingNodeMap, CursorState } from '../types';
 import {
   NodeType,
   EventType,
   IncrementalSource,
   MouseInteractions,
+  PointerTypes,
   ReplayerEvents,
 } from '@rrweb/types';
 import type {
@@ -70,6 +88,7 @@ import type {
   styleSheetRuleData,
   styleDeclarationData,
   adoptedStyleSheetData,
+  mouseInteractionData,
   serializedElementNodeWithId,
   StallController,
 } from '@rrweb/types';
@@ -106,6 +125,29 @@ const defaultMouseTailConfig = {
   strokeStyle: 'red',
 } as const;
 
+// cursor-change reports only what the overlay shows
+const sameShape = (a: CursorState, b: CursorState) =>
+  a.cursor === b.cursor &&
+  a.pointerType === b.pointerType &&
+  a.pressed === b.pressed;
+
+type CursorSample =
+  | { kind: 'unpositioned' }
+  // Keep the node ID so a full snapshot can resolve the replacement element.
+  | { kind: 'sampled'; id: number; at: Position };
+
+type CursorOverlay =
+  | { kind: 'dot' }
+  | { kind: 'state'; state: CursorState; presentation: Presentation };
+
+type CursorJob =
+  | { kind: 'idle' }
+  // Coalesce late events from separate tasks into one frame.
+  | { kind: 'awaiting-frame'; raf: number }
+  // Wait for layout before reading computed cursor styles.
+  | { kind: 'awaiting-paint'; timeout: ReturnType<typeof setTimeout> }
+  | { kind: 'disposed' };
+
 function indicatesTouchDevice(e: eventWithTime) {
   return (
     e.type == EventType.IncrementalSnapshot &&
@@ -135,6 +177,14 @@ export class Replayer {
   private mouse: HTMLDivElement;
   private mouseTail: HTMLCanvasElement | null = null;
   private tailPositions: Array<{ x: number; y: number }> = [];
+  private cursorSample: CursorSample = { kind: 'unpositioned' };
+  private cursorJob: CursorJob = { kind: 'idle' };
+  private cursorOverlay: CursorOverlay = { kind: 'dot' };
+  private pointer: Pointer = initialPointer;
+  private touchEmulation: TouchEmulation = { kind: 'no-touch' };
+  // Flush applies the DOM changes for a seek before the cursor style is read.
+  private cursorReadiness: 'seeking' | 'ready' = 'ready';
+  private replayEnd: 'not-reached' | 'reached' = 'not-reached';
 
   private emitter: Emitter = mitt();
 
@@ -160,7 +210,7 @@ export class Replayer {
 
   private newDocumentQueue: addedNodeMutation[] = [];
 
-  private mousePos: mouseMovePos | null = null;
+  private mousePos: (mouseMovePos & { at: Position }) | null = null;
   private touchActive: boolean | null = null;
   private lastMouseDownEvent: [Node, Event] | null = null;
 
@@ -318,9 +368,17 @@ export class Replayer {
           this.mousePos.id,
           true,
           this.mousePos.debugData,
+          this.mousePos.at,
         );
         this.mousePos = null;
       }
+      // an interaction without a position can change the pointer too
+      if (this.cursorMode().mode === 'state')
+        this.mouse.classList.toggle(
+          'touch-device',
+          this.pointer.type === 'touch',
+        );
+      this.cursorReadiness = 'ready';
 
       if (this.touchActive === true) {
         this.mouse.classList.add('touch-active');
@@ -345,6 +403,7 @@ export class Replayer {
       this.mirror.reset();
       this.styleSheetMap.clear();
       this.mediaManager.reset();
+      this.resetCursor();
     });
 
     const timer = new Timer([], {
@@ -464,6 +523,8 @@ export class Replayer {
         },
       });
     }
+    // `cursor: undefined` restores the default mode, so check for the key
+    if ('cursor' in config) this.applyCursorMode();
     if (typeof config.mouseTail !== 'undefined') {
       if (config.mouseTail === false) {
         if (this.mouseTail) {
@@ -582,12 +643,15 @@ export class Replayer {
    *   event; defaults to 0 or to the current position while stalled
    */
   public play(timeOffset?: number) {
+    // Playback after finish can start over without a PlayBack event.
     timeOffset = timeOffset ?? (this.isStalled() ? this.getCurrentTime() : 0);
     this.stallTimeOffset = null;
     this.stallResumePlay = true;
     if (this.stallControllers.some((sc) => sc.stallOnPlay(timeOffset))) {
       return;
     }
+    if (this.replayEnd === 'reached') this.resetCursor();
+    this.replayEnd = 'not-reached';
     this.service.send({ type: 'PLAY', payload: { timeOffset } });
     this.iframe.contentDocument
       ?.getElementsByTagName('html')[0]
@@ -648,6 +712,11 @@ export class Replayer {
     this.mirror.reset();
     this.styleSheetMap.clear();
     this.mediaManager.reset();
+    if (this.cursorJob.kind === 'awaiting-frame')
+      cancelAnimationFrame(this.cursorJob.raf);
+    if (this.cursorJob.kind === 'awaiting-paint')
+      clearTimeout(this.cursorJob.timeout);
+    this.cursorJob = { kind: 'disposed' };
     this.config.root.removeChild(this.wrapper);
     this.emitter.emit(ReplayerEvents.Destroy);
   }
@@ -705,7 +774,7 @@ export class Replayer {
   }
 
   private registerEvent(event: eventWithTime) {
-    if (indicatesTouchDevice(event)) {
+    if (this.cursorMode().mode === 'dot' && indicatesTouchDevice(event)) {
       this.mouse.classList.add('touch-device');
     }
     this.stallControllers.forEach((sc) => sc.registerEvent(event));
@@ -720,6 +789,7 @@ export class Replayer {
       if (!this.service.state.matches('playing')) return;
       this.service.send('END');
       this.backToNormal();
+      this.replayEnd = 'reached';
       this.emitter.emit(ReplayerEvents.Finish);
     }, 50);
   };
@@ -750,6 +820,8 @@ export class Replayer {
     this.mouse = document.createElement('div');
     this.mouse.classList.add('replayer-mouse');
     this.wrapper.appendChild(this.mouse);
+    // Use the pack's default arrow until a pointer event supplies a target.
+    if (this.cursorMode().mode === 'state') this.updateCursor();
 
     if (this.config.mouseTail !== false) {
       this.mouseTail = document.createElement('canvas');
@@ -789,6 +861,12 @@ export class Replayer {
   };
 
   private applyEventsSynchronously = (events: Array<eventWithTime>) => {
+    // the player emits Flush right after this
+    this.cursorReadiness = 'seeking';
+    // a full snapshot holds no pointer, so a seek from one takes the pointer
+    // from the events before it
+    const checkout = events.find((e) => e.type === EventType.FullSnapshot);
+    if (checkout) this.pointerBefore(checkout);
     for (const event of events) {
       switch (event.type) {
         case EventType.DomContentLoaded:
@@ -909,6 +987,8 @@ export class Replayer {
       this.service.send({ type: 'CAST_EVENT', payload: { event } });
 
       this.emitter.emit(ReplayerEvents.EventCast, event);
+      // DOM changes can change the computed cursor under a stationary pointer.
+      this.scheduleCursor();
     };
     return wrappedCastFn;
   };
@@ -1250,16 +1330,22 @@ export class Replayer {
       case IncrementalSource.MouseMove:
         if (isSync) {
           const lastPosition = d.positions[d.positions.length - 1];
+          // the pointer follows every position, as in playback; only the
+          // overlay skips to the last
+          for (const p of d.positions) this.movePointer(d.source, p.x, p.y);
           this.mousePos = {
             x: lastPosition.x,
             y: lastPosition.y,
             id: lastPosition.id,
             debugData: d,
+            at: { kind: 'known', x: lastPosition.x, y: lastPosition.y },
           };
+          this.sampleWithoutFlush(lastPosition.id, this.mousePos.at);
         } else {
           d.positions.forEach((p) => {
             const action = {
               doAction: () => {
+                this.movePointer(d.source, p.x, p.y);
                 this.moveAndHover(p.x, p.y, p.id, isSync, d);
               },
               delay:
@@ -1286,9 +1372,38 @@ export class Replayer {
         if (d.id === -1) {
           break;
         }
+        // before the lookup: a seek adds nodes to the real mirror only at
+        // Flush, and a release over one still ends the press and moves the
+        // pointer there
+        this.interactPointer(d);
+        const positioned = [
+          MouseInteractions.Click,
+          MouseInteractions.TouchStart,
+          MouseInteractions.TouchEnd,
+          MouseInteractions.MouseDown,
+          MouseInteractions.MouseUp,
+        ].includes(d.type);
+        if (positioned && isSync)
+          this.mousePos = {
+            x: d.x || 0,
+            y: d.y || 0,
+            id: d.id,
+            debugData: d,
+            at: positionOf(d.x, d.y),
+          };
+        if (positioned && isSync)
+          this.sampleWithoutFlush(d.id, positionOf(d.x, d.y));
         const event = new Event(toLowerCase(MouseInteractions[d.type]));
         const target = this.mirror.getNode(d.id);
         if (!target) {
+          if (positioned && !isSync) {
+            this.cursorSample = {
+              kind: 'sampled',
+              id: d.id,
+              at: positionOf(d.x, d.y),
+            };
+            this.scheduleCursor();
+          }
           return this.debugNodeNotFound(d, d.id);
         }
         this.emitter.emit(ReplayerEvents.MouseInteraction, {
@@ -1325,18 +1440,19 @@ export class Replayer {
               } else if (d.type === MouseInteractions.MouseUp) {
                 this.lastMouseDownEvent = null;
               }
-              this.mousePos = {
-                x: d.x || 0,
-                y: d.y || 0,
-                id: d.id,
-                debugData: d,
-              };
             } else {
               if (d.type === MouseInteractions.TouchStart) {
                 // don't draw a trail as user has lifted finger and is placing at a new point
                 this.tailPositions.length = 0;
               }
-              this.moveAndHover(d.x || 0, d.y || 0, d.id, isSync, d);
+              this.moveAndHover(
+                d.x || 0,
+                d.y || 0,
+                d.id,
+                isSync,
+                d,
+                positionOf(d.x, d.y),
+              );
               if (d.type === MouseInteractions.Click) {
                 /*
                  * don't want target.click() here as could trigger an iframe navigation
@@ -2258,6 +2374,8 @@ export class Replayer {
           stylesToAdopt;
       else if (targetHost.nodeName === '#document')
         (targetHost as Document).adoptedStyleSheets = stylesToAdopt;
+      // a retry adopts sheets outside an event cast
+      this.scheduleCursor();
 
       /**
        * In the live mode where events are transferred over network without strict order guarantee, some newer events are applied before some old events and adopted stylesheets may haven't been created.
@@ -2312,7 +2430,11 @@ export class Replayer {
     id: number,
     isSync: boolean,
     debugData: incrementalData,
+    at: Position = { kind: 'known', x, y },
   ) {
+    // Keep the last target ID across cursor modes so a live mode change can resolve it.
+    this.cursorSample = { kind: 'sampled', id, at };
+    this.scheduleCursor();
     const target = this.mirror.getNode(id);
     if (!target) {
       return this.debugNodeNotFound(debugData, id);
@@ -2328,6 +2450,215 @@ export class Replayer {
       this.drawMouseTail({ x: _x, y: _y });
     }
     this.hoverElements(target as Element);
+  }
+
+  private cursorMode() {
+    return cursorMode(this.config.cursor);
+  }
+
+  private applyCursorMode() {
+    if (this.cursorMode().mode === 'state') {
+      this.mouse.classList.toggle(
+        'touch-device',
+        this.pointer.type === 'touch',
+      );
+      if (this.cursorReadiness === 'ready') this.updateCursor();
+      else this.scheduleCursor();
+      return;
+    }
+    this.mouse.classList.toggle(
+      'touch-device',
+      this.service.state.context.events.some(indicatesTouchDevice),
+    );
+    this.cursorOverlay = { kind: 'dot' };
+    delete this.mouse.dataset.cursor;
+    delete this.mouse.dataset.pointer;
+    for (const name of ['--rr-cursor', '--rr-cursor-x', '--rr-cursor-y'])
+      this.mouse.style.removeProperty(name);
+  }
+
+  // Replaying from the start forgets the pointer the later position left
+  // behind and shows the cursor from before the first pointer event.
+  private resetCursor() {
+    this.cursorSample = { kind: 'unpositioned' };
+    this.pointer = initialPointer;
+    this.touchEmulation = { kind: 'no-touch' };
+    if (this.cursorMode().mode === 'dot') return;
+    this.mouse.classList.remove('touch-device');
+    this.scheduleCursor();
+  }
+
+  // A mousemove can come from a mouse or a pen, so it only ends a touch.
+  private movePointer(source: IncrementalSource, x: number, y: number) {
+    const at: Position = { kind: 'known', x, y };
+    if (source === IncrementalSource.TouchMove) {
+      // moves are batched, so a batch can arrive after its TouchEnd; only
+      // TouchStart reopens a lifted finger
+      const p = this.pointer;
+      const lifted =
+        p.type === 'touch' &&
+        (p.contact === 'ended' || p.contact === 'cancelled');
+      this.setPointer(
+        { kind: 'touch', contact: lifted ? 'unchanged' : 'active', at },
+        (prev) => (lifted ? prev : { type: 'touch', contact: 'active' }),
+      );
+    } else
+      this.setPointer({ kind: 'implicit', event: 'move', at }, (p) =>
+        p.type === 'touch' || p.type === 'unobserved'
+          ? { type: 'mouse', button: 'unknown' }
+          : p,
+      );
+  }
+
+  private interactPointer(d: mouseInteractionData) {
+    const at = positionOf(d.x, d.y);
+    // the recorder omits pointerType when the interaction type implies it
+    const named =
+      d.pointerType !== undefined
+        ? (toLowerCase(PointerTypes[d.pointerType]) as Pointer['type'])
+        : null;
+    const contact =
+      d.type === MouseInteractions.TouchStart
+        ? 'active'
+        : d.type === MouseInteractions.TouchEnd
+        ? 'ended'
+        : d.type === MouseInteractions.TouchCancel
+        ? 'cancelled'
+        : null;
+    const button =
+      d.type === MouseInteractions.MouseDown
+        ? 'down'
+        : d.type === MouseInteractions.MouseUp
+        ? 'up'
+        : null;
+    if (named === 'touch' || (named === null && contact)) {
+      const c = contact || 'unchanged';
+      // a touch click comes after the tap's emulated mouse events
+      const input: PointerInput =
+        d.type === MouseInteractions.Click
+          ? { kind: 'tap-click' }
+          : { kind: 'touch', contact: c, at };
+      this.setPointer(input, (p) => ({
+        type: 'touch',
+        contact:
+          c !== 'unchanged' ? c : p.type === 'touch' ? p.contact : 'unknown',
+      }));
+    } else if (named) {
+      const type = named;
+      this.setPointer({ kind: 'explicit' }, (p) => ({
+        type,
+        button:
+          button ||
+          (p.type !== 'touch' && p.type !== 'unobserved' && p.type === type
+            ? p.button
+            : 'unknown'),
+      }));
+    } else if (button)
+      this.setPointer({ kind: 'implicit', event: button, at }, () => ({
+        type: 'mouse',
+        button,
+      }));
+  }
+
+  // A late event cast while paused has no subsequent Flush to position the overlay.
+  private sampleWithoutFlush(id: number, at: Position) {
+    if (this.cursorReadiness === 'seeking') return;
+    this.cursorSample = { kind: 'sampled', id, at };
+    this.scheduleCursor();
+  }
+
+  private pointerBefore(checkout: eventWithTime) {
+    this.pointer = initialPointer;
+    this.touchEmulation = { kind: 'no-touch' };
+    for (const e of this.service.state.context.events) {
+      if (e === checkout || e.timestamp > checkout.timestamp) break;
+      if (e.type !== EventType.IncrementalSnapshot) continue;
+      const d = e.data;
+      if (d.source === IncrementalSource.MouseInteraction) {
+        if (d.id !== -1) this.interactPointer(d);
+      } else if (
+        d.source === IncrementalSource.MouseMove ||
+        d.source === IncrementalSource.TouchMove ||
+        d.source === IncrementalSource.Drag
+      )
+        for (const p of d.positions) this.movePointer(d.source, p.x, p.y);
+    }
+  }
+
+  // Touch recordings can also contain mouse input. Show the ring only during touch.
+  private setPointer(input: PointerInput, next: (prev: Pointer) => Pointer) {
+    const { emulated, state } = followTouch(this.touchEmulation, input);
+    this.touchEmulation = state;
+    if (emulated) return;
+    this.pointer = next(this.pointer);
+    // A paused late event has no Flush to update the pointer.
+    if (this.cursorReadiness === 'ready' && this.cursorMode().mode === 'state')
+      this.mouse.classList.toggle(
+        'touch-device',
+        this.pointer.type === 'touch',
+      );
+  }
+
+  // Coalesce cursor style reads after the frame callback and the seek flush.
+  private scheduleCursor() {
+    if (this.cursorJob.kind !== 'idle' || this.cursorMode().mode === 'dot')
+      return;
+    this.cursorJob = {
+      kind: 'awaiting-frame',
+      raf: requestAnimationFrame(() => {
+        this.cursorJob = {
+          kind: 'awaiting-paint',
+          timeout: setTimeout(() => {
+            this.cursorJob = { kind: 'idle' };
+            this.updateCursor();
+          }),
+        };
+      }),
+    };
+  }
+
+  private cursorState(resolveAuto: boolean): CursorState {
+    const pointerType = pointerTypeOf(this.pointer);
+    const pressed = isPressed(this.pointer);
+    const sample = this.cursorSample;
+    const target =
+      sample.kind === 'sampled'
+        ? (this.mirror.getNode(sample.id) as Element | null)
+        : null;
+    const cursor =
+      sample.kind === 'sampled' && target
+        ? cursorKeyword(resolveCursor(target, sample.at, resolveAuto), pressed)
+        : 'default';
+    return { cursor, pointerType, pressed, target };
+  }
+
+  private updateCursor() {
+    const mode = this.cursorMode();
+    if (mode.mode === 'dot') return;
+    const state = this.cursorState(mode.resolveAuto);
+    const presentation = presentationOf(state, mode.pack);
+    const prev = this.cursorOverlay;
+    this.cursorOverlay = { kind: 'state', state, presentation };
+    this.mouse.dataset.cursor = state.cursor;
+    this.mouse.dataset.pointer = state.pointerType;
+    if (presentation.kind === 'image') {
+      const [x, y] = presentation.hotspot;
+      this.mouse.style.setProperty('--rr-cursor', `url("${presentation.url}")`);
+      this.mouse.style.setProperty('--rr-cursor-x', `${x}`);
+      this.mouse.style.setProperty('--rr-cursor-y', `${y}`);
+    } else {
+      this.mouse.style.setProperty('--rr-cursor', 'none');
+      this.mouse.style.removeProperty('--rr-cursor-x');
+      this.mouse.style.removeProperty('--rr-cursor-y');
+    }
+    if (
+      prev.kind === 'state' &&
+      !(
+        sameShape(prev.state, state) &&
+        samePresentation(prev.presentation, presentation)
+      )
+    )
+      this.emitter.emit(ReplayerEvents.CursorChange, state);
   }
 
   private drawMouseTail(position: { x: number; y: number }) {
