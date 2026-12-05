@@ -1,5 +1,11 @@
 # @rrweb/rrweb-plugin-sequential-id-replay
 
+## 2.4.0
+
+### Minor Changes
+
+- [#1861](https://github.com/rrweb-io/rrweb/pull/1861) [`046e9fe`](https://github.com/rrweb-io/rrweb/commit/046e9fe9c51adbca234a06682b318bf4ad7de50b) Thanks [@Juice10](https://github.com/Juice10)! - Add a `start` option to the sequential id replay plugin: the highest id the first event may have, 1 by default. A recording that counts from 0 and one that counts from 1 both pass without configuration. Later ids must still each be one more than the last.
+
 ## 2.3.1
 
 ## 2.3.0

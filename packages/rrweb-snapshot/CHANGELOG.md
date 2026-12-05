@@ -1,5 +1,11 @@
 # rrweb-snapshot
 
+## 2.4.0
+
+### Patch Changes
+
+- [#1965](https://github.com/rrweb-io/rrweb/pull/1965) [`cec2643`](https://github.com/rrweb-io/rrweb/commit/cec2643a89b7a319f3c0456f084199e06492ca3b) Thanks [@adityareddy-dev](https://github.com/adityareddy-dev)! - Skip image inlining and load listeners for images that are blocked when serialized.
+
 ## 2.3.1
 
 ## 2.3.0
