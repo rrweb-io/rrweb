@@ -25,6 +25,32 @@ test('adds only the wrappers whose source changed, using the rrweb bump', () => 
   );
 });
 
+test('maps rrweb-snapshot sources onto the record and replay wrappers', () => {
+  assert.equal(
+    updateChangeset(source, ['packages/rrweb-snapshot/src/snapshot.ts']),
+    '---\n"rrweb": minor\n"@rrweb/record": minor\n---\n\nKeep this summary.\n',
+  );
+  assert.equal(
+    updateChangeset(source, ['packages/rrweb-snapshot/src/snapshot-utils.ts']),
+    '---\n"rrweb": minor\n"@rrweb/record": minor\n---\n\nKeep this summary.\n',
+  );
+  assert.equal(
+    updateChangeset(source, ['packages/rrweb-snapshot/src/rebuild.ts']),
+    '---\n"rrweb": minor\n"@rrweb/replay": minor\n---\n\nKeep this summary.\n',
+  );
+  assert.equal(
+    updateChangeset(source, [
+      'packages/rrweb-snapshot/src/snapshot.ts',
+      'packages/rrweb-snapshot/src/rebuild.ts',
+    ]),
+    '---\n"rrweb": minor\n"@rrweb/record": minor\n"@rrweb/replay": minor\n---\n\nKeep this summary.\n',
+  );
+  assert.equal(
+    updateChangeset(source, ['packages/rrweb-snapshot/src/css.ts']),
+    source,
+  );
+});
+
 test('preserves explicit wrapper bumps and is safe to run again', () => {
   const changeset =
     '---\nrrweb: patch\n"@rrweb/record": major\n---\n\nSummary\n';

@@ -12,10 +12,13 @@ function updateChangeset(source, changedFiles) {
   const additions = ['record', 'replay']
     .filter(
       (name) =>
-        changedFiles.some((file) =>
-          (file.startsWith(`packages/rrweb/src/${name}/`)
-          || (name === 'record' && file.startsWith(`packages/rrweb-snapshot/src/snapshot`)
-          || (name === 'replay' && file.startsWith(`packages/rrweb-snapshot/src/rebuild`)),
+        changedFiles.some(
+          (file) =>
+            file.startsWith(`packages/rrweb/src/${name}/`) ||
+            (name === 'record' &&
+              file.startsWith('packages/rrweb-snapshot/src/snapshot')) ||
+            (name === 'replay' &&
+              file.startsWith('packages/rrweb-snapshot/src/rebuild')),
         ) && !releases.some((release) => release.name === `@rrweb/${name}`),
     )
     .map((name) => ({ name: `@rrweb/${name}`, type: rrweb.type }));
