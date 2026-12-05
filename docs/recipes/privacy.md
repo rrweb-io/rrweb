@@ -1417,7 +1417,7 @@ Payload impact depends on your page structure and recording options. Measure thi
 - [Type Definitions](../../packages/rrweb/src/types.ts) - Complete TypeScript type definitions
 - [rrweb-snapshot Types](../../packages/rrweb-snapshot/src/types.ts) - Snapshot-related type definitions
 - [@rrweb/types](../../packages/types/src/index.ts) - Core type definitions
-- [Main Guide](../guide.md) - General rrweb documentation
+- [Main Guide](../../guide.md) - General rrweb documentation
 
 ---
 
