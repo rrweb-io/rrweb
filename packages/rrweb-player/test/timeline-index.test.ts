@@ -1,3 +1,4 @@
+import { MouseInteractions } from '@rrweb/types';
 import { describe, expect, it } from 'vitest';
 import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
@@ -80,4 +81,54 @@ describe('timeline indexing cost and ordering', () => {
     expect(getActiveCaption(captions, 1)?.text).toBe('1');
     expect(reads).toBeLessThan(20);
   });
+});
+
+it('gives each repeated recorded occurrence a stable unique ID across appends and rebuilds', () => {
+  const update = createTimelineIndex();
+  const marker: eventWithTime = {
+    type: EventType.Annotation,
+    timestamp: 1000,
+    data: { type: 'timelineMarker', text: 'Repeated' },
+  };
+  const events = [marker, marker];
+  const firstIds = update(events, 1000).markers.map(({ id }) => id);
+  expect(new Set(firstIds).size).toBe(2);
+  events.push(marker);
+  const appendedIds = update(events, 1000).markers.map(({ id }) => id);
+  expect(new Set(appendedIds).size).toBe(3);
+  expect(appendedIds.slice(0, 2)).toEqual(firstIds);
+  events.unshift(caption(0, 'Earlier'));
+  expect(update(events, 1000).markers.map(({ id }) => id)).toEqual(appendedIds);
+  expect(update(events, 2000).markers.map(({ id }) => id)).toEqual(appendedIds);
+  expect(events.filter((event) => event === marker)).toHaveLength(3);
+});
+
+it('compresses only the time before the first mouse sample', () => {
+  const events: eventWithTime[] = [
+    {
+      timestamp: 1000,
+      type: EventType.IncrementalSnapshot,
+      data: {
+        source: IncrementalSource.MouseInteraction,
+        type: MouseInteractions.Click,
+        id: 1,
+        x: 0,
+        y: 0,
+      },
+    },
+    {
+      timestamp: 11300,
+      type: EventType.IncrementalSnapshot,
+      data: {
+        source: IncrementalSource.MouseMove,
+        positions: [
+          { id: 1, x: 0, y: 0, timeOffset: -500 },
+          { id: 1, x: 1, y: 1, timeOffset: 0 },
+        ],
+      },
+    },
+  ];
+  const index = createTimelineIndex();
+  expect(index(events, 10000, true).periods).toEqual([]);
+  expect(index(events, 10000, false).periods).toEqual([[1000, 11300]]);
 });
