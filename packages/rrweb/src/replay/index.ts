@@ -735,6 +735,17 @@ export class Replayer {
   }
 
   /**
+   * Whether the viewer has focused something else on the host page, such as a
+   * player control. A recorded focus would take it away from them.
+   */
+  private viewerFocusIsElsewhere() {
+    const root = this.iframe.getRootNode() as Document | ShadowRoot;
+    if (root.activeElement === this.iframe) return false;
+    const { activeElement, body } = this.iframe.ownerDocument;
+    return !!activeElement && activeElement !== body;
+  }
+
+  /**
    * Empties the replayer's cache and reclaims memory.
    * The replayer will use this cache to speed up the playback.
    */
@@ -1303,7 +1314,11 @@ export class Replayer {
             }
             break;
           case MouseInteractions.Focus:
-            if (triggerFocus && (target as HTMLElement).focus) {
+            if (
+              triggerFocus &&
+              (target as HTMLElement).focus &&
+              !this.viewerFocusIsElsewhere()
+            ) {
               (target as HTMLElement).focus({
                 preventScroll: true,
               });

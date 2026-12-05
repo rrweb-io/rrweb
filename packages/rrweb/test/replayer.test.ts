@@ -36,6 +36,7 @@ import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
 import removeNodeEvents from './events/remove-node';
 import autocompleteMutationEvents from './events/autocomplete-mutation';
+import recordedFocusEvents from './events/recorded-focus';
 import { ReplayerEvents } from '@rrweb/types';
 
 interface ISuite {
@@ -1579,6 +1580,85 @@ describe('replayer', function () {
 `);
     const newColor = 'rgb(255, 255, 0)'; // yellow
     expect(changedColors).toEqual([newColor, newColor]);
+  });
+
+  describe('recorded focus and the viewer focus', () => {
+    // Runs `hostSetup` on the host page, then plays the recording, or seeks
+    // to its end, with `options`. Returns the ids of what has focus on the
+    // host page, 'replay' for the replay itself, and in the replay.
+    const replay = async ({ hostSetup = '', options = '{}', seek = false }) => {
+      // A page without window focus gets no focus events.
+      const session = await page.target().createCDPSession();
+      await session.send('Emulation.setFocusEmulationEnabled', {
+        enabled: true,
+      });
+      return page.evaluate(`
+        (async () => {
+          ${hostSetup}
+          const { Replayer, ReplayerEvents } = rrweb;
+          const replayer = new Replayer(
+            ${JSON.stringify(recordedFocusEvents)},
+            ${options},
+          );
+          if (${seek}) replayer.pause(400);
+          else
+            await new Promise((done) => {
+              replayer.on(ReplayerEvents.Finish, done);
+              replayer.play();
+            });
+          let host = document.activeElement;
+          while (host.shadowRoot?.activeElement)
+            host = host.shadowRoot.activeElement;
+          return {
+            host: host === replayer.iframe ? 'replay' : host.id || host.tagName,
+            replay: replayer.iframe.contentDocument.activeElement.id || 'BODY',
+          };
+        })()
+      `);
+    };
+    const focusControl = `
+      const control = document.createElement('button');
+      control.id = 'control';
+      document.body.append(control);
+      control.focus();
+    `;
+
+    it.each([false, true])(
+      'moves focus into the replay when nothing else has it (seek: %s)',
+      async (seek) => {
+        expect(await replay({ seek })).toEqual({
+          host: 'replay',
+          replay: 'email',
+        });
+      },
+    );
+
+    it.each([false, true])(
+      'leaves focus on a player control (seek: %s)',
+      async (seek) => {
+        expect(await replay({ hostSetup: focusControl, seek })).toEqual({
+          host: 'control',
+          replay: 'BODY',
+        });
+      },
+    );
+
+    it.each(['open', 'closed'])(
+      'moves focus within a replay inside an %s shadow root',
+      async (mode) => {
+        const hostSetup = `
+          const root = document.body
+            .appendChild(document.createElement('div'))
+            .attachShadow({ mode: '${mode}' })
+            .appendChild(document.createElement('div'));
+        `;
+        const { replay: inReplay } = await replay({
+          hostSetup,
+          options: '{ root }',
+        });
+        expect(inReplay).toBe('email');
+      },
+    );
   });
 
   it('does not drop removals from mutation events whose node is not in the mirror', async () => {
