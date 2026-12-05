@@ -1,3 +1,32 @@
+<script context="module" lang="ts">
+  const players = new Map<HTMLElement, { takesPageKeys: () => boolean }>();
+
+  type KeyRoute = {
+    // Closed roots hide the innermost player from outer listeners. The first root to find
+    // a player claims the key.
+    owner: { kind: 'unclaimed' } | { kind: 'player'; element: HTMLElement };
+    // A closed root hides its focused widget from the window listener.
+    widget: 'not-seen' | 'seen';
+    // Track which controllers saw the key inside a closed root before its path was
+    // retargeted.
+    visitedRoots: Set<object>;
+  };
+  const routes = new WeakMap<Event, KeyRoute>();
+
+  function routeOf(event: Event): KeyRoute {
+    let route = routes.get(event);
+    if (!route) {
+      route = {
+        owner: { kind: 'unclaimed' },
+        widget: 'not-seen',
+        visitedRoots: new Set(),
+      };
+      routes.set(event, route);
+    }
+    return route;
+  }
+</script>
+
 <script lang="ts">
   import type { playerMetaData } from '@rrweb/types';
   import type { Replayer, SpeedMachineState } from '@rrweb/replay';
@@ -7,12 +36,37 @@
     createEventDispatcher,
     afterUpdate,
   } from 'svelte';
-  import { formatTime } from './utils';
+  import { formatTime, highlightShortcut } from './utils';
   import Switch from './components/Switch.svelte';
+  import { pauseBars, pauseCutouts } from './components/pause-icon';
   import CustomEventMarker from './components/CustomEventMarker.svelte';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import { createTimelineIndex } from './timeline-index';
 
+  import { jumpSettings, type PlayerFeatures, type JumpEvent } from './features';
+  export let features: PlayerFeatures = {};
+  export let playerElement: HTMLElement | undefined = undefined;
+  $: jumpOptions = jumpSettings(features?.jump);
+  $: seconds = jumpOptions.interval.seconds;
+
+  const takesPageKeys = () =>
+    showController && jumpSettings(features?.jump).keyboard === 'page';
+  let registration:
+    | { kind: 'unregistered' }
+    | { kind: 'registered'; element: HTMLElement } = { kind: 'unregistered' };
+  function register(element: HTMLElement | undefined) {
+    if (registration.kind === 'registered') {
+      if (registration.element === element) return;
+      players.delete(registration.element);
+    }
+    if (!element) {
+      registration = { kind: 'unregistered' };
+      return;
+    }
+    players.set(element, { takesPageKeys });
+    registration = { kind: 'registered', element };
+  }
+  $: register(playerElement);
   const dispatch = createEventDispatcher();
 
   export let replayer: Replayer;
@@ -63,8 +117,11 @@
   export let inactiveColor: string;
 
   let currentTime = 0;
+  // What the controls show. Playback updates it about 30 times a second.
+  let displayedTime = 0;
+  let displayedAt = 0;
   $: {
-    dispatch('ui-update-current-time', { payload: currentTime });
+    dispatch('ui-update-current-time', { payload: displayedTime });
   }
   let timer: number | null = null;
   let isAdvancing = false;
@@ -87,10 +144,10 @@
   } | null = null;
 
   let meta: playerMetaData = replayer.getMetaData();
-  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(currentTime / 1000) * 1000));
+  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(displayedTime / 1000) * 1000));
   let percentage: string;
   $: {
-    const percent = Math.min(1, currentTime / meta.totalTime);
+    const percent = Math.min(1, displayedTime / meta.totalTime);
     percentage = `${100 * percent}%`;
     dispatch('ui-update-progress', { payload: percent });
   }
@@ -144,8 +201,12 @@
   const loopTimer = () => {
     stopTimer();
 
-    function update() {
+    function update(now: number) {
       currentTime = replayer.getCurrentTime();
+      if (now - displayedAt >= 30) {
+        displayedTime = currentTime;
+        displayedAt = now;
+      }
 
       if (pauseAt && currentTime >= pauseAt) {
         if (loop) {
@@ -161,6 +222,9 @@
 
       if (currentTime < replayer.getMetaData().totalTime) {
         timer = requestAnimationFrame(update);
+      } else {
+        // Show the end before the replayer reports that it finished.
+        displayedTime = currentTime;
       }
     }
 
@@ -172,7 +236,12 @@
       cancelAnimationFrame(timer);
       timer = null;
     }
+    displayedTime = currentTime;
   };
+
+  export function focusPlayControl() {
+    controls?.querySelector<HTMLButtonElement>('[data-rr-play]')?.focus({ preventScroll: true });
+  }
 
   export const toggle = () => {
     if (playingInUI) {
@@ -203,7 +272,7 @@
   };
 
   export const goto = (timeOffset: number, play?: boolean) => {
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = false;
     finished = false;
     const resumePlaying =
@@ -229,11 +298,329 @@
     } else {
       loop = null;
     }
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = endTimeOffset;
     onPauseHook = afterHook || null;
     replayer.play(timeOffset);
   };
+
+  let controls: HTMLElement | undefined;
+  const ARROW_KEY_WIDGETS = [
+    'input',
+    'textarea',
+    'select',
+    'video',
+    'audio',
+    '[contenteditable]:not([contenteditable="false"])',
+    '[role="slider"]',
+    '[role="spinbutton"]',
+    '[role="listbox"]',
+    '[role="menu"]',
+    '[role="menubar"]',
+    '[role="radiogroup"]',
+    '[role="tablist"]',
+    '[role="tree"]',
+    '[role="treegrid"]',
+    '[role="grid"]',
+    '[role="toolbar"]',
+    '[role="combobox"]',
+    'dialog',
+    '[role="dialog"]',
+    '[role="alertdialog"]',
+  ].join(', ');
+  const FOCUSABLE =
+    'a[href], area[href], button, input, select, textarea, summary, iframe, [contenteditable]:not([contenteditable="false"])';
+  // Native elements that can host a shadow root, besides custom elements.
+  const SHADOW_HOSTS =
+    'article, aside, blockquote, div, footer, h1, h2, h3, h4, h5, h6, header, main, nav, p, section, span';
+  const SPACE_KEY_WIDGETS = [
+    ARROW_KEY_WIDGETS,
+    'button',
+    'a[href]',
+    'summary',
+    '[role="button"]',
+    '[role="link"]',
+    '[role="checkbox"]',
+    '[role="switch"]',
+    '[role="menuitem"]',
+    '[role="option"]',
+    '[role="tab"]',
+  ].join(', ');
+
+  // Live playback has no seek position. A stalled replay can resume from a new offset.
+  const isLive = () =>
+    replayer.service.state.matches('live') || replayer.config.liveMode;
+  let live = false;
+
+  /**
+   * `seconds` lets the player pass the jump length it holds: a prop set with
+   * `$set` reaches this component only on Svelte's next update.
+   */
+  export function jump(
+    direction: -1 | 1,
+    source: JumpEvent['source'] = 'button',
+    seconds = jumpSettings(features?.jump).interval.seconds,
+  ) {
+    live = isLive();
+    if (live) return;
+    // Appending events updates metadata on the next frame.
+    const { totalTime } = replayer.getMetaData();
+    const now = Math.max(0, Math.min(totalTime, replayer.getCurrentTime()));
+    const toMs = Math.max(
+      0,
+      Math.min(totalTime, now + direction * seconds * 1000),
+    );
+    // A jump clamped to where the replay already is leaves it alone, so a
+    // finished replay still restarts on Play.
+    if (toMs !== now) goto(toMs);
+    dispatch('ui-jump', { fromMs: now, toMs, source } satisfies JumpEvent);
+  }
+
+  function isVisiblePlayer(element: Element, viewport: Window) {
+    if (!isShown(element)) return false;
+    const rect = element.getBoundingClientRect();
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.bottom > 0 &&
+      rect.top < viewport.innerHeight &&
+      rect.right > 0 &&
+      rect.left < viewport.innerWidth
+    );
+  }
+
+  function isShown(element: Element) {
+    if (element.checkVisibility)
+      return element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+    const view = element.ownerDocument.defaultView;
+    // Visibility is inherited, so the element's own value is enough.
+    const visibility = view?.getComputedStyle(element).visibility;
+    if (visibility === 'hidden' || visibility === 'collapse') return false;
+    for (
+      let node: Element | null = element;
+      node;
+      node = node.parentElement ?? (node.getRootNode() as ShadowRoot).host ?? null
+    ) {
+      const style = view?.getComputedStyle(node);
+      if (style?.display === 'none' || style?.opacity === '0') return false;
+    }
+    return true;
+  }
+
+  // A native dialog opened with show() is not modal and leaves the page's
+  // keyboard alone; one opened with showModal() owns it. The other dialogs
+  // checked here are marked aria-modal.
+  function modalityOf(element: Element): 'modal' | 'nonmodal' | 'unknown' {
+    if (element.localName !== 'dialog') return 'modal';
+    try {
+      return element.matches(':modal') ? 'modal' : 'nonmodal';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  // Root capture sees keys that a closed shadow root hides from the window. Rebind before the next key enters the new root.
+  type RootBinding =
+    | { kind: 'unbound' }
+    | { kind: 'document'; root: Document }
+    | { kind: 'shadow'; root: ShadowRoot };
+  let rootBinding: RootBinding = { kind: 'unbound' };
+  const self = {};
+
+  function bindRoot(node: HTMLElement | undefined) {
+    const root = node?.getRootNode();
+    const next: RootBinding = !root
+      ? { kind: 'unbound' }
+      : 'host' in root
+        ? { kind: 'shadow', root: root as ShadowRoot }
+        : root.nodeType === Node.DOCUMENT_NODE
+          ? { kind: 'document', root: root as Document }
+          : { kind: 'unbound' };
+    if (
+      next.kind === rootBinding.kind &&
+      (next.kind === 'unbound' ||
+        next.root === (rootBinding as typeof next).root)
+    )
+      return;
+    unbindRoot();
+    if (next.kind === 'shadow')
+      next.root.addEventListener('keydown', handleRootKeydown as EventListener);
+    rootBinding = next;
+  }
+
+  function unbindRoot() {
+    if (rootBinding.kind === 'shadow')
+      rootBinding.root.removeEventListener(
+        'keydown',
+        handleRootKeydown as EventListener,
+      );
+    rootBinding = { kind: 'unbound' };
+  }
+
+  function handleRootKeydown(event: KeyboardEvent) {
+    const route = routeOf(event);
+    route.visitedRoots.add(self);
+    // Only this root sees a widget inside it, so mark the key for players
+    // outside even when this one takes no arrows.
+    if (onWidget(event)) route.widget = 'seen';
+    if (route.owner.kind === 'unclaimed') {
+      const nearest = event
+        .composedPath()
+        .find(
+          (node): node is HTMLElement =>
+            node instanceof HTMLElement && players.has(node),
+        );
+      if (nearest) route.owner = { kind: 'player', element: nearest };
+    }
+    handlePageKeydown(event);
+  }
+
+  function onWidget(event: KeyboardEvent) {
+    const widgets = event.key === ' ' ? SPACE_KEY_WIDGETS : ARROW_KEY_WIDGETS;
+    return event
+      .composedPath()
+      .some((node) => node instanceof Element && node.matches(widgets));
+  }
+
+  // Each dispatch of a key starts with a fresh route, even when a page
+  // dispatches the same event again. Rebinding here, before the key reaches
+  // any shadow root, lets a root the player just moved into see it.
+  function startKeyDispatch(event: KeyboardEvent) {
+    routes.delete(event);
+    bindRoot(playerElement);
+  }
+
+  function handleWindowKeydown(event: KeyboardEvent) {
+    const route = routeOf(event);
+    if (route.visitedRoots.has(self)) return;
+    if (route.widget === 'seen') {
+      dismissTimelineMarkersOnEscape(event);
+      return;
+    }
+    if (
+      rootBinding.kind === 'shadow' &&
+      event.composedPath().includes(rootBinding.root.host)
+    )
+      return;
+    handlePageKeydown(event);
+  }
+
+  // A closed shadow host can hide a focused input. Leave its keys to the root listener
+  // that can see the input.
+  function focusOf(event: KeyboardEvent): 'visible' | 'hidden' | 'opaque' {
+    const origin = event.composedPath()[0];
+    if (!(origin instanceof Element)) return 'visible';
+    const root = origin.getRootNode() as Document | ShadowRoot;
+    const doc = origin.ownerDocument;
+    if (
+      origin !== root.activeElement ||
+      origin === doc.body ||
+      origin === doc.documentElement
+    )
+      return 'visible';
+    if (!origin.hasAttribute('tabindex') && !origin.matches(FOCUSABLE))
+      return 'hidden';
+    // An open root shows its focused control in the composed path, so its
+    // host is the focused control here.
+    return (origin.localName.includes('-') || origin.matches(SHADOW_HOSTS)) &&
+      !origin.shadowRoot &&
+      !(origin instanceof HTMLElement && players.has(origin))
+      ? 'opaque'
+      : 'visible';
+  }
+
+  function claimedOutOfSight(event: KeyboardEvent) {
+    const { owner, widget } = routeOf(event);
+    return (
+      (widget === 'seen' && !onWidget(event)) ||
+      (owner.kind === 'player' && !event.composedPath().includes(owner.element))
+    );
+  }
+
+  function toggleWithSpace(event: KeyboardEvent) {
+    event.preventDefault();
+    if (event.repeat) return;
+    toggle();
+    highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
+  }
+
+  function handlePageKeydown(event: KeyboardEvent) {
+    dismissTimelineMarkersOnEscape(event);
+    if (
+      claimedOutOfSight(event) ||
+      focusOf(event) !== 'visible' ||
+      !showController ||
+      !controls ||
+      isLive() ||
+      jumpOptions.keyboard === 'off' ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      (event.key !== 'ArrowLeft' &&
+        event.key !== 'ArrowRight' &&
+        event.key !== ' ')
+    ) {
+      return;
+    }
+
+    const doc = controls.ownerDocument;
+    const player = playerElement;
+    if (onWidget(event)) {
+      routeOf(event).widget = 'seen';
+      return;
+    }
+    const path = event
+      .composedPath()
+      .filter((node): node is Element => node instanceof Element);
+    const nearest = path.find(
+      (element): element is HTMLElement =>
+        element instanceof HTMLElement && players.has(element),
+    );
+    if (nearest && nearest !== player) return;
+    if (!player || !path.includes(player)) {
+      if (jumpOptions.keyboard === 'player') return;
+      if (
+        doc.designMode === 'on' ||
+        doc.body.isContentEditable ||
+        doc.documentElement.isContentEditable
+      ) {
+        return;
+      }
+      const modals = doc.querySelectorAll(
+        'dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
+      );
+      // A dialog of unknown modality may own the keyboard, so it does too.
+      if (
+        Array.from(modals).some(
+          (modal) => modalityOf(modal) !== 'nonmodal' && isShown(modal),
+        )
+      )
+        return;
+      const viewport = doc.defaultView;
+      if (!player || !viewport || !isVisiblePlayer(player, viewport)) return;
+      for (const [otherPlayer, other] of players) {
+        if (
+          otherPlayer !== player &&
+          other.takesPageKeys() &&
+          otherPlayer.ownerDocument === doc &&
+          isVisiblePlayer(otherPlayer, viewport)
+        ) {
+          return;
+        }
+      }
+    }
+    if (event.key === ' ') {
+      toggleWithSpace(event);
+      return;
+    }
+    event.preventDefault();
+    const direction = event.key === 'ArrowLeft' ? -1 : 1;
+    jump(direction, 'keyboard');
+    highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
+  }
 
   const handleProgressClick = (event: MouseEvent) => {
     if (speedState === 'skipping') {
@@ -255,6 +642,12 @@
   const handleProgressKeydown = (event: KeyboardEvent) => { 
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
+    if (event.key === ' ') {
+      if (jumpOptions.keyboard !== 'off' && !isLive() && !event.defaultPrevented &&
+        !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+        toggleWithSpace(event);
+      return;
+    }
     if (speedState === 'skipping') {
       return;
     }
@@ -300,15 +693,33 @@
     timeline = updateTimeline(replayer.events, replayer.config.inactivePeriodThreshold);
   };
 
+  // Listens on the player's root even while the controls are hidden, so a
+  // player inside a closed root still claims the keys pressed in it.
+  $: bindRoot(playerElement);
+  onDestroy(unbindRoot);
+
+  // A liveMode-only update can leave the machine state unchanged. Refresh jump availability after the update.
+  const setConfig = replayer.setConfig;
+  const observedSetConfig: Replayer['setConfig'] = (config) => {
+    setConfig.call(replayer, config);
+    live = isLive();
+  };
+  replayer.setConfig = observedSetConfig;
+  onDestroy(() => {
+    if (replayer.setConfig === observedSetConfig) replayer.setConfig = setConfig;
+  });
+
   onMount(() => {
     replayer.on('annotation', handleAnnotation);
     replayer.on('start', restoreCaptionOnSeek);
     isAdvancing = replayer.isPlaying() && !replayer.isStalled();
     playingInUI = replayer.isPlaying();
     speedState = replayer.speedService.state.value;
+    live = isLive();
     replayer.on(
       'state-change',
       (states) => {
+        live = isLive();
         playingInUI = replayer.isPlaying();
         const advancing = playingInUI && !replayer.isStalled();
         if (advancing !== isAdvancing) {
@@ -345,6 +756,8 @@
     }
   });
 
+  onDestroy(() => register(undefined));
+
   onDestroy(() => {
     captionUpdatePending = false;
     replayer.off('annotation', handleAnnotation);
@@ -355,7 +768,10 @@
   });
 </script>
 
-<svelte:window on:keydown={dismissTimelineMarkersOnEscape} />
+<svelte:window
+  on:keydown|capture={startKeyDispatch}
+  on:keydown={handleWindowKeydown}
+/>
 
 <style>
   .rr-controller {
@@ -446,6 +862,14 @@
     cursor: pointer;
   }
 
+  /* Jump labels such as "+3600s" are wider than an icon button. */
+  .rr-controller__btns button.rr-controller__jump {
+    width: auto;
+    min-width: 32px;
+    padding: 0 6px;
+    border-radius: 16px;
+  }
+
   .rr-controller__btns button:active {
     background: #e0e1fe;
   }
@@ -461,9 +885,9 @@
 </style>
 
 {#if showController}
-  <div class="rr-controller">
+  <div class="rr-controller" bind:this={controls}>
     <div class="rr-timeline">
-      <span class="rr-timeline__time">{formatTime(currentTime)}</span>
+      <span class="rr-timeline__time">{formatTime(displayedTime)}</span>
       <div
         class="rr-progress"
         class:disabled={speedState === 'skipping'}
@@ -477,6 +901,7 @@
           role="slider"
           tabindex="0"
           aria-label="Playback position"
+          aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'Space' : undefined}
           aria-valuemin="0"
           aria-valuemax={Math.floor(meta.totalTime / 1000) * 1000}
           aria-valuenow={accessibleTime}
@@ -522,7 +947,8 @@
       <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
     </div>
     <div class="rr-controller__btns">
-      <button on:click={toggle}>
+      <button type="button" data-rr-play aria-label={playingInUI ? 'Pause' : 'Play'}
+        aria-keyshortcuts="Space" on:click={toggle}>
         {#if playingInUI}
           <svg
             class="icon"
@@ -533,22 +959,7 @@
             width="16"
             height="16"
           >
-            <path
-              d="M682.65984 128q53.00224 0 90.50112 37.49888t37.49888 90.50112l0
-              512q0 53.00224-37.49888 90.50112t-90.50112
-              37.49888-90.50112-37.49888-37.49888-90.50112l0-512q0-53.00224
-              37.49888-90.50112t90.50112-37.49888zM341.34016 128q53.00224 0
-              90.50112 37.49888t37.49888 90.50112l0 512q0 53.00224-37.49888
-              90.50112t-90.50112
-              37.49888-90.50112-37.49888-37.49888-90.50112l0-512q0-53.00224
-              37.49888-90.50112t90.50112-37.49888zM341.34016 213.34016q-17.67424
-              0-30.16704 12.4928t-12.4928 30.16704l0 512q0 17.67424 12.4928
-              30.16704t30.16704 12.4928 30.16704-12.4928
-              12.4928-30.16704l0-512q0-17.67424-12.4928-30.16704t-30.16704-12.4928zM682.65984
-              213.34016q-17.67424 0-30.16704 12.4928t-12.4928 30.16704l0 512q0
-              17.67424 12.4928 30.16704t30.16704 12.4928 30.16704-12.4928
-              12.4928-30.16704l0-512q0-17.67424-12.4928-30.16704t-30.16704-12.4928z"
-            />
+            <path d={pauseBars + pauseCutouts} />
           </svg>
         {:else}
           <svg
@@ -567,6 +978,28 @@
           </svg>
         {/if}
       </button>
+      {#if jumpOptions.buttons === 'on'}
+      <button
+        type="button"
+        class="rr-controller__jump"
+        data-rr-jump="-1"
+        aria-label={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowLeft' : undefined}
+        title={`Back ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        disabled={live}
+        on:click={() => jump(-1)}
+      >−{seconds}s</button>
+      <button
+        type="button"
+        class="rr-controller__jump"
+        data-rr-jump="1"
+        aria-label={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'ArrowRight' : undefined}
+        title={`Forward ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+        disabled={live}
+        on:click={() => jump(1)}
+      >+{seconds}s</button>
+      {/if}
       {#each speedOption as s}
         <button
           class:active={s === speed && speedState !== 'skipping'}
