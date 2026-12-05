@@ -3,4 +3,4 @@
 "@rrweb/replay": patch
 ---
 
-Stop Chrome from offering the viewer's saved addresses when the replay focuses a recorded field. With a screen reader on, Chrome treats that focus as a click, so the field is now read-only during the focus call. Unless interaction is enabled, typing in a recorded field no longer edits it or opens autofill. Navigation keys and shortcuts with Control or Command keep working.
+Keep the viewer's autofill out of replayed fields. A recorded focus makes the field read-only for the call, so Chrome with a screen reader on offers no saved addresses, and unless interaction is enabled, keys that would edit a recorded field do nothing.

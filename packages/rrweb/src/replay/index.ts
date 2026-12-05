@@ -115,63 +115,24 @@ function indicatesTouchDevice(e: eventWithTime) {
   );
 }
 
-const notText = [
-  'button',
-  'checkbox',
-  'color',
-  'file',
-  'hidden',
-  'image',
-  'radio',
-  'range',
-  'reset',
-  'submit',
-];
-
-/** A field the viewer could type in, where browsers offer autofill. */
-function isTextField(el: Element) {
-  if (el.tagName === 'TEXTAREA') return true;
-  return (
-    el.tagName === 'INPUT' && !notText.includes((el as HTMLInputElement).type)
-  );
-}
-
-/** Keys that edit a field or open its autofill. */
-function editsField(key: string, field: Element) {
-  if (key.length === 1 || ['Backspace', 'Delete', 'Enter'].includes(key))
-    return true;
-  return (
-    field.tagName === 'INPUT' && (key === 'ArrowUp' || key === 'ArrowDown')
-  );
-}
-
-function isRendered(el: HTMLElement) {
-  const view = el.ownerDocument.defaultView;
-  return (
-    el.getClientRects().length > 0 &&
-    view?.getComputedStyle(el).visibility === 'visible'
-  );
-}
+/** Fields the viewer could type in, and where browsers offer autofill. */
+const editable = 'input:read-write, textarea:read-write';
 
 /**
  * With a screen reader on, Chrome treats focus as a click and offers the
  * viewer's saved addresses, even on autocomplete="off" fields. It offers
- * nothing on a read-only field, so the field is read-only during the call.
+ * nothing on a read-only field, so the field is read-only during the call,
+ * unless a recorded style hides read-only fields, which then refuse focus.
  */
 function focusWithoutAutofill(el: HTMLElement) {
-  let toggle = isTextField(el) && !el.hasAttribute('readonly');
-  if (toggle) {
-    el.setAttribute('readonly', '');
-    // A recorded style can hide read-only fields, which then refuse focus.
-    if (!isRendered(el)) {
-      el.removeAttribute('readonly');
-      toggle = false;
-    }
-  }
+  const lock = el.matches(editable);
+  if (lock) el.setAttribute('readonly', '');
+  if (lock && !el.checkVisibility?.({ checkVisibilityCSS: true }))
+    el.removeAttribute('readonly');
   try {
     el.focus({ preventScroll: true });
   } finally {
-    if (toggle) el.removeAttribute('readonly');
+    if (lock) el.removeAttribute('readonly');
   }
 }
 
@@ -179,7 +140,6 @@ export class Replayer {
   public wrapper: HTMLDivElement;
   public iframe: HTMLIFrameElement;
   private UNSAFE_replayCanvas = false;
-  private interactive = false;
 
   public service: ReturnType<typeof createPlayerService>;
   public speedService: ReturnType<typeof createSpeedService>;
@@ -786,33 +746,32 @@ export class Replayer {
   };
 
   public enableInteract() {
-    this.interactive = true;
     this.iframe.setAttribute('scrolling', 'auto');
     this.iframe.style.pointerEvents = 'auto';
   }
 
   public disableInteract() {
-    this.interactive = false;
     this.iframe.setAttribute('scrolling', 'no');
     this.iframe.style.pointerEvents = 'none';
   }
 
   /**
-   * When the replay focuses a recorded field, the viewer's key presses would
-   * edit it and open the browser's autofill. Unless the viewer may interact,
-   * those keys do nothing there. Navigation keys and shortcuts with Control
-   * or Command keep working, as do fields the host added.
+   * Unless the viewer may interact, keys that would edit a recorded field or
+   * open the browser's autofill do nothing. Navigation, shortcuts and fields
+   * the host added keep working.
    */
   private blockViewerEdits = (event: KeyboardEvent) => {
-    if (this.interactive || event.currentTarget !== this.iframe.contentDocument)
-      return;
-    if (!event.isTrusted || event.ctrlKey || event.metaKey) return;
-    const target = event.composedPath()[0] as Element;
+    const target = event.composedPath()[0] as HTMLElement;
+    const { key } = event;
     if (
-      isTextField(target) &&
-      editsField(event.key, target) &&
-      !target.hasAttribute('readonly') &&
-      this.mirror.getId(target) > 0
+      this.iframe.style.pointerEvents === 'none' &&
+      event.isTrusted &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      this.mirror.getId(target) > 0 &&
+      target.matches(editable) &&
+      (/^(.|Backspace|Delete|Enter)$/u.test(key) ||
+        (target.tagName === 'INPUT' && /^Arrow(Up|Down)$/.test(key)))
     )
       event.preventDefault();
   };
@@ -1061,12 +1020,11 @@ export class Replayer {
     }
     const { documentElement, head } = this.iframe.contentDocument;
     this.insertStyleRules(documentElement, head);
-    // Rebuilding the document removes its listeners. The replay window's own
-    // method is used because a recorded form named addEventListener hides the
-    // document's, and the host page may have patched its own.
-    const replayWindow = this.iframe.contentWindow as Window &
-      typeof globalThis;
-    replayWindow.EventTarget.prototype.addEventListener.call(
+    // Rebuilding removes listeners. The replay window's own method is used,
+    // as a recorded form named addEventListener hides the document's and the
+    // host page may have patched its own.
+    const { EventTarget } = this.iframe.contentWindow as typeof window;
+    EventTarget.prototype.addEventListener.call(
       this.iframe.contentDocument,
       'keydown',
       this.blockViewerEdits,
