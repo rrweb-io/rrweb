@@ -115,19 +115,24 @@ function indicatesTouchDevice(e: eventWithTime) {
   );
 }
 
-/** Fields the viewer could type in, and where browsers offer autofill. */
-const editable = 'input:read-write, textarea:read-write';
+/**
+ * Whether the viewer could type in the field, where browsers offer autofill.
+ * The prototype's method is used, as a control named matches hides a form's.
+ */
+const isEditable = (el: Element) =>
+  Element.prototype.matches.call(el, 'input:read-write, textarea:read-write');
 
 /**
- * With a screen reader on, Chrome treats focus as a click and offers the
+ * With its accessibility support on, which any assistive tech or app using
+ * accessibility APIs turns on, Chrome treats focus as a click and offers the
  * viewer's saved addresses, even on autocomplete="off" fields. It offers
  * nothing on a read-only field, so the field is read-only during the call,
  * unless a recorded style hides read-only fields, which then refuse focus.
  */
 function focusWithoutAutofill(el: HTMLElement) {
-  const lock = el.matches(editable);
+  const lock = isEditable(el);
   if (lock) el.setAttribute('readonly', '');
-  if (lock && !el.checkVisibility?.({ checkVisibilityCSS: true }))
+  if (lock && el.checkVisibility?.({ checkVisibilityCSS: true }) === false)
     el.removeAttribute('readonly');
   try {
     el.focus({ preventScroll: true });
@@ -769,7 +774,7 @@ export class Replayer {
       !event.ctrlKey &&
       !event.metaKey &&
       this.mirror.getId(target) > 0 &&
-      target.matches(editable) &&
+      isEditable(target) &&
       (/^(.|Backspace|Delete|Enter)$/u.test(key) ||
         (target.tagName === 'INPUT' && /^Arrow(Up|Down)$/.test(key)))
     )

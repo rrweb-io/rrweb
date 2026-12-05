@@ -46,8 +46,8 @@ const events: eventWithTime[] = [
                     attributes: { id: 'locked', readonly: '' },
                     childNodes: [],
                   },
-                  // Names that hide document.addEventListener and
-                  // form.getRootNode.
+                  // Names that hide document.addEventListener,
+                  // form.getRootNode and form.matches.
                   {
                     id: 6,
                     type: NodeType.Element,
@@ -62,7 +62,7 @@ const events: eventWithTime[] = [
                         id: 7,
                         type: NodeType.Element,
                         tagName: 'input',
-                        attributes: { name: 'getRootNode' },
+                        attributes: { id: 'matches', name: 'getRootNode' },
                         childNodes: [],
                       },
                     ],

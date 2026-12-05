@@ -432,6 +432,16 @@ describe('replayer', function () {
       },
     );
 
+    it('keeps the field read-only where checkVisibility is missing', async () => {
+      await playToFocus({
+        setup:
+          'delete replayer.iframe.contentWindow.Element.prototype.checkVisibility;',
+      });
+      expect(await page.evaluate('readOnlyOnFocus')).toMatchObject({
+        postcode: true,
+      });
+    });
+
     it('keeps the focus that a focus handler moved elsewhere', async () => {
       await playToFocus({
         setup: `doc.getElementById('postcode').addEventListener(
