@@ -115,10 +115,71 @@ function indicatesTouchDevice(e: eventWithTime) {
   );
 }
 
+const notText = [
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'hidden',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+];
+
+/** A field the viewer could type in, where browsers offer autofill. */
+function isTextField(el: Element) {
+  if (el.tagName === 'TEXTAREA') return true;
+  return (
+    el.tagName === 'INPUT' && !notText.includes((el as HTMLInputElement).type)
+  );
+}
+
+/** Keys that edit a field or open its autofill. */
+function editsField(key: string, field: Element) {
+  if (key.length === 1 || ['Backspace', 'Delete', 'Enter'].includes(key))
+    return true;
+  return (
+    field.tagName === 'INPUT' && (key === 'ArrowUp' || key === 'ArrowDown')
+  );
+}
+
+function isRendered(el: HTMLElement) {
+  const view = el.ownerDocument.defaultView;
+  return (
+    el.getClientRects().length > 0 &&
+    view?.getComputedStyle(el).visibility === 'visible'
+  );
+}
+
+/**
+ * With a screen reader on, Chrome treats focus as a click and offers the
+ * viewer's saved addresses, even on autocomplete="off" fields. It offers
+ * nothing on a read-only field, so the field is read-only during the call.
+ */
+function focusWithoutAutofill(el: HTMLElement) {
+  let toggle = isTextField(el) && !el.hasAttribute('readonly');
+  if (toggle) {
+    el.setAttribute('readonly', '');
+    // A recorded style can hide read-only fields, which then refuse focus.
+    if (!isRendered(el)) {
+      el.removeAttribute('readonly');
+      toggle = false;
+    }
+  }
+  try {
+    el.focus({ preventScroll: true });
+  } finally {
+    if (toggle) el.removeAttribute('readonly');
+  }
+}
+
 export class Replayer {
   public wrapper: HTMLDivElement;
   public iframe: HTMLIFrameElement;
   private UNSAFE_replayCanvas = false;
+  private interactive = false;
 
   public service: ReturnType<typeof createPlayerService>;
   public speedService: ReturnType<typeof createSpeedService>;
@@ -725,14 +786,36 @@ export class Replayer {
   };
 
   public enableInteract() {
+    this.interactive = true;
     this.iframe.setAttribute('scrolling', 'auto');
     this.iframe.style.pointerEvents = 'auto';
   }
 
   public disableInteract() {
+    this.interactive = false;
     this.iframe.setAttribute('scrolling', 'no');
     this.iframe.style.pointerEvents = 'none';
   }
+
+  /**
+   * When the replay focuses a recorded field, the viewer's key presses would
+   * edit it and open the browser's autofill. Unless the viewer may interact,
+   * those keys do nothing there. Navigation keys and shortcuts with Control
+   * or Command keep working, as do fields the host added.
+   */
+  private blockViewerEdits = (event: KeyboardEvent) => {
+    if (this.interactive || event.currentTarget !== this.iframe.contentDocument)
+      return;
+    if (!event.isTrusted || event.ctrlKey || event.metaKey) return;
+    const target = event.composedPath()[0] as Element;
+    if (
+      isTextField(target) &&
+      editsField(event.key, target) &&
+      !target.hasAttribute('readonly') &&
+      this.mirror.getId(target) > 0
+    )
+      event.preventDefault();
+  };
 
   /**
    * Empties the replayer's cache and reclaims memory.
@@ -978,6 +1061,17 @@ export class Replayer {
     }
     const { documentElement, head } = this.iframe.contentDocument;
     this.insertStyleRules(documentElement, head);
+    // Rebuilding the document removes its listeners. The replay window's own
+    // method is used because a recorded form named addEventListener hides the
+    // document's, and the host page may have patched its own.
+    const replayWindow = this.iframe.contentWindow as Window &
+      typeof globalThis;
+    replayWindow.EventTarget.prototype.addEventListener.call(
+      this.iframe.contentDocument,
+      'keydown',
+      this.blockViewerEdits,
+      true,
+    );
     collectedDialogs.forEach((d) => applyDialogToTopLevel(d));
     if (!this.service.state.matches('playing')) {
       this.iframe.contentDocument
@@ -1304,9 +1398,7 @@ export class Replayer {
             break;
           case MouseInteractions.Focus:
             if (triggerFocus && (target as HTMLElement).focus) {
-              (target as HTMLElement).focus({
-                preventScroll: true,
-              });
+              focusWithoutAutofill(target as HTMLElement);
             }
             break;
           case MouseInteractions.Click:
