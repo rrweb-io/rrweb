@@ -35,3 +35,12 @@ describe('player UMD bundles', () => {
     },
   );
 });
+
+it('gives scoped styles the specificity of their scope classes', () => {
+  const css = readFileSync(
+    fileURLToPath(new URL('../dist/style.css', import.meta.url)),
+    'utf8',
+  );
+  expect(css).toMatch(/\.rr-controller__btns\.svelte-\w+ button\.svelte-/);
+  expect(css).not.toContain(':where(');
+});
