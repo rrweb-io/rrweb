@@ -511,7 +511,32 @@ describe('diff algorithm for rrdom', () => {
       rrNode.attributes = { type: 'application/css' };
       diff(element, rrNode, replayer);
       expect(setAttributeSpy).toHaveBeenCalledWith('type', 'application/css');
-      
+
+      setAttributeSpy.mockRestore();
+    });
+
+    // canvas width/height reset the bitmap even when set to the same value, so ensure we don't noop them:
+    // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-set-bitmap-dimensions
+    it('still calls setAttribute for unchanged canvas width/height to reset the bitmap', () => {
+      const tagName = 'CANVAS';
+      const element = document.createElement(tagName);
+      const sn = Object.assign({}, elementSn, { tagName });
+      mirror.add(element, sn);
+
+      element.setAttribute('width', '200');
+      element.setAttribute('height', '100');
+
+      const rrDocument = new RRDocument();
+      const rrNode = rrDocument.createElement(tagName);
+      const sn2 = Object.assign({}, elementSn, { tagName });
+      rrDocument.mirror.add(rrNode, sn2);
+      rrNode.attributes = { width: '200', height: '100' };
+
+      const setAttributeSpy = vi.spyOn(element, 'setAttribute');
+      diff(element, rrNode, replayer);
+      expect(setAttributeSpy).toHaveBeenCalledWith('width', '200');
+      expect(setAttributeSpy).toHaveBeenCalledWith('height', '100');
+
       setAttributeSpy.mockRestore();
     });
   });

@@ -354,7 +354,11 @@ function diffProps(
     } else if (newTree.tagName === 'IFRAME' && name === 'srcdoc') continue;
     else {
       try {
-        if (oldTree.getAttribute(name) !== newValue) {
+        const skipUnchangedStyleType =
+          newTree.tagName === 'STYLE' &&
+          name === 'type' &&
+          oldTree.getAttribute(name) === newValue;
+        if (!skipUnchangedStyleType) {
           oldTree.setAttribute(name, newValue);
         }
       } catch (err) {
