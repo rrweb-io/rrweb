@@ -1,7 +1,7 @@
 import { EventType } from '@rrweb/types';
 import type { annotationData } from '@rrweb/types';
 
-type CaptionSet = { start: number; action: 'set'; text: string };
+export type CaptionSet = { start: number; action: 'set'; text: string };
 export type Caption = CaptionSet | { start: number; action: 'clear' };
 
 /** Malformed annotations have no effect on caption state. */
