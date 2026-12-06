@@ -80,6 +80,7 @@ import {
   type AppendedIframe,
   getBaseDimension,
   hasShadowRoot,
+  canContainChildren,
   isSerializedIframe,
   getNestedRule,
   getPositionsAndIndex,
@@ -1540,59 +1541,58 @@ export class Replayer {
     const mirror = this.usingVirtualDom ? this.virtualDom.mirror : this.mirror;
     type TNode = typeof mirror extends Mirror ? Node : RRNode;
 
-    // prettier-ignore
-    d.removes.filter((mutation) => {
-      // warn of absence from mirror before we start applying each removal
-      // as earlier removals could remove a tree that includes a later removal
-      if (!mirror.getNode(mutation.id)) {
-        this.warnNodeNotFound(d, mutation.id);
-        return false;
-      }
-      return true;
-    }).forEach((mutation) => {
-      const target = mirror.getNode(mutation.id);
-      if (!target) {
-        // no need to warn here, an ancestor may have already been removed
-        return;
-      }
-      let parent: Node | null | ShadowRoot | RRNode = mirror.getNode(
-        mutation.parentId,
-      );
-      if (!parent) {
-        return this.warnNodeNotFound(d, mutation.parentId);
-      }
-      if (mutation.isShadow && hasShadowRoot(parent as Node)) {
-        parent = (parent as Element | RRElement).shadowRoot;
-      }
-      // target may be removed with its parents before
-      mirror.removeNodeFromMap(target as Node & RRNode);
-      if (parent)
-        try {
-          parent.removeChild(target as Node & RRNode);
-          /**
-           * https://github.com/rrweb-io/rrweb/pull/887
-           * Remove any virtual style rules for stylesheets if a child text node is removed.
-           */
-          if (
-            this.usingVirtualDom &&
-            target.nodeName === '#text' &&
-            parent.nodeName === 'STYLE' &&
-            (parent as RRStyleElement).rules?.length > 0
-          )
-            (parent as RRStyleElement).rules = [];
-        } catch (error) {
-          if (error instanceof DOMException) {
-            this.warn(
-              'parent could not remove child in mutation',
-              parent,
-              target,
-              d,
-            );
-          } else {
-            throw error;
-          }
+    d.removes
+      .filter((mutation) => {
+        // warn of absence from mirror before we start applying each removal
+        // as earlier removals could remove a tree that includes a later removal
+        if (!mirror.getNode(mutation.id)) {
+          this.warnNodeNotFound(d, mutation.id);
+          return false;
         }
-    });
+        return true;
+      })
+      .forEach((mutation) => {
+        const target = mirror.getNode(mutation.id);
+        if (!target) {
+          // no need to warn here, an ancestor may have already been removed
+          return;
+        }
+        let parent: Node | null | ShadowRoot | RRNode = mirror.getNode(
+          mutation.parentId,
+        );
+        if (!parent) {
+          return this.warnNodeNotFound(d, mutation.parentId);
+        }
+        if (mutation.isShadow && hasShadowRoot(parent as Node)) {
+          parent = (parent as Element | RRElement).shadowRoot;
+        }
+        // target may be removed with its parents before
+        mirror.removeNodeFromMap(target as Node & RRNode);
+        if (!parent) return;
+        if (parent !== target.parentNode) {
+          this.warn(
+            canContainChildren(parent)
+              ? 'parent mismatch, cannot be used to remove node in mutation'
+              : 'invalid parent, cannot be used to remove node in mutation',
+            parent,
+            target,
+            d,
+          );
+          return;
+        }
+        parent.removeChild(target as Node & RRNode);
+        /**
+         * https://github.com/rrweb-io/rrweb/pull/887
+         * Remove any virtual style rules for stylesheets if a child text node is removed.
+         */
+        if (
+          this.usingVirtualDom &&
+          target.nodeName === '#text' &&
+          parent.nodeName === 'STYLE' &&
+          (parent as RRStyleElement).rules?.length > 0
+        )
+          (parent as RRStyleElement).rules = [];
+      });
 
     const legacy_missingNodeMap: missingNodeMap = {
       ...this.legacy_missingNodeRetryMap,
@@ -1630,6 +1630,12 @@ export class Replayer {
           return this.newDocumentQueue.push(mutation);
         }
         return legacy_queue.push(mutation);
+      } else if (!canContainChildren(parent)) {
+        return this.warn(
+          'parent is a leaf node and cannot be used to append new child in mutation',
+          parent,
+          mutation.node,
+        );
       }
 
       if (mutation.node.isShadow) {
