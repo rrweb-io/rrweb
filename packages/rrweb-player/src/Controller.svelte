@@ -11,6 +11,7 @@
   import Switch from './components/Switch.svelte';
   import CustomEventMarker from './components/CustomEventMarker.svelte';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
+  import type { CaptionSet } from './annotations';
   import { createTimelineIndex } from './timeline-index';
 
   const dispatch = createEventDispatcher();
@@ -19,21 +20,27 @@
   export let showCaptions = true;
   const updateTimeline = createTimelineIndex();
   let timeline = updateTimeline(replayer.events, replayer.config.inactivePeriodThreshold);
-  export let captionText: string | undefined = undefined;
-  let activeCaptionText: string | undefined;
-  $: captionText = showCaptions ? activeCaptionText : undefined;
+  export let shownCaption: CaptionSet | undefined = undefined;
+  // Whether an open timeline marker panel covers the bottom of the replay.
+  export let captionsCovered = false;
+  let activeCaption: CaptionSet | undefined;
+  $: shownCaption = showCaptions ? activeCaption : undefined;
   // Index changes and seeks reconcile state; playback updates come from annotation events.
-  $: activeCaptionText = resolveCaption(timeline);
+  $: activeCaption = resolveCaption(timeline);
 
   let captionUpdatePending = false;
 
   function resolveCaption(index: ReturnType<typeof updateTimeline>) {
     captionUpdatePending = false;
-    return getActiveCaption(index.captions, Math.max(0, replayer.getCurrentTime()))?.text;
+    return getActiveCaption(index.captions, Math.max(0, replayer.getCurrentTime()));
   }
 
   function restoreCaption(index: ReturnType<typeof updateTimeline>) {
-    activeCaptionText = resolveCaption(index);
+    const next = resolveCaption(index);
+    // Svelte treats every object assignment as a change, and Player updates
+    // on each one; playback ticks must not reach it.
+    if (next?.start !== activeCaption?.start || next?.text !== activeCaption?.text)
+      activeCaption = next;
   }
 
   function handleAnnotation(event: unknown) {
@@ -63,8 +70,11 @@
   export let inactiveColor: string;
 
   let currentTime = 0;
+  // What the controls show. Playback updates it about 30 times a second.
+  let displayedTime = 0;
+  let displayedAt = 0;
   $: {
-    dispatch('ui-update-current-time', { payload: currentTime });
+    dispatch('ui-update-current-time', { payload: displayedTime });
   }
   let timer: number | null = null;
   let isAdvancing = false;
@@ -87,10 +97,10 @@
   } | null = null;
 
   let meta: playerMetaData = replayer.getMetaData();
-  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(currentTime / 1000) * 1000));
+  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(displayedTime / 1000) * 1000));
   let percentage: string;
   $: {
-    const percent = Math.min(1, currentTime / meta.totalTime);
+    const percent = Math.min(1, displayedTime / meta.totalTime);
     percentage = `${100 * percent}%`;
     dispatch('ui-update-progress', { payload: percent });
   }
@@ -125,6 +135,19 @@
     position: `${position(timeline.start, timeline.end, marker.timestamp)}%`,
   }));
 
+  // Removing a marker also clears its contribution to caption coverage.
+  let coveringMarkers = new Set<CustomEvent>();
+  $: customEvents, resetCovering();
+  function resetCovering() {
+    coveringMarkers = new Set();
+    captionsCovered = false;
+  }
+  function setCovering(marker: CustomEvent, covering: boolean) {
+    if (covering) coveringMarkers.add(marker);
+    else coveringMarkers.delete(marker);
+    captionsCovered = coveringMarkers.size > 0;
+  }
+
   let inactivePeriods: {
     name: string;
     background: string;
@@ -144,8 +167,12 @@
   const loopTimer = () => {
     stopTimer();
 
-    function update() {
+    function update(now: number) {
       currentTime = replayer.getCurrentTime();
+      if (now - displayedAt >= 30) {
+        displayedTime = currentTime;
+        displayedAt = now;
+      }
 
       if (pauseAt && currentTime >= pauseAt) {
         if (loop) {
@@ -161,6 +188,9 @@
 
       if (currentTime < replayer.getMetaData().totalTime) {
         timer = requestAnimationFrame(update);
+      } else {
+        // Show the end before the replayer reports that it finished.
+        displayedTime = currentTime;
       }
     }
 
@@ -172,6 +202,7 @@
       cancelAnimationFrame(timer);
       timer = null;
     }
+    displayedTime = currentTime;
   };
 
   export const toggle = () => {
@@ -203,7 +234,7 @@
   };
 
   export const goto = (timeOffset: number, play?: boolean) => {
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = false;
     finished = false;
     const resumePlaying =
@@ -229,7 +260,7 @@
     } else {
       loop = null;
     }
-    currentTime = timeOffset;
+    currentTime = displayedTime = timeOffset;
     pauseAt = endTimeOffset;
     onPauseHook = afterHook || null;
     replayer.play(timeOffset);
@@ -463,7 +494,7 @@
 {#if showController}
   <div class="rr-controller">
     <div class="rr-timeline">
-      <span class="rr-timeline__time">{formatTime(currentTime)}</span>
+      <span class="rr-timeline__time">{formatTime(displayedTime)}</span>
       <div
         class="rr-progress"
         class:disabled={speedState === 'skipping'}
@@ -498,6 +529,7 @@
         {#each customEvents as event}
           {#if event.timelineMarkerText}
             <CustomEventMarker
+              on:cover={(cover) => setCovering(event, cover.detail)}
               dismissalVersion={timelineMarkerDismissalVersion}
               name={event.name}
               text={event.timelineMarkerText}
