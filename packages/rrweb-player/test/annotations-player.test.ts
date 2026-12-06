@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath, URL as NodeURL } from 'node:url';
 import { pack } from '@rrweb/packer';
 import { tick } from 'svelte';
-import { EventType, IncrementalSource } from '@rrweb/types';
+import { retargetClosedRoot } from './closed-root';
+import { EventType, IncrementalSource, NodeType } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/Player.svelte';
+import PublicPlayer from '../src/main';
 import * as annotations from '../src/annotations';
+import { formatTime } from '../src/utils';
 
 const start = 1700000000000;
 const annotation = (offset: number, text: string): eventWithTime => ({
@@ -51,6 +56,13 @@ const recording = (): eventWithTime[] => [
 ];
 let player: Player | undefined;
 let target: HTMLDivElement;
+async function mountToolbar(props: Record<string, unknown> = {}) {
+  return mount({
+    ...props,
+    features: { toolbar: true, jump: {}, ...(props.features as object) },
+  });
+}
+
 async function mount(props = {}) {
   target = document.createElement('div');
   document.body.append(target);
@@ -77,7 +89,1635 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// The test build does not inject component styles, so style tests add the
+// player's own stylesheet from its source.
+function addPlayerStyles() {
+  const source = readFileSync(
+    fileURLToPath(new NodeURL('../src/Player.svelte', import.meta.url)),
+    'utf8',
+  );
+  const sheet = document.createElement('style');
+  sheet.textContent = source
+    .slice(source.indexOf('<style global>') + 14, source.indexOf('</style>'))
+    .replace(/@import[^;]*;/g, '');
+  document.head.append(sheet);
+  return sheet;
+}
+
+function onScreenPlayer() {
+  return vi
+    .spyOn(
+      target.querySelector<HTMLElement>('.rr-player')!,
+      'getBoundingClientRect',
+    )
+    .mockReturnValue(new DOMRect(0, 0, 400, 360));
+}
+
+describe('player customization', () => {
+  const arrow = (element: Element, key = 'ArrowRight') =>
+    element.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+    );
+  const onScreen = () =>
+    vi
+      .spyOn(
+        target.querySelector<HTMLElement>('.rr-player')!,
+        'getBoundingClientRect',
+      )
+      .mockReturnValue(new DOMRect(0, 0, 400, 360));
+
+  it('adds no jump buttons, shortcuts or click surface unless the host opts in', async () => {
+    const player = await mount();
+    onScreen();
+    player.goto(0, false);
+
+    expect(
+      target.querySelector('[aria-label="Forward 10 seconds"]'),
+    ).toBeNull();
+    expect(target.querySelector('.rr-player__surface')).toBeNull();
+    expect(target.querySelector<HTMLElement>('.rr-player')!.tabIndex).toBe(-1);
+    expect(arrow(document.body)).toBe(true);
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+
+    player.$set({ features: { jump: {} } });
+    await tick();
+    expect(
+      target.querySelector('[aria-label="Forward 10 seconds"]'),
+    ).not.toBeNull();
+    expect(arrow(document.body)).toBe(true);
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+  });
+
+  it('keeps the classic controls unless the host opts into the toolbar', async () => {
+    const player = await mount();
+    expect(target.querySelector('.rr-controller__btns')).not.toBeNull();
+    expect(
+      target.querySelectorAll('.rr-timeline .rr-timeline__time'),
+    ).toHaveLength(2);
+    expect(target.querySelector('.rr-toolbar')).toBeNull();
+    expect(target.querySelector('.rr-player--toolbar')).toBeNull();
+
+    player.$set({ features: { toolbar: true } });
+    await tick();
+    expect(target.querySelector('.rr-toolbar')).not.toBeNull();
+    expect(target.querySelector('.rr-controller__btns')).toBeNull();
+    expect(
+      target.querySelectorAll('.rr-timeline .rr-timeline__time'),
+    ).toHaveLength(0);
+    expect(target.querySelector('[role="timer"]')?.textContent).toMatch(
+      /00:00\s*\/\s*00:10/,
+    );
+    expect(target.querySelector('[aria-label="Back 10 seconds"]')).toBeNull();
+  });
+
+  it('describes configured jumps with their source and supports unsubscribing', async () => {
+    const player = await mount({
+      features: { jump: { seconds: 2, keyboard: 'player' } },
+    });
+    const onJump = vi.fn();
+    const unsubscribe = player.addEventListener('ui-jump', onJump);
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+
+    player.goto(0, false);
+    expect(arrow(document.body)).toBe(true);
+    expect(arrow(root)).toBe(false);
+    click('[aria-label="Forward 2 seconds"]');
+    player.$set({ features: { jump: { seconds: 3, keyboard: 'player' } } });
+    player.jump('forward');
+    await tick();
+
+    expect(onJump.mock.calls.flat()).toEqual([
+      { fromMs: 0, toMs: 2000, source: 'keyboard' },
+      { fromMs: 2000, toMs: 4000, source: 'button' },
+      { fromMs: 4000, toMs: 7000, source: 'api' },
+    ]);
+    expect(root.tabIndex).toBe(0);
+    unsubscribe();
+    player.jump('forward');
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    expect(onJump).toHaveBeenCalledTimes(3);
+
+    let calls = 0;
+    let stop = () => {};
+    const again = () => {
+      calls++;
+      if (calls > 5) return;
+      stop();
+      stop = player.addEventListener('ui-jump', again);
+    };
+    stop = player.addEventListener('ui-jump', again);
+    player.jump('back');
+    expect(calls).toBe(1);
+    stop();
+
+    player.$set({ features: { jump: { seconds: 1 } } });
+    await tick();
+    expect(
+      target.querySelector('[aria-label="Forward 1 second"]'),
+    ).not.toBeNull();
+
+    player.$set({ features: {} });
+    await tick();
+    expect(target.querySelector('[aria-label="Back 10 seconds"]')).toBeNull();
+    player.jump('back');
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+  });
+
+  it('jumps back from the end when the playback clock has advanced past it', async () => {
+    const player = await mount({ features: { jump: { seconds: 2 } } });
+    const onJump = vi.fn();
+    player.addEventListener('ui-jump', onJump);
+    const currentTime = vi
+      .spyOn(player.getReplayer(), 'getCurrentTime')
+      .mockReturnValueOnce(10040);
+    try {
+      player.jump('back');
+      expect(onJump).toHaveBeenCalledWith({
+        fromMs: 10000,
+        toMs: 8000,
+        source: 'api',
+      });
+    } finally {
+      currentTime.mockRestore();
+    }
+  });
+
+  it('does not jump in liveMode played from an offset', async () => {
+    const player = await mount({
+      liveMode: true,
+      features: { jump: { keyboard: 'page' } },
+    });
+    const onJump = vi.fn();
+    player.addEventListener('ui-jump', onJump);
+    player.getReplayer().play(5000);
+    await tick();
+    player.jump('back');
+    expect(onJump).not.toHaveBeenCalled();
+    expect(
+      target.querySelector<HTMLButtonElement>('[aria-label="Back 10 seconds"]')!
+        .disabled,
+    ).toBe(true);
+  });
+
+  it('does not jump during live replay', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreen();
+    const replayer = player.getReplayer();
+    const onJump = vi.fn();
+    player.addEventListener('ui-jump', onJump);
+    replayer.startLive();
+    await tick();
+    player.jump('forward');
+
+    expect(replayer.service.state.matches('live')).toBe(true);
+    expect(onJump).not.toHaveBeenCalled();
+    expect(
+      target.querySelector<HTMLButtonElement>(
+        '[aria-label="Forward 10 seconds"]',
+      )!.disabled,
+    ).toBe(true);
+    expect(arrow(document.body)).toBe(true);
+  });
+
+  // A positioned pause preserves the stall's play intent.
+  it('jumps while stalled and resumes playing from the new position', async () => {
+    const player = await mount({ features: { jump: { seconds: 2 } } });
+    const replayer = player.getReplayer();
+    let loaded = false;
+    replayer.addStallController({
+      registerEvent() {},
+      isStallMarker: () => false,
+      stallOnPlay(timeOffset) {
+        if (loaded || timeOffset !== 4000) return false;
+        replayer.stall(timeOffset);
+        return true;
+      },
+      stallOnPause: () => false,
+    });
+    player.goto(2000, true);
+    replayer.stall();
+    await tick();
+
+    click('[aria-label="Forward 2 seconds"]');
+    expect(replayer.isStalled()).toBe(true);
+    expect(replayer.getCurrentTime()).toBe(4000);
+
+    loaded = true;
+    replayer.clearStall();
+    expect(replayer.isStalled()).toBe(false);
+    expect(replayer.isPlaying()).toBe(true);
+    expect(replayer.getCurrentTime()).toBeGreaterThanOrEqual(4000);
+    expect(replayer.getCurrentTime()).toBeLessThan(4100);
+  });
+
+  it('leaves arrows pressed in another player or a dialog to them', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreen();
+    player.goto(0, false);
+    const otherTarget = document.createElement('div');
+    document.body.append(otherTarget);
+    const other = new Player({
+      target: otherTarget,
+      props: {
+        events: recording(),
+        autoPlay: false,
+        features: { jump: { keyboard: 'player' } },
+      },
+    });
+    try {
+      await tick();
+      const otherForward = otherTarget.querySelector(
+        '[aria-label="Forward 10 seconds"]',
+      )!;
+      expect(arrow(otherForward)).toBe(false);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+      expect(other.getReplayer().getCurrentTime()).toBe(10000);
+
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      const inside = document.createElement('button');
+      dialog.append(inside);
+      target.querySelector('.rr-player')!.append(dialog);
+      expect(arrow(inside)).toBe(true);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+    } finally {
+      other.$destroy();
+      otherTarget.remove();
+    }
+  });
+
+  it('ignores hidden modals and keeps arrows in dialogs around web components', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreen();
+    player.goto(0, false);
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.style.display = 'none';
+    document.body.append(modal);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const host = document.createElement('div');
+    const button = document.createElement('button');
+    host.attachShadow({ mode: 'open' }).append(button);
+    dialog.append(host);
+    document.body.append(dialog);
+    try {
+      expect(arrow(document.body)).toBe(false);
+      expect(player.getReplayer().getCurrentTime()).toBe(10000);
+
+      button.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowLeft',
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        }),
+      );
+      expect(player.getReplayer().getCurrentTime()).toBe(10000);
+
+      modal.style.display = '';
+      modal.style.visibility = 'hidden';
+      expect(arrow(document.body, 'ArrowLeft')).toBe(false);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+      player.goto(10000, false);
+
+      modal.style.visibility = '';
+      modal.style.opacity = '0';
+      expect(arrow(document.body, 'ArrowLeft')).toBe(false);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+      player.goto(10000, false);
+
+      modal.style.opacity = '';
+      expect(arrow(document.body, 'ArrowLeft')).toBe(true);
+      expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    } finally {
+      modal.remove();
+      dialog.remove();
+    }
+  });
+
+  it('handles shortcuts for a player inside a closed shadow root', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'closed' });
+    target = document.createElement('div');
+    root.append(target);
+    // The controller appears after mount, so its root listener starts then.
+    player = new Player({
+      target,
+      props: {
+        events: recording(),
+        autoPlay: false,
+        skipInactive: false,
+        showController: false,
+        features: { jump: { keyboard: 'page' } },
+      },
+    });
+    await tick();
+    player.$set({ showController: true });
+    await tick();
+    onScreen();
+    player.goto(0, false);
+    try {
+      // Browsers hide a closed root's elements from listeners outside it;
+      // happy-dom does not, so listeners outside the root see the retargeted
+      // path here.
+      const press = (element: Element) => {
+        const event = new KeyboardEvent('keydown', {
+          key: 'ArrowRight',
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        });
+        retargetClosedRoot(event, host);
+        element.dispatchEvent(event);
+      };
+      const input = document.createElement('input');
+      root.append(input);
+      press(input);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+      press(root.querySelector('.rr-player')!);
+      expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    } finally {
+      player.$destroy();
+      host.remove();
+    }
+  });
+
+  it.each([
+    ['shown', {}],
+    ['hidden', { showController: false, clickToPlay: true }],
+  ])(
+    'leaves keys pressed in a player inside a closed shadow root to that player, with its controls %s',
+    async (_, innerProps) => {
+      const pagePlayer = await mount({
+        features: { jump: { keyboard: 'page' } },
+      });
+      onScreen();
+      pagePlayer.goto(0, false);
+      const host = document.createElement('div');
+      document.body.append(host);
+      const root = host.attachShadow({ mode: 'closed' });
+      const innerTarget = document.createElement('div');
+      root.append(innerTarget);
+      const inner = new Player({
+        target: innerTarget,
+        props: { events: recording(), autoPlay: false, ...innerProps },
+      });
+      await tick();
+      try {
+        const event = new KeyboardEvent('keydown', {
+          key: 'ArrowRight',
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        });
+        retargetClosedRoot(event, host);
+        root.querySelector('.rr-player')!.dispatchEvent(event);
+        expect(pagePlayer.getReplayer().getCurrentTime()).toBe(0);
+        expect(arrow(document.body)).toBe(false);
+        expect(pagePlayer.getReplayer().getCurrentTime()).toBe(10000);
+      } finally {
+        inner.$destroy();
+        host.remove();
+      }
+    },
+  );
+
+  it('leaves keys pressed in a player nested in a closed root to that player', async () => {
+    const outerHost = document.createElement('div');
+    document.body.append(outerHost);
+    const outerRoot = outerHost.attachShadow({ mode: 'open' });
+    const outerTarget = document.createElement('div');
+    outerRoot.append(outerTarget);
+    const outer = new Player({
+      target: outerTarget,
+      props: {
+        events: recording(),
+        autoPlay: false,
+        skipInactive: false,
+        features: { jump: { keyboard: 'player' } },
+      },
+    });
+    await tick();
+    const outerPlayer = outerRoot.querySelector('.rr-player')!;
+    const innerHost = document.createElement('div');
+    outerPlayer.append(innerHost);
+    const innerRoot = innerHost.attachShadow({ mode: 'closed' });
+    const innerTarget = document.createElement('div');
+    innerRoot.append(innerTarget);
+    const inner = new Player({
+      target: innerTarget,
+      props: { events: recording(), autoPlay: false },
+    });
+    await tick();
+    outer.goto(0, false);
+    const press = (element: Element) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'ArrowRight',
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      });
+      const path = event.composedPath.bind(event);
+      let routed = false;
+      event.composedPath = () => {
+        if (!routed) {
+          routed = true;
+          return path();
+        }
+        if (event.currentTarget === innerRoot) return path();
+        return path().filter(
+          (node) =>
+            node !== innerRoot &&
+            !(node instanceof Node && node.getRootNode() === innerRoot),
+        );
+      };
+      element.dispatchEvent(event);
+    };
+    try {
+      press(innerRoot.querySelector('.rr-player')!);
+      expect(outer.getReplayer().getCurrentTime()).toBe(0);
+      const input = document.createElement('input');
+      innerRoot.append(input);
+      press(input);
+      expect(outer.getReplayer().getCurrentTime()).toBe(0);
+      press(outerPlayer);
+      expect(outer.getReplayer().getCurrentTime()).toBe(10000);
+    } finally {
+      inner.$destroy();
+      outer.$destroy();
+      outerHost.remove();
+    }
+  });
+
+  it('leaves keys alone for a control focused inside a closed shadow root with no player', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreen();
+    player.goto(0, false);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'closed' });
+    const button = document.createElement('button');
+    root.append(button);
+    // Outside a closed root, the host shows as focused. happy-dom does not
+    // hide the key's path, so the test hides the button by hand.
+    button.focus();
+    const press = (key: string) => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      });
+      const path = event.composedPath.bind(event);
+      let routed = false;
+      event.composedPath = () => {
+        if (!routed) {
+          routed = true;
+          return path();
+        }
+        return [
+          host,
+          document.body,
+          document.documentElement,
+          document,
+          window,
+        ];
+      };
+      return button.dispatchEvent(event);
+    };
+    try {
+      expect(press(' ')).toBe(true);
+      expect(player.getReplayer().service.state.value).toBe('paused');
+      expect(press('ArrowRight')).toBe(true);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+    } finally {
+      button.blur();
+      host.remove();
+    }
+    expect(arrow(document.body)).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+  });
+
+  it('leaves keys alone for an input in the closed root of a tabbable custom element', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreen();
+    player.goto(0, false);
+    const host = document.createElement('x-editor');
+    host.setAttribute('tabindex', '0');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'closed' });
+    const input = document.createElement('input');
+    root.append(input);
+    input.focus();
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    const path = event.composedPath.bind(event);
+    let routed = false;
+    event.composedPath = () => {
+      if (!routed) {
+        routed = true;
+        return path();
+      }
+      return [host, document.body, document.documentElement, document, window];
+    };
+    try {
+      expect(input.dispatchEvent(event)).toBe(true);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+    } finally {
+      input.blur();
+      host.remove();
+    }
+  });
+
+  it("closes marker panels on Escape from an input in another player's shadow root", async () => {
+    await mount();
+    const panelTarget = target;
+    target
+      .querySelector('.rr-custom-event')
+      ?.dispatchEvent(new Event('mouseenter'));
+    await tick();
+    expect(panelTarget.querySelector('[role="dialog"]')).not.toBeNull();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    const inner = document.createElement('div');
+    root.append(inner);
+    const other = new Player({
+      target: inner,
+      props: { events: recording(), autoPlay: false, skipInactive: false },
+    });
+    await tick();
+    const input = document.createElement('input');
+    root.append(input);
+    try {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      await tick();
+      expect(panelTarget.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      other.$destroy();
+      host.remove();
+    }
+  });
+
+  it('leaves keys alone for a closed-root control nested in an open app root', async () => {
+    const appHost = document.createElement('div');
+    document.body.append(appHost);
+    const appRoot = appHost.attachShadow({ mode: 'open' });
+    const playerTarget = document.createElement('div');
+    appRoot.append(playerTarget);
+    const app = new Player({
+      target: playerTarget,
+      props: {
+        events: recording(),
+        autoPlay: false,
+        skipInactive: false,
+        features: { jump: { keyboard: 'page' } },
+      },
+    });
+    await tick();
+    vi.spyOn(
+      appRoot.querySelector<HTMLElement>('.rr-player')!,
+      'getBoundingClientRect',
+    ).mockReturnValue(new DOMRect(0, 0, 400, 360));
+    app.goto(0, false);
+    const componentHost = document.createElement('div');
+    appRoot.append(componentHost);
+    const componentRoot = componentHost.attachShadow({ mode: 'closed' });
+    const button = document.createElement('button');
+    componentRoot.append(button);
+    button.focus();
+    // Browsers report the component host as the app root's focused element;
+    // happy-dom leaves it undefined in nested roots, so the test sets it.
+    Object.defineProperty(appRoot, 'activeElement', {
+      configurable: true,
+      get: () => (componentRoot.activeElement ? componentHost : null),
+    });
+    const press = (key: string) => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      });
+      const path = event.composedPath.bind(event);
+      let routed = false;
+      event.composedPath = () => {
+        if (!routed) {
+          routed = true;
+          return path();
+        }
+        return path().filter(
+          (node) =>
+            node !== componentRoot &&
+            !(node instanceof Node && node.getRootNode() === componentRoot),
+        );
+      };
+      return button.dispatchEvent(event);
+    };
+    try {
+      expect(press(' ')).toBe(true);
+      expect(app.getReplayer().service.state.value).toBe('paused');
+      expect(press('ArrowRight')).toBe(true);
+      expect(app.getReplayer().getCurrentTime()).toBe(0);
+      button.blur();
+      expect(
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'ArrowRight',
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      ).toBe(false);
+      expect(app.getReplayer().getCurrentTime()).toBe(10000);
+    } finally {
+      app.$destroy();
+      appHost.remove();
+    }
+  });
+
+  it('gives keys pressed in a nested player to that player only', async () => {
+    const outer = await mount({ features: { jump: { keyboard: 'player' } } });
+    onScreen();
+    outer.goto(0, false);
+    const innerTarget = document.createElement('div');
+    target.querySelector('.rr-player')!.append(innerTarget);
+    const inner = new Player({
+      target: innerTarget,
+      props: {
+        events: recording(),
+        autoPlay: false,
+        skipInactive: false,
+        features: { jump: { keyboard: 'player' } },
+      },
+    });
+    try {
+      await tick();
+      inner.goto(0, false);
+      const innerPlayer = innerTarget.querySelector('.rr-player')!;
+      expect(arrow(innerPlayer)).toBe(false);
+      expect(inner.getReplayer().getCurrentTime()).toBe(10000);
+      expect(outer.getReplayer().getCurrentTime()).toBe(0);
+    } finally {
+      inner.$destroy();
+    }
+  });
+
+  it('leaves page arrows alone while an ancestor hides the player', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreen();
+    player.goto(0, false);
+    target.style.opacity = '0';
+    expect(arrow(document.body)).toBe(true);
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+    target.style.opacity = '';
+    expect(arrow(document.body)).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+  });
+
+  it('takes page arrows only while a single page-shortcut player is visible', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreen();
+    player.goto(0, false);
+    const otherTarget = document.createElement('div');
+    document.body.append(otherTarget);
+    const other = new Player({
+      target: otherTarget,
+      props: {
+        events: recording(),
+        autoPlay: false,
+        features: { jump: { keyboard: 'page' } },
+      },
+    });
+    await tick();
+    vi.spyOn(
+      otherTarget.querySelector<HTMLElement>('.rr-player')!,
+      'getBoundingClientRect',
+    ).mockReturnValue(new DOMRect(0, 400, 400, 360));
+    other.goto(0, false);
+    expect(arrow(document.body)).toBe(true);
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+    expect(other.getReplayer().getCurrentTime()).toBe(0);
+
+    other.$set({ showController: false });
+    await tick();
+    expect(arrow(document.body)).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    player.goto(0, false);
+    other.$set({ showController: true });
+    await tick();
+    expect(arrow(document.body)).toBe(true);
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+
+    other.$destroy();
+    otherTarget.remove();
+    expect(arrow(document.body)).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+  });
+
+  it('restarts a finished replay on Play after a forward jump at the end', async () => {
+    const player = await mount({ features: { jump: {} } });
+    const replayer = player.getReplayer();
+    player.goto(10000, false);
+    (
+      replayer as unknown as { emitter: { emit(type: string): void } }
+    ).emitter.emit('finish');
+    await tick();
+    player.jump('forward');
+    player.play();
+    expect(replayer.getCurrentTime()).toBeLessThan(1000);
+  });
+
+  it.each(['toolbar', 'combobox', 'treegrid'])(
+    'leaves arrows to a %s',
+    async (role) => {
+      const player = await mount({ features: { jump: { keyboard: 'page' } } });
+      onScreen();
+      player.goto(0, false);
+      const widget = document.createElement('div');
+      widget.setAttribute('role', role);
+      const item = document.createElement('button');
+      widget.append(item);
+      document.body.append(widget);
+      try {
+        expect(arrow(item)).toBe(true);
+        expect(player.getReplayer().getCurrentTime()).toBe(0);
+      } finally {
+        widget.remove();
+      }
+    },
+  );
+
+  it('leaves arrows to alert dialogs', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreen();
+    player.goto(0, false);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'alertdialog');
+    const confirm = document.createElement('button');
+    dialog.append(confirm);
+    document.body.append(dialog);
+    try {
+      expect(arrow(confirm)).toBe(true);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+    } finally {
+      dialog.remove();
+    }
+  });
+
+  it('jumps within events appended in the same frame', async () => {
+    const player = await mount({ features: { jump: {} } });
+    player.goto(8000, false);
+    player.addEvent({
+      type: EventType.Custom,
+      timestamp: start + 30000,
+      data: { tag: 'late', payload: {} },
+    });
+    player.jump('forward');
+    expect(player.getReplayer().getCurrentTime()).toBe(18000);
+  });
+
+  it('takes arrows from controls inside the player and, on the page, from other buttons', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'player' } } });
+    const back = target.querySelector('[aria-label="Back 10 seconds"]')!;
+    player.goto(5000, false);
+    expect(arrow(back)).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    const outside = document.createElement('button');
+    target.append(outside);
+    expect(arrow(outside, 'ArrowLeft')).toBe(true);
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+
+    player.$set({ features: { jump: { keyboard: 'page' } } });
+    await tick();
+    onScreen();
+    expect(arrow(outside, 'ArrowLeft')).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+  });
+});
+
+describe('player transport', () => {
+  it('jumps without player focus and leaves inputs and the timeline in control', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    const playerElement = target.querySelector<HTMLElement>('.rr-player')!;
+    vi.spyOn(playerElement, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 400, 360),
+    );
+    const arrow = (el: Element, key: string) =>
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+    arrow(document.body, 'ArrowRight');
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    expect(player.getReplayer().service.state.value).toBe('paused');
+    const input = document.createElement('input');
+    target.append(input);
+    arrow(input, 'ArrowLeft');
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    arrow(target.querySelector('[role="slider"]')!, 'ArrowLeft');
+    expect(player.getReplayer().getCurrentTime()).toBe(5000);
+    click('[aria-label="Back 10 seconds"]');
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+    click('[aria-label="Forward 10 seconds"]');
+    expect(player.getReplayer().getCurrentTime()).toBe(10000);
+  });
+
+  it('plays and pauses on Space in the player and timeline, leaving buttons their own Space', async () => {
+    const press = (el: Element, repeat = false) =>
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: ' ',
+          bubbles: true,
+          cancelable: true,
+          repeat,
+        }),
+      );
+    const state = () => player.getReplayer().service.state.value;
+
+    let player = await mount({ features: { jump: {} } });
+    expect(press(target.querySelector('.rr-player')!)).toBe(true);
+    expect(state()).toBe('paused');
+    player.$destroy();
+    target.remove();
+
+    player = await mount({ features: { jump: { keyboard: 'player' } } });
+    const root = target.querySelector('.rr-player')!;
+    expect(press(root)).toBe(false);
+    expect(state()).toBe('playing');
+    press(root, true);
+    expect(state()).toBe('playing');
+    press(root);
+    expect(state()).toBe('paused');
+    expect(press(target.querySelector('button')!)).toBe(true);
+    expect(state()).toBe('paused');
+    const slider = target.querySelector('[aria-label="Playback position"]')!;
+    expect(press(slider)).toBe(false);
+    expect(state()).toBe('playing');
+    expect(press(slider)).toBe(false);
+    expect(state()).toBe('paused');
+    expect(press(document.body)).toBe(true);
+    expect(state()).toBe('paused');
+  });
+
+  it('plays and pauses on Space anywhere on the page in page scope', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    vi.spyOn(
+      target.querySelector<HTMLElement>('.rr-player')!,
+      'getBoundingClientRect',
+    ).mockReturnValue(new DOMRect(0, 0, 400, 360));
+    const press = (el: Element) =>
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: ' ',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    expect(press(document.body)).toBe(false);
+    expect(player.getReplayer().service.state.value).toBe('playing');
+    const button = document.createElement('button');
+    document.body.append(button);
+    try {
+      expect(press(button)).toBe(true);
+      expect(player.getReplayer().service.state.value).toBe('playing');
+    } finally {
+      button.remove();
+    }
+  });
+
+  it('leaves page arrows available while the player is hidden or the page is editable', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    const playerElement = target.querySelector<HTMLElement>('.rr-player')!;
+    vi.spyOn(playerElement, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 400, 360),
+    );
+    const forward = () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowRight',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+
+    playerElement.style.visibility = 'hidden';
+    expect(forward()).toBe(true);
+    expect(player.getReplayer().getCurrentTime()).toBeLessThan(10000);
+
+    playerElement.style.visibility = 'visible';
+    document.designMode = 'on';
+    try {
+      expect(forward()).toBe(true);
+      expect(player.getReplayer().getCurrentTime()).toBeLessThan(10000);
+    } finally {
+      document.designMode = 'off';
+    }
+  });
+
+  it('keeps jumping available while skipping inactivity', async () => {
+    vi.useFakeTimers({
+      toFake: [
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+    const player = await mount({
+      skipInactive: true,
+      features: { jump: { seconds: 2, keyboard: 'player' } },
+    });
+    const replayer = player.getReplayer();
+    const next = target.querySelector<HTMLButtonElement>(
+      '[aria-label="Forward 2 seconds"]',
+    )!;
+    player.goto(0, true);
+    replayer.speedService.send({
+      type: 'FAST_FORWARD',
+      payload: { speed: 10 },
+    });
+    await tick();
+
+    expect(next.disabled).toBe(false);
+    next.click();
+    expect(replayer.getCurrentTime()).toBe(2000);
+    expect(replayer.service.state.value).toBe('playing');
+    vi.advanceTimersByTime(100);
+    expect(replayer.getCurrentTime()).toBeGreaterThan(2000);
+  });
+
+  it('keeps the overlay usable without a controller when enabled', async () => {
+    let player = await mount();
+    expect(target.querySelector('.rr-player__play-overlay')).toBeNull();
+    player.$destroy();
+    target.remove();
+
+    player = await mount({ showPlayOverlay: true, showController: false });
+    const button = () =>
+      target.querySelector<HTMLButtonElement>(
+        '.rr-player__play-overlay button[aria-label="Play"]',
+      );
+    expect(button()).not.toBeNull();
+    button()!.click();
+    await tick();
+    expect(player.getReplayer().service.state.value).toBe('playing');
+    expect(button()).toBeNull();
+    player.pause();
+    await tick();
+    expect(button()).not.toBeNull();
+
+    player.pause();
+    await tick();
+    button()!.focus();
+    button()!.click();
+    await tick();
+    const pause = target.querySelector<HTMLButtonElement>(
+      '.rr-player__play-overlay [aria-label="Pause"]',
+    );
+    expect(pause).not.toBeNull();
+    expect(document.activeElement).toBe(pause);
+    pause!.click();
+    expect(player.getReplayer().service.state.value).toBe('paused');
+    player.pause();
+    await tick();
+    expect(button()).not.toBeNull();
+    player.getReplayer().startLive();
+    await tick();
+    expect(player.getReplayer().service.state.value).toBe('live');
+    expect(button()).toBeNull();
+
+    player.$destroy();
+    target.remove();
+    player = await mount({ showController: false });
+    player.play();
+    player.$set({ showPlayOverlay: true });
+    await tick();
+    expect(button()).toBeNull();
+  });
+
+  it('offers click-to-play without the controller', async () => {
+    const player = await mount({
+      showController: false,
+      clickToPlay: true,
+    });
+    const surface = target.querySelector<HTMLButtonElement>(
+      '.rr-player__surface',
+    )!;
+    expect(surface.getAttribute('aria-label')).toBe('Play replay');
+    surface.click();
+    await tick();
+    expect(player.getReplayer().service.state.value).toBe('playing');
+    expect(surface.getAttribute('aria-label')).toBe('Pause replay');
+  });
+
+  it('toggles on a surface click and ignores a drag that leaves the surface', async () => {
+    const player = await mount({ clickToPlay: true });
+    const surface = target.querySelector<HTMLButtonElement>(
+      '.rr-player__surface',
+    )!;
+    const state = () => player.getReplayer().service.state.value;
+    const pointer = (type: string, x: number, pointerId = 1) =>
+      surface.dispatchEvent(
+        new PointerEvent(type, {
+          button: 0,
+          clientX: x,
+          isPrimary: true,
+          pointerId,
+        }),
+      );
+    const mouseClick = () =>
+      surface.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+
+    pointer('pointerdown', 1);
+    pointer('pointerleave', -1);
+    pointer('pointerup', 1);
+    mouseClick();
+    expect(state()).toBe('paused');
+
+    pointer('pointerdown', 1);
+    pointer('pointermove', 20);
+    pointer('pointerup', 20);
+    mouseClick();
+    expect(state()).toBe('paused');
+    pointer('pointerdown', 1);
+    pointer('pointerup', 30);
+    mouseClick();
+    expect(state()).toBe('paused');
+
+    pointer('pointerdown', 1);
+    pointer('pointercancel', 1, 2);
+    pointer('pointerup', 1);
+    mouseClick();
+    expect(state()).toBe('playing');
+
+    surface.click();
+    expect(state()).toBe('paused');
+  });
+
+  it('stops jumping as soon as liveMode is set, without a state change', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreenPlayer();
+    const onJump = vi.fn();
+    player.addEventListener('ui-jump', onJump);
+    player.goto(0, false);
+    player.getReplayer().setConfig({ liveMode: true });
+
+    expect(
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowRight',
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    ).toBe(true);
+    player.jump('forward');
+    expect(onJump).not.toHaveBeenCalled();
+    expect(player.getReplayer().getCurrentTime()).toBe(0);
+  });
+
+  it('offers no pause on the click surface during live replay', async () => {
+    const player = await mount({ clickToPlay: true });
+    const surface = target.querySelector<HTMLButtonElement>(
+      '.rr-player__surface',
+    )!;
+    player.getReplayer().startLive();
+    await tick();
+
+    expect(surface.getAttribute('aria-label')).toBe('Live replay');
+    expect(surface.disabled).toBe(true);
+    surface.click();
+    expect(player.getReplayer().service.state.matches('live')).toBe(true);
+  });
+
+  it('suppresses only the click a drag ends in', async () => {
+    const player = await mount({ clickToPlay: true });
+    const surface = target.querySelector<HTMLButtonElement>(
+      '.rr-player__surface',
+    )!;
+    const state = () => player.getReplayer().service.state.value;
+    const pointer = (type: string, x: number) =>
+      surface.dispatchEvent(
+        new PointerEvent(type, {
+          button: 0,
+          clientX: x,
+          isPrimary: true,
+          pointerId: 1,
+        }),
+      );
+    const mouseClick = () =>
+      surface.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+
+    pointer('pointerdown', 1);
+    pointer('pointermove', 20);
+    pointer('pointerup', 20);
+    mouseClick();
+    expect(state()).toBe('paused');
+    mouseClick();
+    expect(state()).toBe('playing');
+  });
+
+  it('takes page keys while a focusable custom element with an open root has focus', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreenPlayer();
+    player.goto(0, false);
+    const card = document.createElement('x-card');
+    card.setAttribute('tabindex', '0');
+    card.attachShadow({ mode: 'open' });
+    document.body.append(card);
+    card.focus();
+    try {
+      expect(
+        card.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'ArrowRight',
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          }),
+        ),
+      ).toBe(false);
+      expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    } finally {
+      card.remove();
+    }
+  });
+
+  it('listens on a closed root the player moves into after mounting', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'player' } } });
+    player.goto(0, false);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'closed' });
+    // happy-dom keeps a stale root for descendants of a moved node, so the
+    // focusable player root itself moves and takes the key.
+    const playerRoot = target.querySelector<HTMLElement>('.rr-player')!;
+    root.append(playerRoot);
+    playerRoot.focus();
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    retargetClosedRoot(event, host);
+    try {
+      playerRoot.dispatchEvent(event);
+      expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    } finally {
+      playerRoot.blur();
+      host.remove();
+    }
+  });
+
+  it('clears every feature when the host sets features to undefined', async () => {
+    const player = await mount({
+      features: {
+        jump: { keyboard: 'player' },
+        toolbar: true,
+        download: true,
+        timeline: { compressInactive: true, seekPreview: true },
+      },
+    });
+    expect(
+      target.querySelector('[aria-label="Forward 10 seconds"]'),
+    ).not.toBeNull();
+    expect(target.querySelector('[aria-label="Download"]')).not.toBeNull();
+    player.$set({ features: undefined });
+    await tick();
+    expect(
+      target.querySelector('[aria-label="Forward 10 seconds"]'),
+    ).toBeNull();
+    expect(target.querySelector<HTMLElement>('.rr-player')!.tabIndex).toBe(-1);
+    expect(target.querySelector('.rr-player--toolbar')).toBeNull();
+    expect(target.querySelector('[aria-label="Download"]')).toBeNull();
+    expect(target.querySelector('.rr-inactive-period')).toBeNull();
+    expect(target.querySelector('.rr-progress--preview')).toBeNull();
+  });
+
+  it('leaves keys alone for an input in the closed root of a tabbable div', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreenPlayer();
+    player.goto(0, false);
+    const host = document.createElement('div');
+    host.setAttribute('tabindex', '0');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'closed' });
+    const input = document.createElement('input');
+    root.append(input);
+    input.focus();
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    const path = event.composedPath.bind(event);
+    let routed = false;
+    event.composedPath = () => {
+      if (!routed) {
+        routed = true;
+        return path();
+      }
+      return [host, document.body, document.documentElement, document, window];
+    };
+    try {
+      expect(input.dispatchEvent(event)).toBe(true);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+    } finally {
+      input.blur();
+      host.remove();
+    }
+  });
+
+  it('takes the first arrow after moving into a closed root that has focus', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreenPlayer();
+    player.goto(0, false);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'closed' });
+    const button = document.createElement('button');
+    root.append(button);
+    button.focus();
+    root.append(target.querySelector('.rr-player')!);
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    retargetClosedRoot(event, host);
+    try {
+      button.dispatchEvent(event);
+      expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    } finally {
+      button.blur();
+      host.remove();
+    }
+  });
+
+  it('disables the jump buttons once a playing replay switches to liveMode', async () => {
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'Date',
+        'performance',
+      ],
+    });
+    const player = await mount({ features: { jump: {} }, skipInactive: true });
+    const back = () =>
+      target.querySelector<HTMLButtonElement>(
+        '[aria-label="Back 10 seconds"]',
+      )!;
+    player.play();
+    // Past the casts at the start, no event plays until 2 s.
+    await vi.advanceTimersByTimeAsync(500);
+    await tick();
+    expect(back().disabled).toBe(false);
+    player.getReplayer().setConfig({ liveMode: true });
+    await vi.advanceTimersByTimeAsync(50);
+    await tick();
+    expect(back().disabled).toBe(true);
+  });
+
+  it.each([true, false])(
+    'lets clicks pass through the caption only with click-to-play (%s)',
+    async (clickToPlay) => {
+      const sheet = addPlayerStyles();
+      try {
+        const player = await mount({ clickToPlay });
+        player.goto(2000, false);
+        await tick();
+        const caption = target.querySelector('.rr-player__caption')!;
+        const style = getComputedStyle(caption);
+        expect(style.pointerEvents === 'none').toBe(clickToPlay);
+        expect(style.userSelect === 'none').toBe(clickToPlay);
+      } finally {
+        sheet.remove();
+      }
+    },
+  );
+
+  it('keeps the play button above the caption', async () => {
+    const sheet = addPlayerStyles();
+    try {
+      const player = await mount({ showPlayOverlay: true });
+      player.goto(2000, false);
+      await tick();
+      const overlay = target.querySelector('.rr-player__play-overlay')!;
+      const caption = target.querySelector('.rr-player__caption')!;
+      expect(
+        overlay.compareDocumentPosition(caption) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(getComputedStyle(caption).zIndex).toMatch(/^(auto|)$/);
+      expect(Number(getComputedStyle(overlay).zIndex)).toBeGreaterThan(0);
+    } finally {
+      sheet.remove();
+    }
+  });
+
+  it('follows liveMode set while paused in the jump buttons', async () => {
+    const player = await mount({ features: { jump: {} }, skipInactive: true });
+    const back = () =>
+      target.querySelector<HTMLButtonElement>(
+        '[aria-label="Back 10 seconds"]',
+      )!;
+    player.getReplayer().setConfig({ liveMode: true });
+    await tick();
+    expect(back().disabled).toBe(true);
+    player.getReplayer().setConfig({ liveMode: false });
+    await tick();
+    expect(back().disabled).toBe(false);
+  });
+
+  it('routes a key event again when the page dispatches it again', async () => {
+    const player = await mount({ features: { jump: { keyboard: 'page' } } });
+    onScreenPlayer();
+    player.goto(0, false);
+    const input = document.createElement('input');
+    document.body.append(input);
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      bubbles: true,
+      cancelable: true,
+    });
+    try {
+      input.dispatchEvent(event);
+      expect(player.getReplayer().getCurrentTime()).toBe(0);
+      document.body.dispatchEvent(event);
+      expect(player.getReplayer().getCurrentTime()).toBe(10000);
+    } finally {
+      input.remove();
+    }
+  });
+});
+
+describe('player fullscreen', () => {
+  let fullscreenElement: Element | null;
+  const exitFullscreen = vi.fn(() => Promise.resolve());
+
+  beforeEach(() => {
+    fullscreenElement = null;
+    exitFullscreen.mockClear();
+    Object.defineProperties(document, {
+      fullscreen: { configurable: true, get: () => fullscreenElement !== null },
+      fullscreenElement: { configurable: true, get: () => fullscreenElement },
+      exitFullscreen: { configurable: true, value: exitFullscreen },
+    });
+  });
+
+  afterEach(() => {
+    for (const property of [
+      'fullscreen',
+      'fullscreenElement',
+      'exitFullscreen',
+    ]) {
+      Reflect.deleteProperty(document, property);
+    }
+  });
+
+  it('fits fullscreen around the controls and restores the latest embedded size', async () => {
+    const player = await mount({ width: 640, height: 360, maxScale: 0 });
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+    const viewport = root.querySelector<HTMLElement>('.rr-player__viewport')!;
+    Object.defineProperties(root, {
+      clientWidth: { value: 1200 },
+      clientHeight: { value: 800 },
+    });
+    // The recording is 800 by 400; the replay scales to fit the viewport.
+    const { iframe, wrapper } = player.getReplayer();
+    Object.defineProperties(iframe, {
+      offsetWidth: { value: 800 },
+      offsetHeight: { value: 400 },
+    });
+
+    fullscreenElement = root;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    await tick();
+    expect([viewport.style.width, viewport.style.height]).toEqual([
+      '1200px',
+      '720px',
+    ]);
+    expect(wrapper.style.transform).toContain('scale(1.5)');
+
+    player.$set({ width: 500, height: 280, showController: false });
+    await tick();
+    expect([viewport.style.width, viewport.style.height]).toEqual([
+      '1200px',
+      '800px',
+    ]);
+
+    fullscreenElement = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    await tick();
+    expect([viewport.style.width, viewport.style.height]).toEqual([
+      '500px',
+      '280px',
+    ]);
+    expect(wrapper.style.transform).toContain('scale(0.625)');
+  });
+
+  it('keeps the replay scale while a hidden player is resized', async () => {
+    const player = await mount();
+    const { wrapper } = player.getReplayer();
+    // A hidden frame reports zero for both dimensions.
+    wrapper.style.transform = 'scale(0.8) translate(-50%, -50%)';
+    player.$set({ width: 700, height: 400 });
+    await tick();
+    expect(wrapper.style.transform).toContain('scale(0.8)');
+  });
+
+  it('applies a resize made while hidden once the frame measures', async () => {
+    const observers: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const player = await mount({ width: 640, height: 360, maxScale: 0 });
+      const { iframe, wrapper } = player.getReplayer();
+      wrapper.style.transform = 'scale(0.8) translate(-50%, -50%)';
+      player.$set({ width: 400, height: 400 });
+      await tick();
+      expect(wrapper.style.transform).toContain('scale(0.8)');
+
+      Object.defineProperties(iframe, {
+        offsetWidth: { value: 800 },
+        offsetHeight: { value: 400 },
+      });
+      observers.forEach((callback) => callback([], {} as ResizeObserver));
+      expect(wrapper.style.transform).toContain('scale(0.5)');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('only exits fullscreen when this player owns it', async () => {
+    const player = await mount();
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+    const requestFullscreen = vi.fn(() => Promise.resolve());
+    Object.defineProperty(root, 'requestFullscreen', {
+      value: requestFullscreen,
+    });
+
+    fullscreenElement = target;
+    player.toggleFullscreen();
+    expect(requestFullscreen).toHaveBeenCalledOnce();
+    expect(exitFullscreen).not.toHaveBeenCalled();
+
+    fullscreenElement = root;
+    player.toggleFullscreen();
+    expect(exitFullscreen).toHaveBeenCalledOnce();
+  });
+});
+
+it('keeps the public API working through a proxy', async () => {
+  const target = document.createElement('div');
+  document.body.append(target);
+  const props = { events: recording(), autoPlay: false, width: 800 };
+  const instance = new PublicPlayer({
+    target,
+    props,
+    data: { ...props, width: 720 },
+  });
+  // Vue wraps a player kept in component state like this.
+  const player = new Proxy(instance, {});
+  const width = () =>
+    target.querySelector<HTMLElement>('.rr-player')?.style.width;
+  const onTime = vi.fn();
+
+  expect(player).toBeInstanceOf(PublicPlayer);
+  expect(player.width).toBeUndefined();
+  expect(width()).toBe('720px');
+  player.addEventListener('ui-update-current-time', onTime);
+  player.goto(4000, false);
+  await tick();
+  expect(onTime).toHaveBeenLastCalledWith({ payload: 4000 });
+  player.$set({ width: 640 });
+  await tick();
+  expect(width()).toBe('640px');
+  player.$destroy();
+  expect(target.childElementCount).toBe(0);
+  expect(player.getReplayer()).toBeUndefined();
+  player.$destroy();
+  target.remove();
+});
+
+it('keeps skipping inactivity when a form around the player resets', async () => {
+  const player = await mount({ skipInactive: true });
+  const form = document.createElement('form');
+  target.replaceWith(form);
+  form.append(target);
+  const skips = async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    return player.getReplayer().config.skipInactive;
+  };
+  click('.switch input');
+  expect(await skips()).toBe(false);
+  click('.switch input');
+  expect(await skips()).toBe(true);
+  form.reset();
+  expect(await skips()).toBe(true);
+  form.remove();
+});
+
 describe('player annotations', () => {
+  it('retains a cast-only annotation across a later unannotated segment', async () => {
+    const player = await mountToolbar({
+      events: recording().filter(
+        (event) => event.type !== EventType.Annotation,
+      ),
+    });
+    click('[aria-label="Replay settings"]');
+    await tick();
+    const toggle = () => target.querySelector('[aria-label="Annotations"]');
+    expect(toggle()).toBeNull();
+
+    // Emit the engine notification without adding the annotation to its public list.
+    player
+      .getReplayer()
+      ['emitter'].emit('event-cast', annotation(1000, 'Order placed'));
+    await tick();
+    expect(toggle()).not.toBeNull();
+    player.addEvent({
+      type: EventType.Custom,
+      timestamp: start + 12000,
+      data: { tag: 'segment-end', payload: {} },
+    });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await tick();
+    expect(toggle()).not.toBeNull();
+  });
+
+  it('keeps annotations hidden across caption prop changes and appended events', async () => {
+    const initialEvents = recording().filter(
+      (event) => event.type !== EventType.Annotation,
+    );
+    const player = await mountToolbar({ events: initialEvents });
+    click('[aria-label="Replay settings"]');
+    await tick();
+    const switchControl = () =>
+      target.querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Annotations"]',
+      );
+    expect(switchControl()).toBeNull();
+
+    player.addEvent(annotation(11000, 'Appended caption'));
+    player.addEvent(timelineMarker(11000, 'Appended note'));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await tick();
+    player.goto(11000, false);
+    await tick();
+    expect(switchControl()?.checked).toBe(true);
+    expect(target.querySelector('.rr-player__caption')?.textContent).toBe(
+      'Appended caption',
+    );
+
+    switchControl()?.click();
+    player.$set({ showCaptions: false });
+    await tick();
+    player.$set({ showCaptions: true });
+    player.addEvent(timelineMarker(12000, 'Another note'));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await tick();
+    expect(switchControl()?.checked).toBe(false);
+    expect(target.querySelector('.rr-player__caption')).toBeNull();
+    expect(target.querySelector('.rr-custom-event')).toBeNull();
+    expect(target.querySelector('[title="ordinary"]')).not.toBeNull();
+
+    switchControl()?.click();
+    await tick();
+    expect(target.querySelector('.rr-player__caption')?.textContent).toBe(
+      'Appended caption',
+    );
+    expect(target.querySelectorAll('.rr-custom-event')).toHaveLength(2);
+  });
+
   it('keeps scrollable timeline marker panels outside the seek button and prevents timeline marker panel clicks from seeking', async () => {
     const player = await mount();
     player.goto(3000, false);
@@ -155,20 +1795,864 @@ describe('player annotations', () => {
       'Click Save',
     );
     expect(target.querySelector('[title="ordinary"]')).not.toBeNull();
-    const captionsToggle = target.querySelector<HTMLButtonElement>(
-      'button[aria-label="CC captions"]',
-    );
-    expect(captionsToggle?.getAttribute('aria-pressed')).toBe('false');
-    captionsToggle?.click();
+    player.$set({ showCaptions: true });
     await tick();
-    expect(captionsToggle?.getAttribute('aria-pressed')).toBe('true');
     expect(target.querySelector('.rr-player__caption')).not.toBeNull();
-    captionsToggle?.click();
+    player.$set({ showCaptions: false });
     await tick();
-    expect(captionsToggle?.getAttribute('aria-pressed')).toBe('false');
     expect(target.querySelector('.rr-player__caption')).toBeNull();
+    expect(target.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Click Save',
+    );
   });
 
+  it.each([true, false])(
+    'toggles all annotations from settings with showCaptions initially %s',
+    async (showCaptions) => {
+      const player = await mountToolbar({ showCaptions });
+      player.goto(2500, false);
+      await tick();
+      expect(!!target.querySelector('.rr-player__caption')).toBe(showCaptions);
+      expect(!!target.querySelector('.rr-custom-event')).toBe(showCaptions);
+      click('[aria-label="Replay settings"]');
+      await tick();
+      const toggle = target.querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Annotations"]',
+      )!;
+      expect(toggle.checked).toBe(showCaptions);
+      if (!showCaptions) {
+        toggle.click();
+        await tick();
+        expect(target.querySelector('.rr-player__caption')).not.toBeNull();
+      }
+      toggle.click();
+      await tick();
+      expect(target.querySelector('.rr-player__caption')).toBeNull();
+      expect(target.querySelector('.rr-custom-event')).toBeNull();
+      expect(target.querySelector('[title="ordinary"]')).not.toBeNull();
+      toggle.click();
+      await tick();
+      expect(target.querySelector('.rr-player__caption')).not.toBeNull();
+      expect(target.querySelector('.rr-custom-event')).not.toBeNull();
+    },
+  );
+
+  it('restores classic timeline notes and captions when the toolbar is turned off', async () => {
+    const player = await mountToolbar();
+    player.goto(2500, false);
+    await tick();
+    click('[aria-label="Replay settings"]');
+    await tick();
+    click('[role="switch"][aria-label="Annotations"]');
+    await tick();
+    expect(target.querySelector('.rr-custom-event')).toBeNull();
+
+    player.$set({ features: {} });
+    await tick();
+    expect(target.querySelector('.rr-custom-event')).not.toBeNull();
+    expect(target.querySelector('.rr-player__caption')).toBeNull();
+    click('[aria-label="CC captions"]');
+    await tick();
+    expect(target.querySelector('.rr-player__caption')).not.toBeNull();
+  });
+
+  it('leaves out the toolbar controls a host turns off and keeps the rest', async () => {
+    const player = await mountToolbar({
+      controls: { speed: false, settings: false, time: false },
+    });
+    expect(target.querySelector('[role="timer"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Playback speed"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Replay settings"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Play"]')).not.toBeNull();
+    expect(
+      target.querySelector('[aria-label="Back 10 seconds"]'),
+    ).not.toBeNull();
+    expect(target.querySelector('[aria-label="Fullscreen"]')).not.toBeNull();
+
+    player.$set({ controls: { play: false, jump: false, fullscreen: false } });
+    await tick();
+    expect(target.querySelector('[role="timer"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Play"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Back 10 seconds"]')).toBeNull();
+    expect(target.querySelector('[aria-label="Fullscreen"]')).toBeNull();
+    expect(
+      target.querySelector('[aria-label="Playback speed"]'),
+    ).not.toBeNull();
+  });
+
+  it('draws host icons in the toolbar and the built-in ones otherwise', async () => {
+    const seen: string[] = [];
+    const icon = ({
+      name,
+      seconds,
+      document: doc,
+    }: {
+      name: string;
+      seconds: number;
+      document: Document;
+    }) => {
+      seen.push(`${name}:${seconds}`);
+      const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('data-icon', name);
+      return svg;
+    };
+    const player = await mountToolbar({
+      icons: { play: icon, 'jump-back': icon },
+    });
+    const play = target.querySelector('[aria-label="Play"]')!;
+    const custom = play.querySelector('svg[data-icon="play"]')!;
+    expect(custom.getAttribute('aria-hidden')).toBe('true');
+    expect(custom.getAttribute('focusable')).toBe('false');
+    expect(seen).toContain('jump-back:10');
+    expect(
+      target.querySelector('[aria-label="Forward 10 seconds"] svg[data-icon]'),
+    ).toBeNull();
+    expect(
+      target.querySelector('[aria-label="Forward 10 seconds"] svg'),
+    ).not.toBeNull();
+
+    player.$set({ icons: {} });
+    await tick();
+    expect(target.querySelector('svg[data-icon]')).toBeNull();
+  });
+
+  it('ignores controls and icons without the toolbar', async () => {
+    await mount({
+      features: { jump: {} },
+      controls: { play: false, jump: false },
+      icons: {
+        play: ({ document: doc }: { document: Document }) =>
+          doc.createElementNS('http://www.w3.org/2000/svg', 'svg'),
+      },
+    });
+    expect(target.querySelector('.rr-toolbar')).toBeNull();
+    expect(
+      target.querySelector('[aria-label="Back 10 seconds"]'),
+    ).not.toBeNull();
+    expect(target.querySelector('.rr-icon-override')).toBeNull();
+  });
+
+  it('runs the timeline across the player with the toolbar only', async () => {
+    const player = await mount();
+    expect(target.querySelector('.rr-timeline--toolbar')).toBeNull();
+    player.$set({ features: { toolbar: true } });
+    await tick();
+    expect(target.querySelector('.rr-timeline--toolbar')).not.toBeNull();
+  });
+
+  it('keeps the time a plain readout with recordingStartTime: false', async () => {
+    const player = await mountToolbar({
+      recordingTimeZone: 'Asia/Tokyo',
+      features: { toolbar: { recordingStartTime: false } },
+    });
+    expect(target.querySelector('.rr-player--toolbar')).not.toBeNull();
+    const time = target.querySelector<HTMLElement>('[role="timer"]')!;
+    expect(time.hasAttribute('tabindex')).toBe(false);
+    time.dispatchEvent(new PointerEvent('pointerenter'));
+    time.dispatchEvent(new FocusEvent('focus'));
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+    expect(time.hasAttribute('aria-describedby')).toBe(false);
+
+    player.$set({ features: { toolbar: true } });
+    await tick();
+    expect(time.tabIndex).toBe(0);
+    time.dispatchEvent(new PointerEvent('pointerenter'));
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')?.textContent).toContain(
+      'Recording started',
+    );
+  });
+
+  it('shows when the recording started on hovering the time', async () => {
+    const player = await mountToolbar({ recordingTimeZone: 'Asia/Tokyo' });
+    const time = target.querySelector<HTMLElement>('[role="timer"]')!;
+    expect(time.tabIndex).toBe(0);
+    time.dispatchEvent(new PointerEvent('pointerenter'));
+    await tick();
+    const tooltip = target.querySelector('[role="tooltip"]')!;
+    expect(tooltip.textContent).toContain('Recording started');
+    expect(tooltip.textContent).toContain('Your local time');
+    expect(tooltip.textContent).toContain('Recorded user’s local time');
+    expect(tooltip.textContent).toContain('Asia/Tokyo');
+    // The recording starts at the first event, shown in each zone.
+    const startIn = (timeZone: string) =>
+      new Intl.DateTimeFormat(undefined, {
+        timeZone,
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        timeZoneName: 'short',
+      }).format(start);
+    const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(tooltip.textContent).toContain(startIn('Asia/Tokyo'));
+    expect(tooltip.textContent).toContain(startIn(viewerZone));
+    expect(time.getAttribute('aria-describedby')).toBe(tooltip.id);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+
+    const leave = (from: Element, to: Element | null) =>
+      from.dispatchEvent(
+        new PointerEvent('pointerleave', { relatedTarget: to }),
+      );
+    time.dispatchEvent(new PointerEvent('pointerenter'));
+    await tick();
+    const popup = target.querySelector('[role="tooltip"]')!;
+    leave(time, popup);
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).toBe(popup);
+    leave(popup, document.body);
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+    time.dispatchEvent(new PointerEvent('pointerenter'));
+    await tick();
+    leave(time, document.body);
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+
+    // Focus from a click does not keep it open; keyboard focus does.
+    time.dispatchEvent(new PointerEvent('pointerenter'));
+    time.dispatchEvent(new PointerEvent('pointerdown'));
+    time.focus();
+    await tick();
+    leave(time, document.body);
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+    // Clicking an already focused pill does not dispatch another focus event.
+    time.dispatchEvent(new PointerEvent('pointerdown'));
+    time.blur();
+    time.focus();
+    await tick();
+    leave(time, document.body);
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).not.toBeNull();
+    time.blur();
+
+    // Touch browsers dispatch pointerleave immediately after a tap.
+    time.blur();
+    time.dispatchEvent(
+      new PointerEvent('pointerenter', { pointerType: 'touch' }),
+    );
+    time.dispatchEvent(
+      new PointerEvent('pointerdown', { pointerType: 'touch' }),
+    );
+    time.focus();
+    await tick();
+    leave(time, document.body);
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).not.toBeNull();
+    time.blur();
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+
+    player.$set({ recordingTimeZone: 'America/New_York' });
+    time.dispatchEvent(new PointerEvent('pointerenter'));
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')!.textContent).toContain(
+      startIn('America/New_York'),
+    );
+    time.dispatchEvent(new PointerEvent('pointerleave'));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await tick();
+
+    player.$set({ recordingTimeZone: 'Not/AZone' });
+    time.dispatchEvent(new FocusEvent('focus'));
+    await tick();
+    const again = target.querySelector('[role="tooltip"]')!;
+    expect(again.textContent).toContain('Your local time');
+    expect(again.textContent).not.toContain('Recorded user’s local time');
+  });
+
+  it('shows a speed the host sets on the replay and steps from it', async () => {
+    const player = await mountToolbar();
+    player.getReplayer().setConfig({ speed: 4 });
+    await tick();
+    click('[aria-label="Playback speed"]');
+    await tick();
+    expect(target.querySelector('.rr-control-value')?.textContent).toBe(
+      '4.00×',
+    );
+    click('[aria-label="Increase playback speed"]');
+    await tick();
+    expect(player.getReplayer().config.speed).toBe(4.25);
+  });
+
+  it('moves the time popup when the host adds jump buttons while it is open', async () => {
+    const player = await mount({ features: { toolbar: true } });
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+    Object.defineProperty(root, 'clientWidth', { value: 1000 });
+    const time = target.querySelector<HTMLElement>('.rr-time-pill')!;
+    const pill = vi
+      .spyOn(time, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(200, 0, 80, 20));
+    time.focus();
+    await tick();
+    const popup = () => target.querySelector<HTMLElement>('[role="tooltip"]')!;
+    const before = popup().style.left;
+
+    // The jump buttons push the time to the right.
+    pill.mockReturnValue(new DOMRect(300, 0, 80, 20));
+    player.$set({ features: { toolbar: true, jump: {} } });
+    await tick();
+    await new Promise((resolve) => setTimeout(resolve));
+    await tick();
+    expect(popup().style.left).not.toBe(before);
+    time.blur();
+  });
+
+  it('keeps the time popup open after a pen tap', async () => {
+    await mountToolbar();
+    const time = target.querySelector<HTMLElement>('.rr-time-pill')!;
+    const popup = () => target.querySelector('[role="tooltip"]');
+    time.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'pen' }));
+    time.focus();
+    time.dispatchEvent(
+      new PointerEvent('pointerleave', {
+        pointerType: 'pen',
+        relatedTarget: document.body,
+      }),
+    );
+    await tick();
+    expect(popup()).not.toBeNull();
+    time.blur();
+  });
+
+  it('treats focus after a press that took no focus as keyboard focus', async () => {
+    await mountToolbar();
+    const time = target.querySelector<HTMLElement>('.rr-time-pill')!;
+    const popup = () => target.querySelector('[role="tooltip"]');
+    // A host handler kept this press from focusing the time.
+    time.dispatchEvent(
+      new PointerEvent('pointerdown', { pointerType: 'mouse' }),
+    );
+    time.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse' }));
+    time.focus();
+    time.dispatchEvent(
+      new PointerEvent('pointerenter', { pointerType: 'mouse' }),
+    );
+    time.dispatchEvent(
+      new PointerEvent('pointerleave', {
+        pointerType: 'mouse',
+        relatedTarget: document.body,
+      }),
+    );
+    await tick();
+    expect(popup()).not.toBeNull();
+    time.blur();
+  });
+
+  it('keeps the time popup open for a tap on the time a click focused', async () => {
+    await mountToolbar();
+    const time = target.querySelector<HTMLElement>('.rr-time-pill')!;
+    const popup = () => target.querySelector('[role="tooltip"]');
+    time.dispatchEvent(new PointerEvent('pointerenter'));
+    time.dispatchEvent(
+      new PointerEvent('pointerdown', { pointerType: 'mouse' }),
+    );
+    time.focus();
+    await tick();
+    expect(popup()).not.toBeNull();
+
+    // The tap fires no focus event, then a pointerleave right after it.
+    time.dispatchEvent(
+      new PointerEvent('pointerdown', { pointerType: 'touch' }),
+    );
+    time.dispatchEvent(
+      new PointerEvent('pointerleave', {
+        pointerType: 'touch',
+        relatedTarget: document.body,
+      }),
+    );
+    await tick();
+    expect(popup()).not.toBeNull();
+    time.blur();
+    await tick();
+    expect(popup()).toBeNull();
+  });
+
+  it('keeps the speed slider keys away from page shortcuts in a closed shadow root', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const inner = document.createElement('div');
+    shadow.append(inner);
+    const shadowPlayer = new Player({
+      target: inner,
+      props: {
+        events: recording(),
+        autoPlay: false,
+        features: { toolbar: true, jump: { keyboard: 'page' } },
+      },
+    });
+    try {
+      await tick();
+      vi.spyOn(
+        inner.querySelector<HTMLElement>('.rr-player')!,
+        'getBoundingClientRect',
+      ).mockReturnValue(new DOMRect(0, 0, 400, 360));
+      shadowPlayer.goto(0, false);
+      inner
+        .querySelector<HTMLButtonElement>('[aria-label="Playback speed"]')!
+        .click();
+      await tick();
+      const slider = inner.querySelector<HTMLInputElement>(
+        '[aria-label="Playback speed"][type="range"]',
+      )!;
+      // Browsers hide a closed root's internals from the page; happy-dom does
+      // not, so report the path the page would see once the key leaves it.
+      inner.addEventListener(
+        'keydown',
+        (event) =>
+          Object.defineProperty(event, 'composedPath', {
+            value: () => [
+              host,
+              document.body,
+              document.documentElement,
+              document,
+            ],
+          }),
+        { once: true },
+      );
+      slider.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowRight',
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      expect(shadowPlayer.getReplayer().getCurrentTime()).toBe(0);
+    } finally {
+      shadowPlayer.$destroy();
+      host.remove();
+    }
+  });
+
+  it('offers the JSON download and host links in a Download menu', async () => {
+    const blobs: Blob[] = [];
+    const create = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockImplementation((blob) => {
+        blobs.push(blob as Blob);
+        return 'blob:recording';
+      });
+    const revoke = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => {});
+    const names: string[] = [];
+    const hrefs: string[] = [];
+    const clickLink = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        names.push(this.download);
+        hrefs.push(this.getAttribute('href') ?? '');
+      });
+    const menu = () =>
+      target.querySelector('[role="dialog"][aria-label="Download"]');
+    const json = () =>
+      Array.from(menu()?.querySelectorAll('button') ?? []).find(
+        (button) => button.textContent === 'rrweb events (JSON)',
+      );
+    try {
+      let player = await mountToolbar();
+      expect(target.querySelector('[aria-label="Download"]')).toBeNull();
+      player.$destroy();
+      target.remove();
+
+      player = await mountToolbar({ features: { download: true } });
+      player.addEvent({
+        type: EventType.Custom,
+        timestamp: start + 12000,
+        data: { tag: 'late', payload: {} },
+      });
+      click('button[aria-label="Download"]');
+      await tick();
+      expect(names).toEqual([]);
+      expect(menu()?.querySelectorAll('li')).toHaveLength(1);
+      json()!.click();
+      expect(names).toEqual(['rrweb-2023-11-14T22-13-20-000Z.json']);
+      expect(hrefs).toEqual(['blob:recording']);
+      const saved = JSON.parse(await blobs[0].text()) as eventWithTime[];
+      expect(saved).toHaveLength(recording().length + 1);
+      expect(saved.at(-1)?.timestamp).toBe(start + 12000);
+      expect(blobs[0].type).toBe('application/json');
+
+      player.$set({
+        features: {
+          toolbar: true,
+          download: {
+            fileName: 'session-42.json',
+            links: [
+              {
+                label: 'Video (MP4)',
+                href: 'https://example.com/session-42.mp4',
+                description: 'Rendered on our servers',
+              },
+              { label: 'Unsafe', href: ' javascript:alert(1)' },
+            ],
+          },
+        },
+      });
+      await tick();
+      json()!.click();
+      expect(names.at(-1)).toBe('session-42.json');
+      const links = menu()!.querySelectorAll('a');
+      expect(links).toHaveLength(1);
+      expect(links[0].getAttribute('href')).toBe(
+        'https://example.com/session-42.mp4',
+      );
+      expect(links[0].target).toBe('_blank');
+      expect(links[0].rel).toBe('noopener noreferrer');
+      expect(links[0].textContent).toBe('Video (MP4)Rendered on our servers');
+
+      player.$set({
+        features: {
+          toolbar: true,
+          download: {
+            json: false,
+            links: [{ label: 'Screenshot', href: 'blob:screenshot' }],
+          },
+        },
+      });
+      await tick();
+      expect(json()).toBeUndefined();
+      expect(menu()!.querySelectorAll('a')).toHaveLength(1);
+
+      player.$set({
+        features: { toolbar: true, download: { json: false, links: [] } },
+      });
+      await tick();
+      expect(target.querySelector('button[aria-label="Download"]')).toBeNull();
+      player.$set({
+        features: { toolbar: true, download: true },
+        controls: { download: false },
+      });
+      await tick();
+      expect(target.querySelector('[aria-label="Download"]')).toBeNull();
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+      clickLink.mockRestore();
+    }
+  });
+
+  it('keeps the chosen speed when features change', async () => {
+    const player = await mount({ speedOption: [1, 2, 4] });
+    const active = () => target.querySelector('.rr-controller__btns .active');
+    [
+      ...target.querySelectorAll<HTMLButtonElement>(
+        '.rr-controller__btns button',
+      ),
+    ]
+      .find((button) => button.textContent?.trim() === '4x')!
+      .click();
+    await tick();
+    expect(active()?.textContent?.trim()).toBe('4x');
+    player.$set({ features: {} });
+    await tick();
+    expect(active()?.textContent?.trim()).toBe('4x');
+    expect(player.getReplayer().config.speed).toBe(4);
+  });
+
+  it('shows the replay speed when the toolbar is turned on later', async () => {
+    const player = await mount({ speed: 2, speedOption: [1, 2, 4] });
+    player.$set({ features: { toolbar: true } });
+    await tick();
+    click('[aria-label="Playback speed"]');
+    await tick();
+    expect(target.querySelector('.rr-control-value')?.textContent).toBe(
+      '2.00×',
+    );
+  });
+
+  it('hides toolbar timeline notes when the host turns captions off', async () => {
+    const player = await mountToolbar();
+    player.goto(2500, false);
+    await tick();
+    expect(target.querySelector('.rr-custom-event')).not.toBeNull();
+    player.$set({ showCaptions: false });
+    await tick();
+    expect(target.querySelector('.rr-custom-event')).toBeNull();
+    click('[aria-label="Replay settings"]');
+    await tick();
+    expect(
+      target.querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Annotations"]',
+      )!.checked,
+    ).toBe(false);
+  });
+
+  it('changes the replay speed and skip setting from the toolbar panels', async () => {
+    const player = await mountToolbar({ speedOption: [1, 2, 4] });
+    const replayer = player.getReplayer();
+    click('[aria-label="Playback speed"]');
+    await tick();
+    const slider = target.querySelector<HTMLInputElement>(
+      '[aria-label="Playback speed"][type="range"]',
+    )!;
+    // Any speed in the range is valid, so custom speed lists keep their ends.
+    expect(slider.step).toBe('any');
+    slider.value = '4';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    expect(replayer.config.speed).toBe(4);
+    expect(replayer.timer.speed).toBe(4);
+
+    click('[aria-label="Replay settings"]');
+    await tick();
+    const skip = () =>
+      target.querySelector<HTMLInputElement>(
+        '[role="switch"][aria-label="Skip inactive"]',
+      )!;
+    const before = replayer.config.skipInactive;
+    skip().click();
+    await tick();
+    expect(replayer.config.skipInactive).toBe(!before);
+    skip().click();
+    await tick();
+    expect(replayer.config.skipInactive).toBe(before);
+  });
+
+  it('shows the replay speed in the toolbar from the start', async () => {
+    await mountToolbar({ speed: 2 });
+    click('[aria-label="Playback speed"]');
+    await tick();
+    expect(target.querySelector('.rr-control-value')?.textContent).toBe(
+      '2.00×',
+    );
+  });
+
+  it('follows the host showCaptions when the toolbar starts with captions off', async () => {
+    const player = await mountToolbar({ showCaptions: false });
+    player.goto(2500, false);
+    await tick();
+    expect(target.querySelector('.rr-custom-event')).toBeNull();
+    player.$set({ showCaptions: true });
+    await tick();
+    expect(target.querySelector('.rr-custom-event')).not.toBeNull();
+    expect(target.querySelector('.rr-player__caption')).not.toBeNull();
+  });
+
+  it('keeps a panel open when it is pressed inside a closed shadow root', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const inner = document.createElement('div');
+    shadow.append(inner);
+    const shadowPlayer = new Player({
+      target: inner,
+      props: {
+        events: recording(),
+        autoPlay: false,
+        features: { toolbar: true },
+      },
+    });
+    try {
+      await tick();
+      inner
+        .querySelector<HTMLButtonElement>('[aria-label="Playback speed"]')!
+        .click();
+      await tick();
+      const preset = inner.querySelector<HTMLButtonElement>(
+        '[aria-label="2× speed"]',
+      )!;
+      // Browsers hide a closed root's internals from composedPath(), so the
+      // document sees only the host. happy-dom does not, so once the press
+      // has passed the panel, report the path the document would see.
+      const press = new PointerEvent('pointerdown', {
+        bubbles: true,
+        composed: true,
+      });
+      inner.addEventListener(
+        'pointerdown',
+        (event) =>
+          Object.defineProperty(event, 'composedPath', {
+            value: () => [
+              host,
+              document.body,
+              document.documentElement,
+              document,
+            ],
+          }),
+        { once: true },
+      );
+      expect(inner.querySelector('.rr-control-panel')).not.toBeNull();
+      preset.dispatchEvent(press);
+      await tick();
+      expect(inner.querySelector('.rr-control-panel')).not.toBeNull();
+    } finally {
+      shadowPlayer.$destroy();
+      host.remove();
+    }
+  });
+
+  it('ignores the result of a prefixed fullscreen request', async () => {
+    const player = await mount();
+    const element = target.querySelector<HTMLElement>('.rr-player')!;
+    Object.assign(element, {
+      requestFullscreen: undefined,
+      webkitRequestFullscreen: () => undefined,
+    });
+    expect(() => player.toggleFullscreen()).not.toThrow();
+  });
+
+  it('bounds ten-second skips and preserves playback state', async () => {
+    const player = await mountToolbar();
+    const position = () =>
+      target
+        .querySelector('[aria-label="Playback position"]')
+        ?.getAttribute('aria-valuenow');
+    click('[aria-label="Back 10 seconds"]');
+    await tick();
+    expect(position()).toBe('0');
+    click('[aria-label="Forward 10 seconds"]');
+    await tick();
+    expect(position()).toBe('10000');
+    expect(target.querySelector('[aria-label="Play"]')).not.toBeNull();
+    click('[aria-label="Forward 10 seconds"]');
+    await tick();
+    expect(position()).toBe('10000');
+    player.goto(1000, true);
+    click('[aria-label="Back 10 seconds"]');
+    await tick();
+    expect(position()).toBe('0');
+    expect(target.querySelector('[aria-label="Pause"]')).not.toBeNull();
+  });
+
+  it('disables ten-second skips during live playback', async () => {
+    const player = await mountToolbar();
+    const forward = target.querySelector<HTMLButtonElement>(
+      '[aria-label="Forward 10 seconds"]',
+    )!;
+    const back = target.querySelector<HTMLButtonElement>(
+      '[aria-label="Back 10 seconds"]',
+    )!;
+    expect(forward.disabled).toBe(false);
+    expect(back.disabled).toBe(false);
+    player.getReplayer().startLive();
+    await tick();
+    expect(forward.disabled).toBe(true);
+    expect(back.disabled).toBe(true);
+  });
+
+  it('pins a hover-open popup on click and supports custom speed presets', async () => {
+    const player = await mountToolbar({ speedOption: [1, 1.25, 3, 10] });
+    const trigger = target.querySelector<HTMLButtonElement>(
+      '[aria-label="Playback speed"]',
+    )!;
+    trigger.dispatchEvent(
+      new PointerEvent('pointerenter', { pointerType: 'mouse' }),
+    );
+    await tick();
+    const popup = target.querySelector<HTMLElement>(
+      '[role="dialog"][aria-label="Playback speed"]',
+    )!;
+    expect(popup).not.toBeNull();
+    trigger.click();
+    await tick();
+    expect(document.activeElement).toBe(popup);
+    const fractionalPreset = popup.querySelector<HTMLButtonElement>(
+      '[aria-label="1.25× speed"]',
+    )!;
+    expect(fractionalPreset.textContent?.trim()).toBe('1.25');
+    fractionalPreset.click();
+    await tick();
+    expect(player.getReplayer().config.speed).toBe(1.25);
+    click('[aria-label="10× speed"]');
+    await tick();
+    expect(player.getReplayer().config.speed).toBe(10);
+    trigger.click();
+    await tick();
+    expect(
+      target.querySelector('[role="dialog"][aria-label="Playback speed"]'),
+    ).toBeNull();
+  });
+
+  it('keeps a focused popup open on sibling hover and switches on click', async () => {
+    await mountToolbar();
+    const speedTrigger = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Playback speed"]',
+    )!;
+    const settingsTrigger = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="Replay settings"]',
+    )!;
+    const dialogs = () =>
+      Array.from(target.querySelectorAll('.rr-toolbar [role="dialog"]'));
+    const hover = (element: HTMLElement) => {
+      element.dispatchEvent(
+        new PointerEvent('pointerenter', { pointerType: 'mouse' }),
+      );
+    };
+
+    hover(speedTrigger);
+    await tick();
+    hover(settingsTrigger);
+    await tick();
+    expect(
+      dialogs().map((dialog) => dialog.getAttribute('aria-label')),
+    ).toEqual(['Replay settings']);
+
+    speedTrigger.click();
+    await tick();
+    const preset = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="2× speed"]',
+    )!;
+    preset.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    preset.focus();
+    hover(settingsTrigger);
+    await tick();
+    expect(
+      dialogs().map((dialog) => dialog.getAttribute('aria-label')),
+    ).toEqual(['Playback speed']);
+    expect(document.activeElement).toBe(preset);
+
+    settingsTrigger.click();
+    await tick();
+    expect(
+      dialogs().map((dialog) => dialog.getAttribute('aria-label')),
+    ).toEqual(['Replay settings']);
+    expect(document.activeElement).toBe(dialogs()[0]);
+  });
+
+  it('keeps speed controls available while skipping inactivity', async () => {
+    const player = await mountToolbar({ skipInactive: true });
+    click('button[aria-label="Playback speed"]');
+    await tick();
+    const dialog = target.querySelector(
+      '[role="dialog"][aria-label="Playback speed"]',
+    )!;
+    const range = dialog.querySelector<HTMLInputElement>(
+      'input[type="range"]',
+    )!;
+    const preset = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="2× speed"]',
+    )!;
+
+    const { speedService } = player.getReplayer();
+    speedService.send({ type: 'FAST_FORWARD', payload: { speed: 5 } });
+    await tick();
+    expect(range.disabled).toBe(false);
+    expect(preset.disabled).toBe(false);
+    preset.click();
+    await tick();
+    expect(preset.getAttribute('aria-pressed')).toBe('true');
+
+    const replayer = player.getReplayer();
+    replayer.play();
+    speedService.send({ type: 'FAST_FORWARD', payload: { speed: 5 } });
+    await tick();
+    dialog
+      .querySelector<HTMLButtonElement>('button[aria-label="1× speed"]')!
+      .click();
+    await tick();
+    expect(replayer.service.state.value).toBe('playing');
+    expect(replayer.config.speed).toBe(1);
+  });
   it('supports accessible keyboard seeking on the timeline slider', async () => {
     const player = await mount();
     player.goto(3000, false);
@@ -329,6 +2813,112 @@ describe('player annotations', () => {
     );
   });
 
+  it('reprojects the paused playhead and exact markers after earlier events arrive', async () => {
+    const input = (offset: number): eventWithTime => ({
+      type: EventType.IncrementalSnapshot,
+      timestamp: start + offset,
+      data: {
+        source: IncrementalSource.Input,
+        id: 1,
+        text: '',
+        isChecked: false,
+      },
+    });
+    const custom = (offset: number, tag: string): eventWithTime => ({
+      type: EventType.Custom,
+      timestamp: start + offset,
+      data: { tag, payload: {} },
+    });
+    const player = await mount({
+      events: [
+        recording()[0],
+        {
+          type: EventType.FullSnapshot,
+          timestamp: start + 9000,
+          data: {
+            node: {
+              id: 1,
+              type: NodeType.Document,
+              childNodes: [
+                {
+                  id: 2,
+                  type: NodeType.Element,
+                  tagName: 'html',
+                  attributes: {},
+                  childNodes: [],
+                },
+              ],
+            },
+            initialOffset: { left: 0, top: 0 },
+          },
+        },
+        input(12000),
+        input(13543),
+        timelineMarker(13543, 'Mark'),
+        custom(72000, 'End'),
+      ],
+      features: { timeline: { compressInactive: true } },
+    });
+    const replayer = player.getReplayer();
+    // Happy DOM does not expose the sandboxed iframe through frameElement.
+    Object.defineProperty(replayer.iframe.contentWindow, 'frameElement', {
+      value: replayer.iframe,
+    });
+    player.goto(13543, false);
+    await tick();
+
+    const progress = vi.fn();
+    player.addEventListener('ui-update-progress', progress);
+    replayer.addEvent(custom(-2000, 'Earlier start'));
+    replayer.addEvent(custom(5000, 'inactive period'));
+    replayer.addEvent(input(7000));
+    replayer.addEvent(input(10500));
+    replayer.addEvent(input(21000));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await tick();
+
+    const track = target.querySelector<HTMLElement>('.rr-progress')!;
+    const idle = track.querySelectorAll<HTMLElement>('.rr-inactive-period');
+    expect(idle).toHaveLength(1);
+    expect(parseFloat(idle[0].style.left)).toBeCloseTo(80);
+    expect(parseFloat(idle[0].style.width)).toBeCloseTo(20);
+    const playhead = track.querySelector<HTMLElement>('.rr-progress__handler')!;
+    const annotation = track.querySelector<HTMLElement>(
+      '.rr-custom-event-container',
+    )!;
+    const tag = track.querySelector<HTMLElement>(
+      '[title="inactive period"]:not(.rr-inactive-period)',
+    )!;
+    const markerPosition = (80 * 15543) / 23000;
+    expect(parseFloat(annotation.style.left)).toBeCloseTo(markerPosition, 6);
+    expect(parseFloat(tag.style.left)).toBeCloseTo((80 * 7000) / 23000, 6);
+    expect(parseFloat(playhead.style.left)).toBeCloseTo(markerPosition, 6);
+    expect(progress).toHaveBeenLastCalledWith({ payload: 15543 / 74000 });
+
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 1000, 12),
+    );
+    track.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, clientX: 900 }),
+    );
+    expect(replayer.getCurrentTime()).toBeCloseTo(48500, 6);
+    click('.rr-custom-event');
+    expect(replayer.getCurrentTime()).toBe(15543);
+  });
+
+  it('refreshes timeline metadata once for a synchronous batch from both append APIs', async () => {
+    const player = await mount();
+    const replayer = player.getReplayer();
+    const metadata = vi.spyOn(replayer, 'getMetaData');
+    player.addEvent(timelineMarker(15000, 'One'));
+    replayer.addEvent(timelineMarker(20000, 'Two'));
+    player.addEvent(timelineMarker(25000, 'Three'));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await tick();
+    expect(target.querySelectorAll('.rr-custom-event')).toHaveLength(4);
+    expect(metadata).toHaveBeenCalledTimes(1);
+  });
+
   async function expectPausedCaptionUpdate(
     addedEvent: eventWithTime,
     expectedCaption: string | null,
@@ -387,7 +2977,7 @@ describe('player annotations', () => {
   });
 
   it.each([false, true])(
-    'keeps unchanged playback ticks out of Player (captions: %s)',
+    'skips caption lookups while playback stays in the same caption (captions: %s)',
     async (showCaptions) => {
       vi.useFakeTimers({
         toFake: [
@@ -402,15 +2992,13 @@ describe('player annotations', () => {
       const player = await mount({ showCaptions });
       player.goto(2100, false);
       await tick();
-      const updates = vi.spyOn(player.$$, 'update');
       const lookups = vi.spyOn(annotations, 'getActiveCaption');
       player.play();
       lookups.mockClear();
       await vi.advanceTimersByTimeAsync(1000);
       await tick();
-      expect(updates).not.toHaveBeenCalled();
+      expect(player.getReplayer().getCurrentTime()).toBeGreaterThan(2100);
       expect(lookups).not.toHaveBeenCalled();
-      updates.mockRestore();
       lookups.mockRestore();
     },
   );
@@ -478,6 +3066,119 @@ describe('player annotations', () => {
     await vi.advanceTimersByTimeAsync(750);
     await tick();
     expect(target.querySelector('.rr-player__caption')).toBeNull();
+  });
+
+  const fakeFrames = () =>
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'Date',
+        'performance',
+      ],
+    });
+  const recordTimes = (player: Player) => {
+    const times: number[] = [];
+    player.addEventListener(
+      'ui-update-current-time',
+      ({ payload }: { payload: number }) => times.push(payload),
+    );
+    return times;
+  };
+
+  it.each([1, 8])(
+    'updates the controls about 30 times a second and pauses at the exact time (%s x)',
+    async (speed) => {
+      fakeFrames();
+      const player = await mount({ speed });
+      const times = recordTimes(player);
+      const onProgress = vi.fn();
+      player.addEventListener('ui-update-progress', onProgress);
+      const exact = () => player.getReplayer().getCurrentTime();
+      const frame = async () => {
+        vi.advanceTimersToNextFrame();
+        await tick();
+      };
+      player.play();
+      for (let i = 0; i < 60; i++) await frame();
+      expect(times.length).toBeGreaterThanOrEqual(25);
+      expect(times.length).toBeLessThanOrEqual(35);
+      expect(onProgress).toHaveBeenCalledTimes(times.length);
+
+      // Pause on a frame the controls skipped.
+      if (times.at(-1) === exact()) await frame();
+      expect(times.at(-1)).toBeLessThan(exact());
+      player.pause();
+      await tick();
+      expect(times.at(-1)).toBe(exact());
+      expect(onProgress).toHaveBeenLastCalledWith({ payload: exact() / 10000 });
+      expect(target.querySelector('.rr-timeline__time')?.textContent).toBe(
+        formatTime(exact()),
+      );
+
+      const play = vi.spyOn(player.getReplayer(), 'play');
+      player.play();
+      expect(play).toHaveBeenCalledWith(times.at(-1));
+    },
+  );
+
+  // One of these ends on a frame the controls skip.
+  it.each([6990, 7010])(
+    'shows the end of the recording before it finishes (%s ms)',
+    async (end) => {
+      fakeFrames();
+      const events = recording();
+      events.at(-1)!.timestamp = start + end;
+      const player = await mount({ events });
+      const times = recordTimes(player);
+      let shown: number | undefined;
+      player.addEventListener('finish', () => (shown = times.at(-1)));
+      player.goto(6965, true);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(shown).toBeGreaterThanOrEqual(end);
+    },
+  );
+
+  it('keeps the update rate when a range callback starts playback again', async () => {
+    fakeFrames();
+    const player = await mount();
+    const times = recordTimes(player);
+    const onEnd = vi.fn(() => player.goto(5000, true));
+    player.playRange(0, 64, false, onEnd);
+    await vi.advanceTimersByTimeAsync(1000);
+    await tick();
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(times.at(-1)).toBeGreaterThan(5500);
+    expect(times.length).toBeGreaterThanOrEqual(25);
+    expect(times.length).toBeLessThanOrEqual(38);
+  });
+
+  it('shows a seek while playback is stalled', async () => {
+    const player = await mount();
+    vi.spyOn(player.getReplayer(), 'isStalled').mockReturnValue(true);
+    const onTime = vi.fn();
+    player.addEventListener('ui-update-current-time', onTime);
+    player.play();
+    player.goto(4000);
+    await tick();
+    expect(onTime).toHaveBeenLastCalledWith({ payload: 4000 });
+    player.playRange(6000, 8000);
+    await tick();
+    expect(onTime).toHaveBeenLastCalledWith({ payload: 6000 });
+  });
+
+  it('shows the restart of a range that loops at the end of the recording', async () => {
+    fakeFrames();
+    const player = await mount();
+    const times = recordTimes(player);
+    player.playRange(9000, 10000, true);
+    await vi.advanceTimersByTimeAsync(1300);
+    await tick();
+    const restart = times.lastIndexOf(9000);
+    expect(times[restart - 1]).toBeGreaterThan(9900);
+    expect(times.at(-1)).toBeGreaterThan(9200);
   });
 
   it('agrees with seeking after appending a caption at a queued timestamp', async () => {
@@ -686,4 +3387,36 @@ describe('player annotations', () => {
     expect(target.querySelector('.rr-player__caption')).toBeNull();
     expect(target.querySelector('[title="annotation"]')).toBeNull();
   });
+});
+
+it('preserves the return value of existing progress subscriptions', async () => {
+  const player = await mount();
+  expect(
+    player.addEventListener('ui-update-progress', () => {}),
+  ).toBeUndefined();
+});
+
+it.each([
+  ['.rr-time-pill', '[role="tooltip"]'],
+  ['[aria-label="Playback speed"]', '.rr-control-panel'],
+])('positions %s inside a vertically scaled player', async (control, panel) => {
+  await mount({ features: { toolbar: true } });
+  const root = target.querySelector<HTMLElement>('.rr-player')!;
+  Object.defineProperties(root, {
+    offsetWidth: { value: 800 },
+    offsetHeight: { value: 400 },
+    clientWidth: { value: 800 },
+    clientHeight: { value: 400 },
+  });
+  vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 800, 200),
+  );
+  const trigger = target.querySelector<HTMLElement>(control)!;
+  vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(50, 150, 100, 20),
+  );
+  if (control === '.rr-time-pill') trigger.focus();
+  else trigger.click();
+  await tick();
+  expect(target.querySelector<HTMLElement>(panel)?.style.bottom).toBe('108px');
 });
