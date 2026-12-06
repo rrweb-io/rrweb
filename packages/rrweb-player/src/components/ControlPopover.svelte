@@ -18,6 +18,7 @@
   import { anchorPosition, observeAnchor } from './popover-position';
   import { flushSync, onMount } from 'svelte';
   import ControlIcon from './ControlIcon.svelte';
+  import { replayTookFocus } from './replay-focus';
 
   import type { PlayerIcons } from '../features';
   import type { Panel, PanelState } from './control-panel';
@@ -122,7 +123,9 @@
     const path = event.composedPath();
     if (!path.includes(trigger) && !path.includes(panel)) close();
   }
+  const fromReplay = replayTookFocus();
   function closeOnBlur(event: FocusEvent) {
+    if (fromReplay(event)) return;
     const next = event.relatedTarget;
     if (
       !(next instanceof Node) ||
