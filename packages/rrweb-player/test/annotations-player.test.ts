@@ -2067,9 +2067,7 @@ describe('player annotations', () => {
     await tick();
     click('[aria-label="Playback speed"]');
     await tick();
-    expect(target.querySelector('.rr-control-value')?.textContent).toBe(
-      '4.00×',
-    );
+    expect(target.querySelector('.rr-control-value')?.textContent).toBe('4×');
     click('[aria-label="Increase playback speed"]');
     await tick();
     expect(player.getReplayer().config.speed).toBe(4.25);
@@ -2352,15 +2350,22 @@ describe('player annotations', () => {
     expect(player.getReplayer().config.speed).toBe(4);
   });
 
+  it('marks the replay speed in the classic controls', async () => {
+    // A slower preset first in the list does not change the starting speed.
+    const player = await mount({ speedOption: [0.25, 1, 2] });
+    expect(
+      target.querySelector('.rr-controller__btns .active')?.textContent?.trim(),
+    ).toBe('1x');
+    expect(player.getReplayer().config.speed).toBe(1);
+  });
+
   it('shows the replay speed when the toolbar is turned on later', async () => {
     const player = await mount({ speed: 2, speedOption: [1, 2, 4] });
     player.$set({ features: { toolbar: true } });
     await tick();
     click('[aria-label="Playback speed"]');
     await tick();
-    expect(target.querySelector('.rr-control-value')?.textContent).toBe(
-      '2.00×',
-    );
+    expect(target.querySelector('.rr-control-value')?.textContent).toBe('2×');
   });
 
   it('hides toolbar timeline notes when the host turns captions off', async () => {
@@ -2381,7 +2386,7 @@ describe('player annotations', () => {
   });
 
   it('changes the replay speed and skip setting from the toolbar panels', async () => {
-    const player = await mountToolbar({ speedOption: [1, 2, 4] });
+    const player = await mountToolbar({ speedOption: [0.25, 1, 4] });
     const replayer = player.getReplayer();
     click('[aria-label="Playback speed"]');
     await tick();
@@ -2390,11 +2395,21 @@ describe('player annotations', () => {
     )!;
     // Any speed in the range is valid, so custom speed lists keep their ends.
     expect(slider.step).toBe('any');
-    slider.value = '4';
-    slider.dispatchEvent(new Event('input', { bubbles: true }));
-    await tick();
+    const slide = async (position: string) => {
+      slider.value = position;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+    };
+    // On the log scale 1× sits halfway between 0.25× and 4×.
+    await slide(String((Number(slider.min) + Number(slider.max)) / 2));
+    expect(replayer.config.speed).toBe(1);
+    // Screen readers announce the speed, not the log-scale position.
+    expect(slider.getAttribute('aria-valuetext')).toBe('1 times');
+    await slide(slider.max);
     expect(replayer.config.speed).toBe(4);
     expect(replayer.timer.speed).toBe(4);
+    await slide(slider.min);
+    expect(replayer.config.speed).toBe(0.25);
 
     click('[aria-label="Replay settings"]');
     await tick();
@@ -2415,9 +2430,7 @@ describe('player annotations', () => {
     await mountToolbar({ speed: 2 });
     click('[aria-label="Playback speed"]');
     await tick();
-    expect(target.querySelector('.rr-control-value')?.textContent).toBe(
-      '2.00×',
-    );
+    expect(target.querySelector('.rr-control-value')?.textContent).toBe('2×');
   });
 
   it('follows the host showCaptions when the toolbar starts with captions off', async () => {
@@ -2552,7 +2565,11 @@ describe('player annotations', () => {
     const fractionalPreset = popup.querySelector<HTMLButtonElement>(
       '[aria-label="1.25× speed"]',
     )!;
-    expect(fractionalPreset.textContent?.trim()).toBe('1.25');
+    expect(fractionalPreset.textContent?.trim()).toBe('1.25×');
+    // Whole speeds drop the decimal point, as speeds are written.
+    expect(
+      popup.querySelector('[aria-label="10× speed"]')?.textContent?.trim(),
+    ).toBe('10×');
     fractionalPreset.click();
     await tick();
     expect(player.getReplayer().config.speed).toBe(1.25);
