@@ -1,3 +1,16 @@
+<script context="module" lang="ts">
+  import { pathMatches } from '../timeline-hit';
+  const CONTAINER = 'rr-custom-event-container';
+
+  export function markersHandle(event: Event): boolean {
+    return pathMatches(event, '.rr-custom-event-container');
+  }
+
+  export function markerAt(element: Element): boolean {
+    return element.closest(`.${CONTAINER}`) !== null;
+  }
+</script>
+
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
 
