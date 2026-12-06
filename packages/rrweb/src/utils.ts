@@ -131,22 +131,8 @@ export function hookSetter<T>(
 export function getWindowScroll(win: Window) {
   const doc = win.document;
   return {
-    left: doc.scrollingElement
-      ? doc.scrollingElement.scrollLeft
-      : win.pageXOffset !== undefined
-      ? win.pageXOffset
-      : doc.documentElement.scrollLeft ||
-        (doc?.body && dom.parentElement(doc.body)?.scrollLeft) ||
-        doc?.body?.scrollLeft ||
-        0,
-    top: doc.scrollingElement
-      ? doc.scrollingElement.scrollTop
-      : win.pageYOffset !== undefined
-      ? win.pageYOffset
-      : doc?.documentElement.scrollTop ||
-        (doc?.body && dom.parentElement(doc.body)?.scrollTop) ||
-        doc?.body?.scrollTop ||
-        0,
+    left: doc.scrollingElement?.scrollLeft ?? win.scrollX,
+    top: doc.scrollingElement?.scrollTop ?? win.scrollY,
   };
 }
 
