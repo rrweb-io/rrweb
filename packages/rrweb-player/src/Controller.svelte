@@ -29,6 +29,8 @@
 
 <script lang="ts">
   import type { playerMetaData } from '@rrweb/types';
+  import { MouseInteractions } from '@rrweb/types';
+  import { provideReplayFocus } from './components/replay-focus';
   import type { Replayer, SpeedMachineState } from '@rrweb/replay';
   import {
     onMount,
@@ -347,6 +349,7 @@
   const CUSTOM_EVENTS = 'builtin:custom-events';
   const hostKind = (name: string) => `host:${name}`;
   $: kinds = (markerSetting.kind === 'on' ? markerSetting.option.kinds : undefined) ?? {};
+  $: markerPlacement = markerSetting.kind === 'on' ? markerSetting.option.placement : undefined;
   /** Unknown and omitted kinds both use Notes. */
   type MarkerClass =
     | { kind: 'unclassified' }
@@ -379,13 +382,13 @@
   $: allMarkers = [
     ...timeline.markers.flatMap((marker) => marker.kind === 'annotation' ? [{
       kind: NOTES,
-      marker: { id: marker.id, source: 'recorded', timeOffset: marker.timestamp - timeline.start, text: marker.text } as DisplayTimelineMarker,
+      marker: { id: marker.id, source: 'recorded', timeOffset: marker.timestamp - timeline.start, text: marker.text, placement: markerPlacement } as DisplayTimelineMarker,
     }] : []),
     ...(markerSetting.kind === 'on' ? timeline.markers : []).flatMap((marker) => marker.kind === 'custom-event' ? [{
       kind: CUSTOM_EVENTS,
       marker: {
         id: marker.id, source: 'recorded', timeOffset: marker.timestamp - timeline.start,
-        label: 'Custom event', text: marker.tag, color: tags[marker.tag],
+        label: 'Custom event', text: marker.tag, color: tags[marker.tag], placement: markerPlacement,
       } as DisplayTimelineMarker,
     }] : []),
     ...timelineMarkers.map((marker) => {
@@ -400,7 +403,7 @@
           label: marker.label ?? declared?.label,
           color: marker.color ?? declared?.color,
           display: declared?.display,
-          placement: declared?.placement,
+          placement: declared?.placement ?? markerPlacement,
         } as DisplayTimelineMarker,
       };
     }),
@@ -1422,7 +1425,24 @@
     if (replayer.setConfig === observedSetConfig) replayer.setConfig = setConfig;
   });
 
+  // The replay announces a recorded focus just before it moves focus, and
+  // moves it only with triggerFocus on and a target that can take it.
+  let replayFocusMoving = false;
+  provideReplayFocus(() => replayFocusMoving);
+  function noteReplayFocus(payload: unknown) {
+    const { type, target } = payload as { type: MouseInteractions; target: Node };
+    if (
+      type !== MouseInteractions.Focus ||
+      !replayer.config.triggerFocus ||
+      typeof (target as HTMLElement).focus !== 'function'
+    )
+      return;
+    replayFocusMoving = true;
+    queueMicrotask(() => (replayFocusMoving = false));
+  }
+
   onMount(() => {
+    replayer.on('mouse-interaction', noteReplayFocus);
     replayer.on('annotation', handleAnnotation);
     replayer.on('event-cast', detectAnnotation);
     replayer.on('start', restoreCaptionOnSeek);
@@ -1469,7 +1489,10 @@
     }
   });
 
-  onDestroy(() => register(undefined));
+  onDestroy(() => {
+    replayer.off('mouse-interaction', noteReplayFocus);
+    register(undefined);
+  });
 
   onDestroy(() => {
     captionUpdatePending = false;

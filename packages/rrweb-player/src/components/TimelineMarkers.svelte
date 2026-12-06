@@ -9,6 +9,7 @@
   import RangeMarker from './RangeMarker.svelte';
   import { POINT_HANDLE_OFFSET_PX, POINT_HANDLE_WIDTH_PX, type MarkerEdge } from './MarkerHandles.svelte';
   import MarkerPanel from './MarkerPanel.svelte';
+  import { replayTookFocus } from './replay-focus';
   import { overHoverPanel } from './popover-position';
   import { groupTimelineMarkers, markerKey, stackTicks, stackWidth, ticksShown } from '../timeline-markers';
   import SeekPreview from './SeekPreview.svelte';
@@ -345,7 +346,8 @@
     focus = { kind: 'marker', key };
     lead = 'focus';
   }
-  function blurMarker(key: string) {
+  function blurMarker(event: FocusEvent, key: string) {
+    if (fromReplay(event)) return;
     if (focus.kind !== 'none' && focus.key === key) focus = { kind: 'none' };
   }
   function clearPreviews() {
@@ -486,13 +488,42 @@
       state = { kind: 'list', key: shown.key, members: membersOf(target.markers) };
     }
   }
-  function onFocusout(event: FocusEvent) {
-    const next = event.relatedTarget;
-    if (state.kind === 'list' && !(next instanceof Node && layer.contains(next))) {
-      state = { kind: 'preview' };
-      clearPreviews();
-    }
+  const fromReplay = replayTookFocus();
+  // A list closes when focus leaves it. Focus the replay takes leaves no
+  // focusout to close on, so that list closes on the next press elsewhere.
+  let listDismissal: { kind: 'focus-leaves' } | { kind: 'outside-press' } = {
+    kind: 'focus-leaves',
+  };
+  function dismissList() {
+    listDismissal = { kind: 'focus-leaves' };
+    state = { kind: 'preview' };
+    clearPreviews();
   }
+  function onFocusout(event: FocusEvent) {
+    if (state.kind !== 'list') return;
+    if (fromReplay(event)) {
+      listDismissal = { kind: 'outside-press' };
+      return;
+    }
+    const next = event.relatedTarget;
+    if (!(next instanceof Node && layer.contains(next))) dismissList();
+  }
+  // Set by presses on the layer. Inside a closed shadow root the document
+  // cannot see where a press landed, so it checks this instead.
+  let insidePress: Event | undefined;
+  onMount(() => {
+    const doc = layer.ownerDocument;
+    const outside = (event: PointerEvent) => {
+      if (
+        state.kind === 'list' &&
+        listDismissal.kind === 'outside-press' &&
+        event !== insidePress
+      )
+        dismissList();
+    };
+    doc.addEventListener('pointerdown', outside);
+    return () => doc.removeEventListener('pointerdown', outside);
+  });
 
   // Capture on the stable layer so regrouping markers during a drag keeps pointer events
   // flowing.
@@ -760,6 +791,7 @@
   on:keydown={onKeydown}
   on:focusin={onFocusin}
   on:focusout={onFocusout}
+  on:pointerdown|capture={(event) => (insidePress = event)}
 >
   {#if creatable && trackLabel === undefined}
     <div
@@ -810,7 +842,7 @@
             on:mouseenter={(event) => enter(markerKey(group.markers[0]), event)}
             on:mouseleave={(event) => leave(markerKey(group.markers[0]), event)}
             on:focus={() => focusMarker(markerKey(group.markers[0]))}
-            on:blur={() => blurMarker(markerKey(group.markers[0]))}
+            on:blur={(event) => blurMarker(event, markerKey(group.markers[0]))}
           />
         {/if}
       {/each}
@@ -834,7 +866,7 @@
           on:mouseenter={(event) => enter(markerKey(marker), event)}
           on:mouseleave={(event) => leave(markerKey(marker), event)}
           on:focus={() => focusMarker(markerKey(marker))}
-          on:blur={() => blurMarker(markerKey(marker))}
+          on:blur={(event) => blurMarker(event, markerKey(marker))}
           on:grab={({ detail }) => startAdjust(marker, detail.part, detail.event)}
         />
       {/each}
@@ -889,7 +921,7 @@
         on:mouseenter={(event) => enter(markerKey(group.markers[0]), event)}
         on:mouseleave={(event) => leave(markerKey(group.markers[0]), event)}
         on:focus={() => focusMarker(markerKey(group.markers[0]))}
-        on:blur={() => blurMarker(markerKey(group.markers[0]))}
+        on:blur={(event) => blurMarker(event, markerKey(group.markers[0]))}
       />
     {/if}
   {/each}

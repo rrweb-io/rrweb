@@ -3319,6 +3319,48 @@ describe('marker kinds', () => {
     expect(room()).toBe('0px');
   });
 
+  it('place point markers without a kind placement where markers.placement says', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    await mount({
+      features: {
+        timeline: {
+          markers: {
+            placement: 'track' as const,
+            kinds: {
+              pageview: { label: 'Page views' },
+              error: { label: 'Errors', placement: 'above' as const },
+            },
+            items: [
+              { id: 'p1', kind: 'pageview', timeOffset: 4000, text: '/home' },
+              { id: 'e1', kind: 'error', timeOffset: 6000, text: 'TypeError' },
+              { id: 'n1', timeOffset: 8000, text: 'Plain note' },
+            ],
+          },
+        },
+      },
+    });
+    const placementOf = (label: string) =>
+      [
+        ...target.querySelector(`[aria-label^="${label}. "]`)!.parentElement!
+          .classList,
+      ].find((name) => name.startsWith('rr-custom-event-container--'));
+    expect(placementOf('Timeline marker: Plain note')).toBe(
+      'rr-custom-event-container--track',
+    );
+    expect(placementOf('Page views: /home')).toBe(
+      'rr-custom-event-container--track',
+    );
+    expect(placementOf('Timeline marker: Recorded')).toBe(
+      'rr-custom-event-container--track',
+    );
+    expect(placementOf('Custom event: end')).toBe(
+      'rr-custom-event-container--track',
+    );
+    expect(placementOf('Errors: TypeError')).toBe(
+      'rr-custom-event-container--above',
+    );
+  });
+
   it('offer a switch per kind, the host kinds first, with hidden kinds off', async () => {
     await mountKinds();
     target

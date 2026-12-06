@@ -712,6 +712,9 @@ graph and the seek preview, which cover them while they show. Markers stack
 only with others in the same place. A point in the first range row keeps its
 spot there, and a range that would cover it takes a row below.
 
+`features.timeline.markers.placement` takes the same values and places every
+point marker whose kind sets no `placement`, including Notes and Custom events.
+
 `hidden: true` starts a kind switched off in the toolbar; without the toolbar
 every kind shows. Markers without a known kind, and recorded notes, are Notes,
 and recorded custom events are Custom events. The switches for each kind show

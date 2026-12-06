@@ -1,5 +1,6 @@
 <script lang="ts">
   import TrashIcon from './TrashIcon.svelte';
+  import { replayTookFocus } from './replay-focus';
   import EditIcon from './EditIcon.svelte';
   import CheckIcon from './CheckIcon.svelte';
   import { createEventDispatcher, flushSync } from 'svelte';
@@ -85,8 +86,11 @@
   }
   const isEditing = (item: DisplayTimelineMarker, current: typeof editing) =>
     current.kind === 'editing' && current.key === markerKey(item);
+  const fromReplay = replayTookFocus();
   // Focus moving between the field and its checkmark stays in the edit.
   function leaveRow(event: FocusEvent, item: DisplayTimelineMarker) {
+    // The draft stays when the replay takes focus; the viewer taps back in.
+    if (fromReplay(event)) return;
     const row = event.currentTarget as HTMLElement;
     if (!(event.relatedTarget instanceof Node && row.contains(event.relatedTarget)))
       finishEditing(item, true, 'blur');

@@ -76,6 +76,13 @@ export type PlayerFeatures = {
       /** The host's markers. Replace them with `setTimelineMarkers()`. */
       items?: readonly TimelineMarker[];
       /**
+       * Where point markers sit when their kind sets no `placement`, including
+       * notes and custom events from the recording. Takes the same values as a
+       * kind's `placement`. With `ranges`, those markers get a row below the
+       * track even when there are no range markers. Defaults to `below`.
+       */
+      placement?: TimelineMarkerKind['placement'];
+      /**
        * The ID of the host marker to highlight, or null. It stands taller.
        * Change it with `setActiveTimelineMarker()`.
        */
