@@ -1,8 +1,38 @@
+import type { activityGraph } from './activity-graph';
+import type { markers } from './markers';
+import type PlayerToolbar from './components/PlayerToolbar.svelte';
 import type { eventWithTime } from '@rrweb/types';
 import type { Replayer, playerConfig } from '@rrweb/replay';
 import type { Mirror } from 'rrweb-snapshot';
 
+import type {
+  PlayerControls,
+  PlayerFeatures,
+  PlayerIcons,
+  JumpEvent,
+  TimelineMarker,
+} from './features';
+
+export type {
+  TimelineMarker,
+  TimelineMarkerKind,
+  TimelineMarkerRemoval,
+  TimelineMarkerSelection,
+  TimelineMarkerChange,
+  TimelineSelection,
+  TimelineSelectionTrack,
+} from './features';
+
+export type PlayerModules = {
+  toolbar?: typeof PlayerToolbar;
+  activityGraph?: typeof activityGraph;
+  /** Timeline markers and selection. */
+  markers?: typeof markers;
+};
+
 export type RRwebPlayerOptions = {
+  /** Feature implementations imported by the host. */
+  modules?: PlayerModules;
   target: HTMLElement;
   props: {
     /**
@@ -10,6 +40,29 @@ export type RRwebPlayerOptions = {
      * @default `[]`
      */
     events: eventWithTime[];
+    /**
+     * Opt-in player features. Every feature is off unless set.
+     * @defaultValue `{}`
+     */
+    features?: PlayerFeatures;
+    /**
+     * Toolbar controls to leave out, for example `{ speed: false }`. Applies
+     * only with `features.toolbar`.
+     * @defaultValue `{}`
+     */
+    controls?: PlayerControls;
+    /**
+     * Replacement toolbar icons. Each function returns an SVG element for
+     * the named control. Applies only with `features.toolbar`.
+     * @defaultValue `{}`
+     */
+    icons?: PlayerIcons;
+    /**
+     * The recorded user's IANA time zone, such as `'America/New_York'`. With
+     * the toolbar, hovering or focusing the time shows when the recording
+     * started in the viewer's local time, and in this time zone when set.
+     */
+    recordingTimeZone?: string;
     /**
      * The width of the replayer
      * @defaultValue `1024`
@@ -30,6 +83,18 @@ export type RRwebPlayerOptions = {
      * @defaultValue `true`
      */
     autoPlay?: boolean;
+    /**
+     * Whether a click on the replay plays or pauses it, with or without the
+     * controller. A drag does not count as a click.
+     * @defaultValue `false`
+     */
+    clickToPlay?: boolean;
+    /**
+     * Shows Play over a paused replay on hover or touch screens. During
+     * playback it shows Pause when the controller's playback button is hidden.
+     * @defaultValue `false`
+     */
+    showPlayOverlay?: boolean;
     /**
      * The default speed to play at
      * @defaultValue `1`
@@ -57,6 +122,7 @@ export type RRwebPlayerOptions = {
     tags?: Record<string, string>;
     /**
      * Color of timeline marker annotations, as a valid CSS color string.
+     * `features.timeline.markers.color` takes precedence.
      * @defaultValue `rgb(73, 80, 246)`
      */
     timelineMarkerColor?: string;
@@ -69,10 +135,16 @@ export type RRwebPlayerOptions = {
 };
 
 export type RRwebPlayerExpose = {
-  addEventListener: (
-    event: string,
-    handler: (params: unknown) => unknown,
-  ) => void;
+  /** Jump back or forward by `features.jump.seconds` (default 10). */
+  jump: (direction: 'back' | 'forward') => void;
+  /** Replace all external markers. Pass [] to remove them. Invalid input throws atomically. */
+  setTimelineMarkers: (markers: readonly TimelineMarker[]) => void;
+  /** Set the active external ID; does not seek or change playback. */
+  setActiveTimelineMarker: (id: string | null) => void;
+  addEventListener: {
+    (event: 'ui-jump', handler: (detail: JumpEvent) => unknown): () => void;
+    (event: string, handler: (detail: unknown) => unknown): void;
+  };
   addEvent: (event: eventWithTime) => void;
   getMetaData: Replayer['getMetaData'];
   getReplayer: () => Replayer;
@@ -83,7 +155,21 @@ export type RRwebPlayerExpose = {
   toggleSkipInactive: () => void;
   toggleFullscreen: () => void;
   triggerResize: () => void;
-  $set: (options: { width: number; height: number }) => void;
+  $set: (
+    options: Partial<
+      Pick<
+        RRwebPlayerOptions['props'],
+        | 'width'
+        | 'height'
+        | 'features'
+        | 'clickToPlay'
+        | 'showPlayOverlay'
+        | 'controls'
+        | 'icons'
+        | 'recordingTimeZone'
+      >
+    >,
+  ) => void;
   play: () => void;
   pause: () => void;
   goto: (timeOffset: number, play?: boolean) => void;
