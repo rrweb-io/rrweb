@@ -147,7 +147,7 @@
   .rr-custom-event__more {
     flex: none;
     margin-left: 1px;
-    color: #11103e;
+    color: var(--rr-text, #11103e);
     font-size: 10px;
     font-weight: 700;
     line-height: 10px;

@@ -321,6 +321,11 @@ async function markers(browser, name) {
       ),
     [3, 3],
   );
+  // Without the toolbar the stack count keeps its dark color.
+  assert.equal(
+    await page.locator('.rr-custom-event__more').first().evaluate((count) => getComputedStyle(count).color),
+    'rgb(17, 16, 62)',
+  );
   const wideCount = await page.locator('.rr-custom-event').count();
   assert.equal(
     await page.locator('.rr-custom-event').evaluateAll((buttons) =>
@@ -1033,6 +1038,18 @@ async function chapterTheme(browser, path) {
   assert.ok(contrast(parseColor(colors.title), parseColor(colors.box)) >= 4.5, `${path}: chapter title ${colors.title} on ${colors.box} is hard to read`);
   await page.close();
 }
+// On a dark toolbar the stack count takes the text color, so it stays readable.
+async function stackCountTheme(browser) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await page.goto(`http://127.0.0.1:${server.address().port}/chapters-dark`);
+  await page.locator('.rr-timeline-markers__chapter').first().waitFor();
+  await page.evaluate(() => player.setTimelineMarkers(['a', 'b', 'c', 'd'].map((id) => ({ id, timeOffset: 7000, text: id }))));
+  assert.equal(
+    await page.locator('.rr-custom-event__more').evaluate((count) => getComputedStyle(count).color),
+    'rgb(238, 238, 238)',
+  );
+  await page.close();
+}
 function rowLayout(panel, match) {
   const box = panel.getBoundingClientRect();
   const rows = [...panel.querySelectorAll('.rr-custom-event__row')];
@@ -1274,6 +1291,7 @@ async function chapters(browser) {
   console.log('  chapters: segments under the graph, the current one in the toolbar, its list, Delete.');
   await chapterTheme(browser, '/chapters');
   await chapterTheme(browser, '/chapters-dark');
+  await stackCountTheme(browser);
   await manyChapters(browser);
   await graphOverAboveMarkers(browser);
   console.log('  chapters readable on the light and dark themes; titles above the track, short ones left out.');
