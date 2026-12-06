@@ -325,6 +325,11 @@
     cursor: pointer;
   }
   .rr-custom-event__action:hover { background: rgba(255, 255, 255, 0.14); opacity: 1; }
+  .rr-custom-event__choice:focus-visible,
+  .rr-custom-event__action:focus-visible {
+    outline: 2px solid var(--rr-focus, rgb(73, 80, 246));
+    outline-offset: -2px;
+  }
   /* Room for the field beside the checkmark and trash can, within the
      panel's width limit and its 4px padding. */
   .rr-custom-event__row--editing {
@@ -344,5 +349,5 @@
     font-size: 13px;
     line-height: 18px;
   }
-  .rr-custom-event__field:focus-visible { outline: 2px solid rgb(73, 80, 246); outline-offset: 1px; }
+  .rr-custom-event__field:focus-visible { outline: 2px solid var(--rr-focus, rgb(73, 80, 246)); outline-offset: 1px; }
 </style>

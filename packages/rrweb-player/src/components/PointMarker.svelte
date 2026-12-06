@@ -127,10 +127,9 @@
     background: transparent;
     cursor: pointer;
     font: inherit;
-    overflow: hidden;
   }
   .rr-custom-event:focus-visible {
-    outline: 2px solid rgb(73, 80, 246);
+    outline: 2px solid var(--rr-focus, rgb(73, 80, 246));
     outline-offset: 2px;
     border-radius: 3px;
   }
