@@ -3,4 +3,4 @@
 "@rrweb/record": patch
 ---
 
-fix style attribute diffing under a strict CSP (`style-src-attr 'none'`): the previous style value is now parsed via CSSOM instead of `setAttribute('style')`, which was blocked by the CSP, caused a violation report for every inline style mutation and meant removed style properties were not recorded
+Fix mutation style diffing under a strict Content Security Policy (`style-src-attr 'none'`): using CSSOM (`elem.style.cssText`) instead of `setAttribute('style')` works around it. The previous `unattachedDoc` workaround from #846 no longer works so remove it. Fixes newer regression reports in #816 
