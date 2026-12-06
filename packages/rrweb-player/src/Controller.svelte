@@ -29,6 +29,8 @@
 
 <script lang="ts">
   import type { playerMetaData } from '@rrweb/types';
+  import { MouseInteractions } from '@rrweb/types';
+  import { provideReplayFocus } from './components/replay-focus';
   import type { Replayer, SpeedMachineState } from '@rrweb/replay';
   import {
     onMount,
@@ -775,7 +777,24 @@
     if (replayer.setConfig === observedSetConfig) replayer.setConfig = setConfig;
   });
 
+  // The replay announces a recorded focus just before it moves focus, and
+  // moves it only with triggerFocus on and a target that can take it.
+  let replayFocusMoving = false;
+  provideReplayFocus(() => replayFocusMoving);
+  function noteReplayFocus(payload: unknown) {
+    const { type, target } = payload as { type: MouseInteractions; target: Node };
+    if (
+      type !== MouseInteractions.Focus ||
+      !replayer.config.triggerFocus ||
+      typeof (target as HTMLElement).focus !== 'function'
+    )
+      return;
+    replayFocusMoving = true;
+    queueMicrotask(() => (replayFocusMoving = false));
+  }
+
   onMount(() => {
+    replayer.on('mouse-interaction', noteReplayFocus);
     replayer.on('annotation', handleAnnotation);
     replayer.on('event-cast', detectAnnotation);
     replayer.on('start', restoreCaptionOnSeek);
@@ -824,7 +843,10 @@
     }
   });
 
-  onDestroy(() => register(undefined));
+  onDestroy(() => {
+    replayer.off('mouse-interaction', noteReplayFocus);
+    register(undefined);
+  });
 
   onDestroy(() => {
     captionUpdatePending = false;

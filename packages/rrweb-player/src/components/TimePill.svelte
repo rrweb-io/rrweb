@@ -34,6 +34,7 @@
 <script lang="ts">
   import { anchorPosition, observeAnchor } from './popover-position';
   import { onMount } from 'svelte';
+  import { replayTookFocus } from './replay-focus';
   import { formatTime } from '../utils';
 
   export let currentTime: number;
@@ -59,9 +60,12 @@
 
   let trigger: HTMLElement;
   // Touch and keyboard users can keep reading the popup until focus leaves.
+  // Focus the replay takes leaves it open until the next press elsewhere.
   let popup:
     | { kind: 'closed' }
-    | { kind: 'open'; until: 'pointer-leaves' | 'blur' } = { kind: 'closed' };
+    | { kind: 'open'; until: 'pointer-leaves' | 'blur' | 'outside-press' } = {
+    kind: 'closed',
+  };
   $: open = popup.kind === 'open';
   // Remember the initiating pointer through focus so a tap can keep the popup open.
   let press: 'none' | 'hover-pointer' | 'direct-pointer' = 'none';
@@ -86,7 +90,7 @@
   function show(until: 'pointer-leaves' | 'blur') {
     if (!hasStart) return;
     position();
-    if (popup.kind === 'open' && popup.until === 'blur') return;
+    if (popup.kind === 'open' && popup.until !== 'pointer-leaves') return;
     popup = { kind: 'open', until };
   }
   // Closes at once, unless the pointer moves between the time and the popup.
@@ -103,6 +107,7 @@
       popup = { kind: 'closed' };
   }
   function pressTime(event: PointerEvent) {
+    insidePress = event;
     press =
       event.pointerType === 'touch' || event.pointerType === 'pen'
         ? 'direct-pointer'
@@ -115,13 +120,25 @@
   function observe(_node: HTMLElement) {
     return observeAnchor(container, trigger, position);
   }
+  const fromReplay = replayTookFocus();
+  // Set by presses on the time or popup. Inside a closed shadow root the
+  // document cannot see where a press landed, so it checks this instead.
+  let insidePress: Event | undefined;
   onMount(() => {
     const doc = trigger.ownerDocument;
     const close = (event: KeyboardEvent) => {
       if (open && event.key === 'Escape') popup = { kind: 'closed' };
     };
+    const outside = (event: PointerEvent) => {
+      if (popup.kind === 'open' && popup.until === 'outside-press' && event !== insidePress)
+        popup = { kind: 'closed' };
+    };
     doc.addEventListener('keydown', close);
-    return () => doc.removeEventListener('keydown', close);
+    doc.addEventListener('pointerdown', outside);
+    return () => {
+      doc.removeEventListener('keydown', close);
+      doc.removeEventListener('pointerdown', outside);
+    };
   });
 </script>
 
@@ -143,8 +160,13 @@
     show(press === 'hover-pointer' ? 'pointer-leaves' : 'blur');
     press = 'none';
   }}
-  on:blur={() => {
+  on:blur={(event) => {
     press = 'none';
+    if (fromReplay(event)) {
+      if (popup.kind === 'open' && popup.until === 'blur')
+        popup = { kind: 'open', until: 'outside-press' };
+      return;
+    }
     const hovered = trigger.matches(':hover') || tooltip?.matches(':hover');
     popup =
       popup.kind === 'open' && hovered
@@ -161,6 +183,7 @@
     role="tooltip"
     class="rr-start-tooltip"
     bind:this={tooltip}
+    on:pointerdown={(event) => (insidePress = event)}
     use:observe
     style:left={`${left}px`}
     style:bottom={`${bottom}px`}
