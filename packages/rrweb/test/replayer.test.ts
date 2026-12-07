@@ -425,7 +425,7 @@ describe('replayer', function () {
     `);
     expect(result).toEqual(['skipping', 'normal']);
   });
-  
+
   [true, false].forEach((useVirtualDom) => {
     it(`keeps autocomplete off on replayed fields (virtual dom: ${useVirtualDom})`, async () => {
       await page.evaluate(`
