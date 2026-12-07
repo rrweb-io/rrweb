@@ -1,8 +1,6 @@
 const { spawnSync } = require('node:child_process');
-const { createHash } = require('node:crypto');
 const {
-  chmodSync,
-  lstatSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -32,14 +30,6 @@ eval "export GIT_CONFIG_VALUE_$git_config_count=false"
 export GIT_CONFIG_COUNT=$((git_config_count + 1))
 exec ./node_modules/.bin/git-format-staged --no-update-working-tree --formatter './node_modules/.bin/prettier --config /dev/null --no-plugin-search --trailing-comma all --ignore-path .prettierignore --stdin-filepath ./{}' '*.ts' '*.md'
 `;
-
-// Exact generated hooks from earlier revisions of this PR.
-const previousPreCommitHashes = new Set([
-  '1340992caa009b9b8af3356d897e3b841fd74613ab5c2d9469e0a4e2df336263',
-  '490ce653e664f2fbcca9bcc10f1ca21f4ea290ef9939ef4c6274ba31a4a802bf',
-  'da0de7effce686a6c6f4d9afac0ece14e670eacd7e66422691605ca209bbcbb5',
-  'b2e3c51cd25499b443f678700ad779d71dd78dc3164acb3985994145683be739',
-]);
 
 const isCI = process.env.CI && !/^(0|false)$/i.test(process.env.CI);
 if (isCI || process.env.NODE_ENV === 'production') {
@@ -84,26 +74,9 @@ const hooksDir = resolve(commonDir.stdout.replace(/\r?\n$/, ''), 'hooks');
 const hookPath = join(hooksDir, 'pre-commit');
 try {
   mkdirSync(hooksDir, { recursive: true });
-  if (!lstatSync(hooksDir).isDirectory()) {
-    throw new Error('Expected a real directory for Git hooks.');
-  }
-  const existing = lstatSync(hookPath, { throwIfNoEntry: false });
-  const existingContent = existing?.isFile()
-    ? readFileSync(hookPath, 'utf8')
-    : '';
-  const existingHash = createHash('sha256')
-    .update(existingContent)
-    .digest('hex');
-  if (!existing) {
+  if (!existsSync(hookPath)) {
     writeFileSync(hookPath, preCommit, { flag: 'wx', mode: 0o755 });
-  } else if (existing.isFile() && existingContent === preCommit) {
-    if ((existing.mode & 0o100) === 0) {
-      chmodSync(hookPath, 0o755);
-    }
-  } else if (existing.isFile() && previousPreCommitHashes.has(existingHash)) {
-    writeFileSync(hookPath, preCommit);
-    chmodSync(hookPath, 0o755);
-  } else {
+  } else if (readFileSync(hookPath, 'utf8') !== preCommit) {
     console.warn(
       'Keeping your existing pre-commit hook. See CONTRIBUTING.md to add formatting.',
     );
