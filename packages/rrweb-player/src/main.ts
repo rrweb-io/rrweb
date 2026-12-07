@@ -7,7 +7,12 @@ import type {
   RRwebPlayerOptions,
   RRwebPlayerExpose,
 } from './types';
-import { markersOption, missingMarkers } from './timeline-options';
+import {
+  markersOption,
+  missingMarkerEditing,
+  missingMarkers,
+  selectionModeOf,
+} from './timeline-options';
 
 type Props = RRwebPlayerOptions['props'];
 
@@ -25,13 +30,31 @@ function validateFeatures(
   modules: PlayerModules,
 ): Props['features'] {
   const timeline = features?.timeline;
+  const markerSetting = markersOption(timeline?.markers);
   if ((features?.toolbar || features?.download) && !modules.toolbar)
     throw new Error(
       "Import toolbar from 'rrweb-player/toolbar' and pass it in modules.",
     );
-  if (!modules.markers && markersOption(timeline?.markers).kind === 'on')
+  const selecting = selectionModeOf(timeline).kind !== 'off';
+  if (!modules.markers && (markerSetting.kind === 'on' || selecting))
     throw missingMarkers();
-  return features;
+  const editing =
+    selecting ||
+    (markerSetting.kind === 'on' &&
+      (!!markerSetting.option.onMarkerChange ||
+        !!markerSetting.option.onRemove));
+  if (!modules.markerEditing && editing) throw missingMarkerEditing();
+  if (timeline?.selectionTracks === undefined || !modules.markerEditing)
+    return features;
+  return {
+    ...features,
+    timeline: {
+      ...timeline,
+      selectionTracks: modules.markerEditing.copySelectionTracks(
+        timeline.selectionTracks,
+      ),
+    },
+  };
 }
 
 export class Player extends ComponentType {
@@ -102,5 +125,9 @@ export type {
 export type {
   TimelineMarker,
   TimelineMarkerKind,
+  TimelineMarkerRemoval,
   TimelineMarkerSelection,
+  TimelineMarkerChange,
+  TimelineSelection,
+  TimelineSelectionTrack,
 } from './types';

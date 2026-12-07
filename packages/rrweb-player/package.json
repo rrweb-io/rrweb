@@ -72,6 +72,16 @@
         "types": "./dist/markers.d.cts",
         "default": "./dist/markers.cjs"
       }
+    },
+    "./marker-editing": {
+      "import": {
+        "types": "./dist/marker-editing.d.ts",
+        "default": "./dist/marker-editing.js"
+      },
+      "require": {
+        "types": "./dist/marker-editing.d.cts",
+        "default": "./dist/marker-editing.cjs"
+      }
     }
   },
   "files": [

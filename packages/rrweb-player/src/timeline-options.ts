@@ -36,7 +36,27 @@ export function markersOption(
   return option === undefined ? { kind: 'off' } : { kind: 'on', option };
 }
 
+export type SelectionMode =
+  | { kind: 'off' }
+  | { kind: 'single'; option: NonNullable<TimelineOptions['selection']> }
+  | { kind: 'tracks'; tracks: NonNullable<TimelineOptions['selectionTracks']> };
+
+export function selectionModeOf(
+  timeline: TimelineOptions | undefined,
+): SelectionMode {
+  const tracks = timeline?.selectionTracks;
+  if (tracks !== undefined)
+    return tracks.length ? { kind: 'tracks', tracks } : { kind: 'off' };
+  const option = timeline?.selection;
+  return option ? { kind: 'single', option } : { kind: 'off' };
+}
+
 export const missingMarkers = () =>
   new Error(
     "Import markers from 'rrweb-player/markers' and pass it in modules.",
+  );
+
+export const missingMarkerEditing = () =>
+  new Error(
+    "Import markerEditing from 'rrweb-player/marker-editing' and pass it in modules.",
   );

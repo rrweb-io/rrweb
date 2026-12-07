@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { groupLabel, isActive, markerAccessibleName, markerKey, markerTimeDescription, stackTicks, stackWidth, ticksShown } from '../timeline-markers';
+  import { createEventDispatcher } from 'svelte';
+  import type MarkerHandles from './MarkerHandles.svelte';
+  import type { MarkerEdge } from './MarkerHandles.svelte';
+  import { groupLabel, isActive, markerAccessibleName, markerKey, markerTimeDescription, stackTicks, stackWidth, ticksShown, shortcutsOf } from '../timeline-markers';
   import type { ActiveMarker, TimelineMarkerGroup } from '../timeline-markers';
 
   export let group: TimelineMarkerGroup;
@@ -7,6 +10,11 @@
   export let active: ActiveMarker;
   export let defaultColor: string;
   export let expanded: boolean;
+  export let removable = false;
+  export let renamable = false;
+  export let adjustable = false;
+  /** The handles a movable point shows, from the editing import. */
+  export let handles: typeof MarkerHandles | undefined = undefined;
   /** Where the stack sits: below the track, on it, or above it. */
   export let placement: 'below' | 'track' | 'above' | 'ranges' = 'below';
 
@@ -33,6 +41,7 @@
   $: layout = fit(group.markers, hitWidth, active);
   $: ticks = stackTicks(group.markers, layout.tickCount, active);
   $: more = layout.counted ? group.markers.length - ticks.length : 0;
+  const dispatch = createEventDispatcher<{ grab: { part: MarkerEdge | 'bar'; event: PointerEvent } }>();
 </script>
 
 <div
@@ -43,14 +52,17 @@
   <button
     type="button"
     class="rr-custom-event"
+    class:rr-custom-event--movable={adjustable}
     aria-label={accessibleName}
     title=""
     aria-current={activeMarker ? 'true' : undefined}
     aria-haspopup={stacked ? 'dialog' : undefined}
     aria-expanded={stacked ? expanded : undefined}
+    aria-keyshortcuts={shortcutsOf(removable, renamable)}
     data-marker-key={markerKey(first)}
     data-marker-start={first.timeOffset}
     on:mousedown|preventDefault
+    on:pointerdown={(event) => { if (adjustable) dispatch('grab', { part: 'bar', event }); }}
     on:click
     on:mouseenter
     on:mouseleave
@@ -69,9 +81,13 @@
       <span class="rr-custom-event__more" aria-hidden="true">+{more}</span>
     {/if}
   </button>
+  {#if adjustable && handles}
+    <svelte:component this={handles} outside grab={(part, event) => dispatch('grab', { part, event })} />
+  {/if}
 </div>
 
 <style>
+  .rr-custom-event.rr-custom-event--movable { cursor: grab; touch-action: pan-y; }
   .rr-custom-event-container {
     position: absolute;
     top: calc(100% + var(--rr-marker-gap));

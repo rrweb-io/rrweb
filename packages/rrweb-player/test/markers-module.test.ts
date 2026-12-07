@@ -8,6 +8,7 @@ import type { RRwebPlayerOptions } from '../src/types';
 vi.mock('../src/advanced-features', () => import('../src/core-features'));
 const { default: Player } = await import('../src/main');
 const { markers } = await import('../src/markers');
+const { markerEditing } = await import('../src/marker-editing');
 
 const events: eventWithTime[] = [
   {
@@ -57,6 +58,19 @@ const enabled = [
     name: 'markers',
     shown: 'button[aria-label^="Timeline marker: Host marker"]',
     timeline: { markers: { items: [item] } },
+    modules: { markers },
+  },
+  {
+    name: 'selection',
+    shown: '.rr-timeline-markers__rows-content',
+    timeline: { selection: { onCreate() {} } },
+    modules: { markers, markerEditing },
+  },
+  {
+    name: 'selection tracks',
+    shown: '[data-rr-selection-track="a"] .rr-timeline-markers',
+    timeline: { selectionTracks: [{ id: 'a', label: 'A', items: [item] }] },
+    modules: { markers, markerEditing },
   },
 ];
 
@@ -74,11 +88,40 @@ it.each(enabled)(
   },
 );
 
-it.each(enabled)('shows $name with the import', async ({ timeline, shown }) => {
-  mount({ timeline }, { markers });
-  await tick();
-  expect(target.querySelector(shown)).not.toBeNull();
-});
+it.each(enabled)(
+  'shows $name with the imports',
+  async ({ timeline, shown, modules }) => {
+    mount({ timeline }, modules);
+    await tick();
+    expect(target.querySelector(shown)).not.toBeNull();
+  },
+);
+
+const editing = [
+  {
+    name: 'marker changes',
+    timeline: { markers: { items: [item], onMarkerChange() {} } },
+  },
+  {
+    name: 'marker removal',
+    timeline: { markers: { items: [item], onRemove() {} } },
+  },
+  ...enabled.slice(1),
+];
+
+it.each(editing)(
+  'asks for the marker editing import when $name are turned on without it',
+  ({ timeline }) => {
+    expect(() => mount({ timeline }, { markers })).toThrow(
+      'rrweb-player/marker-editing',
+    );
+    const plain = mount({}, { markers });
+    expect(() => plain.$set({ features: { timeline } })).toThrow(
+      'rrweb-player/marker-editing',
+    );
+    expect(() => mount({ timeline }, { markers, markerEditing })).not.toThrow();
+  },
+);
 
 it('keeps recorded text markers without the import', async () => {
   const plain = mount();
