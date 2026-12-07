@@ -39,3 +39,28 @@ export function observeAnchor(
     },
   };
 }
+
+/** Keep an open hover popup reachable across the space above its trigger. */
+export function overHoverPanel(
+  trigger: HTMLElement,
+  panel: HTMLElement,
+  { clientX, clientY }: MouseEvent,
+): boolean {
+  const button = trigger.getBoundingClientRect();
+  const box = panel.getBoundingClientRect();
+  if (!button.width || !button.height || !box.width || !box.height)
+    return false;
+  const within = (rect: DOMRect) =>
+    clientX >= rect.left &&
+    clientX <= rect.right &&
+    clientY >= rect.top &&
+    clientY <= rect.bottom;
+  return (
+    within(button) ||
+    within(box) ||
+    (clientY >= box.bottom &&
+      clientY <= button.top &&
+      clientX >= Math.min(button.left, box.left) &&
+      clientX <= Math.max(button.right, box.right))
+  );
+}

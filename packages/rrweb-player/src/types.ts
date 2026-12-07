@@ -1,3 +1,4 @@
+import type { markers } from './markers';
 import type PlayerToolbar from './components/PlayerToolbar.svelte';
 import type { eventWithTime } from '@rrweb/types';
 import type { Replayer, playerConfig } from '@rrweb/replay';
@@ -8,10 +9,19 @@ import type {
   PlayerFeatures,
   PlayerIcons,
   JumpEvent,
+  TimelineMarker,
+} from './features';
+
+export type {
+  TimelineMarker,
+  TimelineMarkerKind,
+  TimelineMarkerSelection,
 } from './features';
 
 export type PlayerModules = {
   toolbar?: typeof PlayerToolbar;
+  /** Timeline markers. */
+  markers?: typeof markers;
 };
 
 export type RRwebPlayerOptions = {
@@ -74,8 +84,8 @@ export type RRwebPlayerOptions = {
      */
     clickToPlay?: boolean;
     /**
-     * Whether a paused replay shows a play button over it while the pointer
-     * is on the replay. Touch screens show it while paused.
+     * Shows Play over a paused replay on hover or touch screens. During
+     * playback it shows Pause when the controller's playback button is hidden.
      * @defaultValue `false`
      */
     showPlayOverlay?: boolean;
@@ -106,6 +116,7 @@ export type RRwebPlayerOptions = {
     tags?: Record<string, string>;
     /**
      * Color of timeline marker annotations, as a valid CSS color string.
+     * `features.timeline.markers.color` takes precedence.
      * @defaultValue `rgb(73, 80, 246)`
      */
     timelineMarkerColor?: string;
@@ -120,6 +131,10 @@ export type RRwebPlayerOptions = {
 export type RRwebPlayerExpose = {
   /** Jump back or forward by `features.jump.seconds` (default 10). */
   jump: (direction: 'back' | 'forward') => void;
+  /** Replace all external markers. Pass [] to remove them. Invalid input throws atomically. */
+  setTimelineMarkers: (markers: readonly TimelineMarker[]) => void;
+  /** Set the active external ID; does not seek or change playback. */
+  setActiveTimelineMarker: (id: string | null) => void;
   addEventListener: {
     (event: 'ui-jump', handler: (detail: JumpEvent) => unknown): () => void;
     (event: string, handler: (detail: unknown) => unknown): void;

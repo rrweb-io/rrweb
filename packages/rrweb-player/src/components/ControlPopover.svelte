@@ -6,9 +6,13 @@
 
   import type { PlayerIcons } from '../features';
   import type { Panel, PanelState } from './control-panel';
+  interface $$Slots { default: Record<string, never>; trigger: Record<string, never> }
   export let icons: PlayerIcons = {};
   export let label: string;
   export let icon: Panel;
+  /** Accessible name for a trigger whose panel has a different heading. */
+  export let triggerLabel: string | undefined = undefined;
+  $: accessibleName = triggerLabel ?? label;
   export let active: PanelState = { kind: 'closed' };
   $: open = active.kind !== 'closed' && active.panel === icon;
   $: pinned = open && active.kind === 'pinned';
@@ -138,9 +142,10 @@
 <button
   type="button"
   class="rr-toolbar__control"
+  class:rr-toolbar__control--text={$$slots.trigger}
   bind:this={trigger}
   on:pointerdown={markInside}
-  aria-label={label}
+  aria-label={accessibleName}
   aria-haspopup="dialog"
   aria-expanded={open}
   class:active={open}
@@ -149,7 +154,7 @@
   on:click={click}
   on:focusout={closeOnBlur}
 >
-  <ControlIcon {icons} name={icon} />
+  {#if $$slots.trigger || icon === 'chapters'}<slot name="trigger" />{:else}<ControlIcon {icons} name={icon} />{/if}
 </button>
 {#if open}
   <div

@@ -36,10 +36,14 @@ record.addAnnotation({
 });
 ```
 
-Hover or focus the timeline marker to open its text panel. Click the marker, or
-press Enter or Space, to seek to its timestamp. Tab into the open text panel to
-scroll with the keyboard; interacting with that panel does not seek. Escape
-dismisses it.
+Hover or focus a timeline marker to show its text. Click the marker, or press
+Enter or Space while it has focus, to seek to its timestamp. While the marker
+has focus, the up and down arrow keys, Page Up, Page Down, Home, and End scroll
+long text, and Escape hides it.
+
+Markers close together on the timeline share a stack. Press Enter on a stack to
+open its list, move between its markers with Tab, and press Enter on one to
+seek to it. Escape closes the list and returns focus to the stack.
 
 Timeline markers do not change captions. Caption events do not create timeline
 markers.

@@ -36,7 +36,30 @@ new rrwebPlayer({
 });
 ```
 
-The browser builds below include the toolbar.
+The browser builds below include the toolbar and markers.
+
+Import markers separately and pass them in `modules` when you enable
+`features.timeline.markers`.
+
+```js
+import { markers } from 'rrweb-player/markers';
+
+new rrwebPlayer({
+  target: document.body,
+  modules: { markers },
+  props: {
+    events,
+    features: {
+      timeline: {
+        markers: { items: [{ id: 'a', timeOffset: 4200, text: 'Checkout' }] },
+      },
+    },
+  },
+});
+```
+
+Captions and recorded timeline markers are built into the player. With the
+markers import, recorded markers that sit close together share a stack.
 
 ### 2) Browser Without Bundler (ESM)
 
@@ -88,12 +111,12 @@ new rrwebPlayer({
 | maxScale            | 1                | the maximum scale of the replayer (1 = 100%), set to 0 for unlimited                                              |
 | autoPlay            | true             | whether to autoplay                                                                                               |
 | clickToPlay         | false            | whether a click on the replay plays or pauses it                                                                  |
-| showPlayOverlay     | false            | whether a paused replay shows a play button on hover                                                              |
+| showPlayOverlay     | false            | whether the replay shows centered playback controls on hover                                                      |
 | speed               | 1                | The default speed to play at                                                                                      |
 | speedOption         | [1, 2, 4, 8]     | speed options in UI                                                                                               |
 | showCaptions        | true             | display timed captions from annotation events; viewers can toggle them with CC                                    |
 | showController      | true             | whether to show the controller UI                                                                                 |
-| timelineMarkerColor | rgb(73, 80, 246) | color of timeline marker annotations                                                                              |
+| timelineMarkerColor | rgb(73, 80, 246) | color of timeline markers when `features.timeline.markers.color` is unset                                         |
 | tags                | {}               | customize the custom events style with a key-value map                                                            |
 | inactiveColor       | #D4D4D4          | Customize the color of inactive periods indicator in the progress bar with a valid CSS color string.              |
 | ...                 | -                | all the [rrweb Replayer options](https://github.com/rrweb-io/rrweb/blob/main/guide.md#options-1) will be bypassed |
@@ -112,8 +135,9 @@ for an existing player.
   controller.
 - The `clickToPlay` prop lets a click on the replay play or pause it, with or
   without the controller. A drag does not count as a click.
-- The `showPlayOverlay` prop shows a play button over a paused replay while the
-  pointer is on it, and touch screens show it whenever the replay is paused.
+- The `showPlayOverlay` prop shows Play over a paused replay on hover or on a
+  touch screen. During playback it shows Pause when the controller's playback
+  button is hidden.
 
 ```js
 const player = new rrwebPlayer({
@@ -180,9 +204,11 @@ toolbar. It is off unless you turn it on.
   current and total time.
 - A speed panel with a slider over the `speedOption` range and a button for
   each `speedOption` value.
-- A settings panel with Skip inactive and, when the recording has captions
-  or timeline notes, an Annotations switch that shows or hides both together.
-  It starts in the state `showCaptions` gives it.
+- A settings panel with Skip inactive and, when the recording has captions,
+  a Captions switch that starts in the state `showCaptions` gives it.
+- A Timeline tracks panel, shown when there are markers.
+  It has a Timeline markers switch, with a switch for each kind of marker
+  under it when there are several (see Kinds of markers).
 - Fullscreen.
 
 The panels open on hover and stay open on click. They keep keyboard focus,
@@ -270,14 +296,15 @@ features: {
 Two props adjust the toolbar. Neither does anything without it.
 
 - `controls` leaves out the controls set to `false`: `play`, `jump`, `time`,
-  `speed`, `settings`, `download` and `fullscreen`.
-  The toolbar row collapses when all its controls are hidden.
+  `speed`, `tracks`, `settings`, `download` and `fullscreen`.
+  The time control also includes the chapter picker. The toolbar row collapses
+  when all its controls are hidden.
 - `icons` replaces built-in icons. Each entry is a function that receives
   `{ name, seconds, document }` and returns an SVG element. The names are
-  `play`, `pause`, `jump-back`, `jump-forward`, `speed`, `settings`, `download`,
-  `enter-fullscreen` and `exit-fullscreen`. Create the SVG with `document`,
-  which may be the player's own, and give it a size: the built-in icons are
-  16 pixels.
+  `play`, `pause`, `jump-back`, `jump-forward`, `speed`, `tracks`,
+  `settings`, `download`, `enter-fullscreen` and `exit-fullscreen`. Create
+  the SVG with `document`, which may be the player's own, and give it a size:
+  the built-in icons are 16 pixels.
 
 ```js
 new rrwebPlayer({
@@ -308,6 +335,23 @@ Both can be changed later with `player.$set`.
 The built-in toolbar icons come from [Lucide](https://lucide.dev) (ISC
 license, see `LICENSE-lucide`).
 
+### Load replay events in chunks
+
+Pass the first chunk as `events`, then attach your source's stall controller:
+
+```js
+const player = new rrwebPlayer({
+  target: document.body,
+  props: { events: firstChunk, autoPlay: false },
+});
+
+player.getReplayer().addStallController(stallController);
+```
+
+Use your source's stall controller to load the replay data when a viewer
+seeks into an unloaded range. Add the events with `player.addEvent(event)`
+and call `player.getReplayer().clearStall()` once that range can play.
+
 ## Captions and timeline markers
 
 Use `record.addAnnotation()` to add captions and timeline markers. Captions are
@@ -324,14 +368,195 @@ record.addAnnotation({ type: 'caption', text: '' });
 ```
 
 Captions persist until replaced or cleared with `''` or `false`.
-`timelineMarkerColor` controls annotation marker colors independently of custom
-event `tags`. Text is plain text; HTML is not interpreted.
+`features.timeline.markers.color`, or the older `timelineMarkerColor` prop,
+sets annotation marker colors independently of custom event `tags`. Text is
+plain text; HTML is not interpreted.
 
 Tab to the playback position slider to seek with the arrow keys in five-second
 steps, or use Home/End to jump to the start/end.
 
 See the [annotation recipe](../../docs/recipes/annotations.md)
 for replay callbacks, keyboard interactions, seeking, and TypeScript usage.
+
+## Your own timeline markers
+
+`features.timeline.markers` adds point markers without changing the recording.
+They use the same panels, grouping and selection behavior as recorded
+`timelineMarker` annotations. Captions and custom-event tags remain independent.
+
+```ts
+import rrwebPlayer, { type TimelineMarker } from 'rrweb-player';
+import { markers } from 'rrweb-player/markers';
+
+let items: TimelineMarker[] = [
+  {
+    id: 'action:42',
+    timeOffset: 4200,
+    label: 'Step 2',
+    text: 'Opened the settings panel',
+    color: '#f59e0b',
+  },
+];
+const player = new rrwebPlayer({
+  target: document.getElementById('replay')!,
+  modules: { markers },
+  props: {
+    events,
+    features: {
+      timeline: {
+        markers: {
+          color: '#4950f6',
+          items,
+          active: null,
+          onSelect(selection) {
+            if (selection.source !== 'external') return;
+            selection.preventDefault();
+            // The application can also select evidence or update its sidebar here.
+            player.goto(Math.max(0, selection.timeOffset - 300), true);
+          },
+        },
+      },
+    },
+  },
+});
+
+// Replace the external collection whenever analysis arrives or is regenerated.
+player.setTimelineMarkers(items);
+player.setActiveTimelineMarker('action:42'); // highlight only; does not seek
+player.setActiveTimelineMarker(null);
+player.setTimelineMarkers([]); // recorded annotations remain visible
+```
+
+`TimelineMarker` has `id`, `timeOffset`, and `text`, with optional `label` and
+`color`. Offsets are **milliseconds from the recording start**, the same origin
+as `goto()` and `getMetaData().startTime`. They are not absolute timestamps or
+seconds. Negative and nonfinite offsets are rejected. Positions and default
+seeks clamp to the recording boundaries, including zero-duration recordings;
+the selection payload retains the original offset. Markers past the current end
+remain stored, so their positions update if more recorded events arrive.
+
+IDs must be nonempty strings unique within one player's external collection.
+Reusing an ID updates that marker; omitting an ID removes it. The setter replaces
+the whole collection, validates it before applying changes, and copies its
+values. Duplicate IDs or invalid fields throw `TypeError` without changing the
+current collection. Mutating an input object later has no effect. Use another
+replacement to add, update, or remove markers. The public player's
+`$set()` with a new `features.timeline.markers` object follows the same
+synchronous validation and copying, and resets the active marker to that
+object's `active`. Passing the same object again keeps what the setters
+changed since. Removing the active marker clears its highlight. An unknown active ID has no visible effect. Applications with
+multiple marker producers should combine their lists and namespace their IDs.
+
+`label` defaults to "Timeline marker" and names the button/panel. `text` is the
+panel content. Both are plain text. `color` is a CSS color and falls back to
+`markers.color`, then `timelineMarkerColor`. An active external marker stands taller than the others and gets
+`aria-current`. The application decides which ID is
+active, including any narration lead-in, using its existing playback listeners.
+
+`onSelect` receives a `TimelineMarkerSelection`: the marker fields,
+`source` (`'recorded'` or `'external'`), `defaultPrevented`, and `preventDefault()`.
+Recorded IDs are opaque and scoped separately from external IDs; they remain
+stable for each occurrence of the same recorded event object during this player's
+lifetime. Repeated event references remain separate markers. Treat
+`(source, id)` as the identity. Selection runs synchronously before seeking.
+Without cancellation, selecting either source seeks to its exact offset and
+preserves play/pause state. Call `preventDefault()` synchronously to replace
+that action; returning a value or a Promise does not cancel it.
+
+The player groups points less than 9 pixels from the first point of each group,
+recalculating on resize. Markers follow the timeline's mapping, so with
+`compressInactive` they sit where the compressed timeline draws their time.
+The toolbar's Timeline markers switch hides every marker, and the switches
+under it hide one kind each; its Captions switch hides captions only. With `features.timeline.markers` set, recorded custom events show as
+markers too, labelled with their tag and colored by `tags`; without it they
+stay small bars. Markers hang just below the track. A stack of up to three shows each as a thin tick
+side by side, in its own color; a larger stack shows two and counts the rest,
+as in "+3". The active marker is always among the ticks shown and stands
+taller. Hovering a stack shows its list, with a button for every member and the
+current one labelled Current, so the pointer can move up and pick one. Keyboard
+focus on a stack shows a summary; Enter or a click opens the list with focus on
+its first member. Picking one closes the list and returns focus to the stack; a
+single marker plays at once. Tab navigates the buttons, Enter/Space selects,
+and Escape dismisses the panel and returns focus to the tick. Long lists scroll, and so does a long preview: with a marker focused, the up
+and down arrows, Page Up, Page Down, Home and End scroll its preview. Recorded and external markers can share groups,
+but replacing external markers never removes recorded annotations or alters the
+recording's event order or evidence indexes. The player does not turn markers
+into captions, infer narration steps, or store application evidence links.
+
+The `--rrweb-player-tooltip` custom property on the mounting element sets the
+marker panel's background, #242936 by default. A translucent color, such as
+`rgba(36, 41, 54, 0.8)`, shows the page blurred behind the panel. The text
+stays white, so keep the color dark.
+
+### Range markers
+
+A marker with an `endOffset` covers a section of the recording. It is a bar
+from `timeOffset` to `endOffset`, in rows below the point markers, with its
+`text` along the bar. Each range takes the first row it fits in, so
+ranges that overlap sit in rows of their own, and the controls grow by a row
+each time one is needed, up to four rows; further rows scroll. Clicking a
+range, or pressing Enter on it, selects it like a point marker.
+
+### Kinds of markers
+
+Give your markers a `kind` and describe each kind in `markers.kinds`. Each kind
+gets its own switch under Timeline markers in the toolbar's Timeline tracks
+panel, with a swatch in its color and shape, and its label and color apply to
+its markers unless they set their own:
+
+```ts
+features: {
+  toolbar: true,
+  timeline: {
+    markers: {
+      kinds: {
+        chapter: { label: 'Chapters', display: 'chapter' },
+        pageview: { label: 'Page views', color: '#378add', display: 'dot' },
+        error: { label: 'Errors', color: '#e24b4a', hidden: true },
+      },
+      items: [
+        { id: 'c1', kind: 'chapter', timeOffset: 0, endOffset: 40000, text: 'Browse' },
+        { id: 'p1', kind: 'pageview', timeOffset: 1200, text: '/pricing' },
+        { id: 'e1', kind: 'error', timeOffset: 18000, text: 'TypeError' },
+      ],
+    },
+  },
+},
+```
+
+`display` sets how a kind's markers are drawn:
+
+- `tick`, the default: a thin tick below the track.
+- `dot`: a small circle, so the kind reads apart from ticks by shape.
+- `chapter`: the kind's range markers part the track into segments, each
+  titled above its segment. A title is cut short to its segment and left out
+  when the segment is too narrow to read it, and the current chapter's title
+  is bold. The segment under the pointer thickens, and the seek
+  preview names it. With `seekPreview: { time: false }`, the seek preview shows
+  the chapter name alone. With `features.toolbar`, the name of the chapter being
+  played shows beside the time; it opens a list of the chapters, and picking
+  one goes to its start (through `onSelect`, like any marker), playing or
+  paused as before. Segments take the track's own colors, so a chapter kind's
+  `color` shows only in its switch.
+
+`features.timeline.markers.chapterTitles` turns either place a chapter's name
+shows off on its own: `{ toolbar: false }` leaves the name out of the toolbar,
+and `{ timeline: false }` leaves the titles off the timeline.
+
+`placement` sets where a kind's point markers sit: `below` the track (the
+default), on the `track`, centered on its line, `above` it, or in the first row
+of range markers (`ranges`). The seek preview covers markers above the track while it shows. Markers stack
+only with others in the same place. A point in the first range row keeps its
+spot there, and a range that would cover it takes a row below.
+
+`features.timeline.markers.placement` takes the same values and places every
+point marker whose kind sets no `placement`, including Notes and Custom events.
+
+`hidden: true` starts a kind switched off in the toolbar; without the toolbar
+every kind shows. Markers without a known kind, and recorded notes, are Notes,
+and recorded custom events are Custom events. The switches for each kind show
+when there is more than one kind. Markers of
+different kinds less than 9 pixels apart still share a stack.
 
 ## Methods on the rrwebPlayer component
 

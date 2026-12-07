@@ -14,13 +14,17 @@
     type Playback,
   } from './utils';
   import Controller from './Controller.svelte';
-  import defaultModules from './advanced-features';
   import { pauseBars } from './components/pause-icon';
+  import defaultModules from './advanced-features';
+  import { activeMarkerOf } from './timeline-markers';
+  import type { ActiveMarker } from './timeline-markers';
+  import { markersOption, missingMarkers, type MarkersOption } from './timeline-options';
   import type { PlayerModules, RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type {
     PlayerControls,
     PlayerFeatures,
+    TimelineMarker,
     PlayerIcons,
     JumpEvent,
   } from './features';
@@ -29,6 +33,8 @@
   export let modules: PlayerModules = defaultModules;
   $: toolbar = toolbarSettings(features?.toolbar);
   export let controls: PlayerControls = {};
+  $: hasPlaybackControl = showController &&
+    (toolbar.kind === 'classic' || !modules.toolbar || controls.play !== false);
   export let icons: PlayerIcons = {};
   export let recordingTimeZone: string | undefined = undefined;
   const jumpListeners = new Set<(event: JumpEvent) => unknown>();
@@ -57,9 +63,9 @@
   };
   $: if (tracksPlayback && replayer) syncPlayback();
   $: paused = playback === 'paused' || playback === 'stalled-paused';
-  function playFromOverlay(event: MouseEvent) {
+  function toggleFromOverlay(event: MouseEvent) {
     controller.toggle();
-    if (showController) controller.focusPlayControl();
+    if (hasPlaybackControl) controller.focusPlayControl();
     else (event.currentTarget as HTMLButtonElement).focus({ preventScroll: true });
   }
   export let speedOption: NonNullable<RRwebPlayerOptions['props']['speedOption']> = [1, 2, 4, 8];
@@ -67,12 +73,37 @@
   export let showController: NonNullable<RRwebPlayerOptions['props']['showController']> = true;
   export let showCaptions: NonNullable<RRwebPlayerOptions['props']['showCaptions']> = true;
   export let timelineMarkerColor: NonNullable<RRwebPlayerOptions['props']['timelineMarkerColor']> = 'rgb(73, 80, 246)';
+  // Apply new host markers through the public setters so methods see a synchronous update.
+  const optionOf = (setting: MarkersOption) => setting.kind === 'on' ? setting.option : undefined;
+  const initialOption = optionOf(markersOption(features?.timeline?.markers));
+  function copyMarkers(items: readonly TimelineMarker[]) {
+    if (!modules.markers) throw missingMarkers();
+    return modules.markers.copyTimelineMarkers(items);
+  }
+  let externalMarkers: TimelineMarker[] =
+    initialOption?.items === undefined ? [] : copyMarkers(initialOption.items);
+  let activeTimelineMarker: ActiveMarker = activeMarkerOf(initialOption?.active);
+  $: markerColor = optionOf(markersOption(features?.timeline?.markers))?.color ?? timelineMarkerColor;
+
+  export const setTimelineMarkers: RRwebPlayerExpose['setTimelineMarkers'] = (markers) => {
+    const replacement = copyMarkers(markers);
+    externalMarkers = replacement;
+    const active = activeTimelineMarker;
+    if (active.kind === 'requested' && !replacement.some(({ id }) => id === active.id))
+      activeTimelineMarker = { kind: 'none' };
+  };
+  export const setActiveTimelineMarker: RRwebPlayerExpose['setActiveTimelineMarker'] = (id) => {
+    activeTimelineMarker = activeMarkerOf(id);
+  };
+
   export let tags: NonNullable<RRwebPlayerOptions['props']['tags']> = {};
   // color of inactive periods indicator
   export let inactiveColor: NonNullable<RRwebPlayerOptions['props']['inactiveColor']> = '#D4D4D4';
 
   let replayer: Replayer;
   let captionText: string | undefined;
+  // Reports whether an open marker panel overlaps the caption area.
+  let captionsCovered = false;
 
   export const getMirror = () => replayer.getMirror();
 
@@ -462,6 +493,9 @@
     cursor: pointer;
     pointer-events: auto;
   }
+  .rr-player__play-overlay > button > svg {
+    pointer-events: none;
+  }
   .rr-player__play-overlay > button:focus-visible {
     outline: 2px solid #4950f6;
     outline-offset: 2px;
@@ -548,10 +582,10 @@
       />
     {/if}
     <div class="rr-player__frame" bind:this={frame} {style} />
-    {#if showPlayOverlay && (paused || (!showController && playback !== 'live'))}
+    {#if showPlayOverlay && (paused || (!hasPlaybackControl && playback !== 'live'))}
       <div class="rr-player__play-overlay">
-        <button type="button" tabindex={showController ? -1 : undefined}
-          aria-label={paused ? 'Play' : 'Pause'} on:click={playFromOverlay}
+        <button type="button" tabindex={hasPlaybackControl ? -1 : undefined}
+          aria-label={paused ? 'Play' : 'Pause'} on:click={toggleFromOverlay}
         >
           {#if paused}
             ▶︎
@@ -571,8 +605,8 @@
   </div>
   {#if replayer}
     <Controller
-      bind:controllerHeight
       bind:this={controller}
+      bind:controllerHeight
       {features}
       {modules}
       playerElement={player}
@@ -584,6 +618,7 @@
       on:ui-jump={({ detail }) => [...jumpListeners].forEach(listener => listener(detail))}
       {replayer}
       bind:captionText
+      bind:captionsCovered
       bind:showCaptions
       {showController}
       {autoPlay}
@@ -591,7 +626,9 @@
       {speedOption}
       {skipInactive}
       {tags}
-      {timelineMarkerColor}
+      timelineMarkerColor={markerColor}
+      timelineMarkers={externalMarkers}
+      {activeTimelineMarker}
       {inactiveColor}
       on:fullscreen={() => toggleFullscreen()}
     />

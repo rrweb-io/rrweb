@@ -1,19 +1,3 @@
-<script context="module" lang="ts">
-  const CONTAINER = 'rr-custom-event-container';
-
-  export function markersHandle(event: Event): boolean {
-    return event
-      .composedPath()
-      .some(
-        (node) => node instanceof Element && node.classList.contains(CONTAINER),
-      );
-  }
-
-  export function markerAt(element: Element): boolean {
-    return element.closest(`.${CONTAINER}`) !== null;
-  }
-</script>
-
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
 
@@ -103,7 +87,7 @@
   }
 
   .rr-custom-event:focus-visible {
-    outline: 2px solid rgb(73, 80, 246);
+    outline: 2px solid var(--rr-focus, rgb(73, 80, 246));
     outline-offset: 2px;
     border-radius: 3px;
   }

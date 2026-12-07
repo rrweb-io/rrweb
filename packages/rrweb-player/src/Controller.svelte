@@ -40,19 +40,23 @@
     tick,
   } from 'svelte';
   import { formatTime, highlightShortcut } from './utils';
-  import SeekPreview from './components/SeekPreview.svelte';
+  import SeekPreview, { type PreviewTitle } from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
   import { pauseBars, pauseCutouts } from './components/pause-icon';
-  import CustomEventMarker, {
-    markerAt,
-    markersHandle,
-  } from './components/CustomEventMarker.svelte';
-  import { parseAnnotationEvent, getActiveCaption } from './annotations';
+  import { markerAt, markersHandle } from './timeline-hit';
+  import CustomEventMarker from './components/CustomEventMarker.svelte';
   import defaultModules from './advanced-features';
-  import type { PlayerModules } from './types';
+  import type { PlayerModules, TimelineMarker, TimelineMarkerSelection } from './types';
+  import type { ActiveMarker, DisplayTimelineMarker } from './timeline-markers';
+  import { markerKey, markerLabel, shapeOf } from './timeline-markers';
+  import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import { scaleForTimelineIndex } from './recording-timeline';
-  import { compressionOption, seekPreviewOption } from './timeline-options';
-  import { createTimelineIndex } from './timeline-index';
+  import {
+    compressionOption,
+    markersOption,
+    seekPreviewOption,
+  } from './timeline-options';
+  import { activeSince, createTimelineIndex } from './timeline-index';
 
   import {
     downloadFileName,
@@ -69,7 +73,7 @@
   export let toolbar: ToolbarSettings = { kind: 'classic' };
   let toolbarVisible = true;
   export let controllerHeight = 80;
-  $: controllerHeight = (toolbar.kind === 'compact' && !toolbarVisible ? 36 : 80);
+  $: controllerHeight = (toolbar.kind === 'compact' && !toolbarVisible ? 36 : 80) + markerDepth;
   $: downloads = downloadSettings(features?.download);
   export let playerElement: HTMLElement;
   $: jumpOptions = jumpSettings(features?.jump);
@@ -130,14 +134,12 @@
   let timeline = updateTimeline(replayer.events, inactiveThreshold);
   export let captionText: string | undefined = undefined;
   let activeCaptionText: string | undefined;
-  // The toolbar switch covers captions and timeline notes. Classic controls always show
-  // notes.
-  let toolbarAnnotations: 'follow-captions' | 'hidden-by-toolbar' =
-    'follow-captions';
-  $: toolbarShowsAnnotations =
-    showCaptions && toolbarAnnotations === 'follow-captions';
-  $: markersShown = toolbar.kind === 'classic' || toolbarShowsAnnotations;
-  $: captionText = showCaptions && markersShown ? activeCaptionText : undefined;
+  let showMarkers = true;
+  let timelineMarkerDismissalVersion = 0;
+  function dismissTimelineMarkersOnEscape(event: KeyboardEvent) {
+    if (event.key === 'Escape') timelineMarkerDismissalVersion += 1;
+  }
+  $: captionText = showCaptions ? activeCaptionText : undefined;
   // Index changes and seeks reconcile state; playback updates come from annotation events.
   $: activeCaptionText = resolveCaption(timeline);
 
@@ -170,15 +172,21 @@
     activeCaptionText = resolveCaption(index);
   }
 
-  // A streamed annotation can be cast before the event list includes it.
-  let castAnnotation: 'not-seen' | 'seen' = 'not-seen';
-  $: hasAnnotations =
-    castAnnotation === 'seen' ||
-    timeline.hasCaptions ||
-    timeline.markers.some((marker) => marker.text);
+  // Whether the recording has captions. A streamed caption can be cast
+  // before it is in the events, so a cast one counts.
+  let castCaption: 'not-seen' | 'seen' = 'not-seen';
+  $: hasCaptions = castCaption === 'seen' || timeline.hasCaptions;
+  // A streamed marker may be cast before the event list includes it.
+  let streamedMarker: 'none' | 'cast' = 'none';
+  $: hasNotes =
+    streamedMarker === 'cast' ||
+    timeline.markers.some((marker) => marker.kind === 'annotation');
 
   function detectAnnotation(event: unknown) {
-    if (parseAnnotationEvent(event)?.text) castAnnotation = 'seen';
+    const annotation = parseAnnotationEvent(event);
+    if (!annotation?.text) return;
+    if (annotation.type === 'caption') castCaption = 'seen';
+    else streamedMarker = 'cast';
   }
 
   function handleAnnotation(event: unknown) {
@@ -193,11 +201,6 @@
   function restoreCaptionOnSeek() {
     restoreCaption(timeline);
   }
-  let timelineMarkerDismissalVersion = 0;
-
-  function dismissTimelineMarkersOnEscape(event: KeyboardEvent) {
-    if (event.key === 'Escape') timelineMarkerDismissalVersion += 1;
-  }
   export let showController: boolean;
   export let autoPlay: boolean;
   export let skipInactive: boolean;
@@ -208,7 +211,200 @@
   export let fullscreen = false;
   export let tags: Record<string, string> = {};
   export let timelineMarkerColor = 'rgb(73, 80, 246)';
+  export let timelineMarkers: readonly TimelineMarker[] = [];
+  /** Whether a marker preview or panel covers the caption area. */
+  export let captionsCovered = false;
+  let markerCaptionsCovered = false;
+  $: captionsCovered = markerCaptionsCovered;
+  $: hasMarkerLayer = !!modules.markers && displayMarkers.length > 0;
+  $: if (!hasMarkerLayer) {
+    markerCaptionsCovered = false;
+    rowsDepth = 0;
+    markerAbove = 0;
+  }
+  export let activeTimelineMarker: ActiveMarker = { kind: 'none' };
+  $: markerSetting = markersOption(features?.timeline?.markers);
+  $: chapterTitleSettings = markerSetting.kind === 'on' ? markerSetting.option.chapterTitles : undefined;
+
+  /* Extra controller height in pixels, including space above and below the track. */
+  let markerDepth = 0;
+  let rowsDepth = 0;
+  let markerAbove = 0;
+  $: markerDepth = rowsDepth + markerAbove;
+
+  let destroyed = false;
+  onDestroy(() => (destroyed = true));
+  function selectTimelineMarker(marker: DisplayTimelineMarker) {
+    let prevented = false;
+    if (markerSetting.kind === 'on') {
+      const selection: TimelineMarkerSelection = {
+        id: marker.id, timeOffset: marker.timeOffset, text: marker.text,
+        endOffset: marker.endOffset,
+        label: marker.label, color: marker.color, kind: marker.kind, source: marker.source,
+        get defaultPrevented() { return prevented; },
+        preventDefault() { prevented = true; },
+      };
+      markerSetting.option.onSelect?.(selection);
+    }
+    // The host may have destroyed the player from its callback.
+    if (destroyed) return;
+    // The replayer's own length, which streamed events may have extended
+    // since the timeline last updated.
+    if (!prevented)
+      goto(Math.max(0, Math.min(replayer.getMetaData().totalTime, marker.timeOffset)));
+  }
+  const NOTES = 'builtin:notes';
+  const CUSTOM_EVENTS = 'builtin:custom-events';
+  const hostKind = (name: string) => `host:${name}`;
+  $: kinds = (markerSetting.kind === 'on' ? markerSetting.option.kinds : undefined) ?? {};
+  $: markerPlacement = markerSetting.kind === 'on' ? markerSetting.option.placement : undefined;
+  /** Unknown and omitted kinds both use Notes. */
+  type MarkerClass =
+    | { kind: 'unclassified' }
+    | { kind: 'unknown-kind'; name: string }
+    | { kind: 'declared'; name: string; declared: (typeof kinds)[string] };
+  const classify = (marker: TimelineMarker, known: typeof kinds): MarkerClass =>
+    marker.kind === undefined
+      ? { kind: 'unclassified' }
+      : Object.prototype.hasOwnProperty.call(known, marker.kind)
+        ? { kind: 'declared', name: marker.kind, declared: known[marker.kind] }
+        : { kind: 'unknown-kind', name: marker.kind };
+  // Use the host's initial visibility until the viewer changes that kind.
+  type KindVisibility = { kind: 'initial' | 'viewer'; shown: boolean };
+  let kindVisibility = new Map<string, KindVisibility>();
+  // Assigned here, so the markers shown follow a kind added later.
+  $: kindVisibility = seededVisibility(kinds);
+  function seededVisibility(known: typeof kinds) {
+    const next = new Map(kindVisibility);
+    for (const [name, kind] of Object.entries(known)) {
+      const key = hostKind(name);
+      if (!next.has(key)) next.set(key, { kind: 'initial', shown: !kind.hidden });
+    }
+    return next;
+  }
+  function showKind(key: string, shown: boolean) {
+    kindVisibility = new Map(kindVisibility).set(key, { kind: 'viewer', shown });
+  }
+  const isKindShown = (key: string, visibility: typeof kindVisibility) =>
+    visibility.get(key)?.shown ?? true;
+  $: allMarkers = [
+    ...timeline.markers.flatMap((marker) => marker.kind === 'annotation' ? [{
+      kind: NOTES,
+      marker: { id: marker.id, source: 'recorded', timeOffset: marker.timestamp - timeline.start, text: marker.text, placement: markerPlacement } as DisplayTimelineMarker,
+    }] : []),
+    ...(markerSetting.kind === 'on' ? timeline.markers : []).flatMap((marker) => marker.kind === 'custom-event' ? [{
+      kind: CUSTOM_EVENTS,
+      marker: {
+        id: marker.id, source: 'recorded', timeOffset: marker.timestamp - timeline.start,
+        label: 'Custom event', text: marker.tag, color: tags[marker.tag], placement: markerPlacement,
+      } as DisplayTimelineMarker,
+    }] : []),
+    ...timelineMarkers.map((marker) => {
+      const found = classify(marker, kinds);
+      const kind = found.kind === 'declared' ? hostKind(found.name) : NOTES;
+      const declared = found.kind === 'declared' ? found.declared : undefined;
+      return {
+        kind,
+        marker: {
+          ...marker,
+          source: 'external',
+          label: marker.label ?? declared?.label,
+          color: marker.color ?? declared?.color,
+          display: declared?.display,
+          placement: declared?.placement ?? markerPlacement,
+        } as DisplayTimelineMarker,
+      };
+    }),
+  ];
+  $: markerKinds = [
+    ...Object.entries(kinds).map(([name, kind]) => ({ key: hostKind(name), label: kind.label, color: kind.color, display: kind.display, startsHidden: !!kind.hidden })),
+    { key: NOTES, label: 'Notes', color: timelineMarkerColor, display: undefined, startsHidden: false },
+    { key: CUSTOM_EVENTS, label: 'Custom events', color: undefined, display: undefined, startsHidden: false },
+  ]
+    .filter(({ key }) => allMarkers.some((entry) => entry.kind === key) || (key === NOTES && hasNotes))
+    .map((entry) => ({ ...entry, shown: isKindShown(entry.key, kindVisibility) }));
+  // Keep a hidden kind's switch available so the viewer can show it again.
+  $: kindSwitches =
+    Object.keys(kinds).length > 0 &&
+    (markerKinds.length > 1 ||
+      markerKinds.some((kind) => kind.startsHidden || !kind.shown) ||
+      [...kindVisibility.values()].some((entry) => entry.kind === 'viewer'))
+      ? ('shown' as const)
+      : ('none' as const);
+  $: kindShown = (key: string) => toolbar.kind === 'classic' || (showMarkers && isKindShown(key, kindVisibility));
+  $: hasMarkerRows = hasMarkerLayer && displayMarkers.some((marker) => shapeOf(marker) !== 'chapter');
+  $: displayMarkers = allMarkers.filter((entry) => kindShown(entry.kind)).map((entry) => entry.marker);
+  /** The chapter at a moment, among chapters sorted by start: the latest to
+   * start at or before it that has not ended. Found by bisection, so
+   * playback frames stay cheap with many chapters; a walk back to an earlier
+   * chapter happens only while one of them still reaches past the moment. */
+  const chapterAt = (time: number, chapters: readonly DisplayTimelineMarker[]) => {
+    let low = 0;
+    let high = chapters.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (chapters[mid].timeOffset <= time) low = mid + 1;
+      else high = mid;
+    }
+    for (let index = low - 1; index >= 0 && time < reach(chapters)[index]; index -= 1)
+      if (time < chapters[index].endOffset!) return chapters[index];
+    return undefined;
+  };
+  // How far the chapters up to each one reach, the furthest end so far.
+  const reaches = new WeakMap<readonly DisplayTimelineMarker[], number[]>();
+  function reach(chapters: readonly DisplayTimelineMarker[]) {
+    let ends = reaches.get(chapters);
+    if (!ends) {
+      ends = [];
+      for (const chapter of chapters) ends.push(Math.max(ends[ends.length - 1] ?? -Infinity, chapter.endOffset!));
+      reaches.set(chapters, ends);
+    }
+    return ends;
+  }
+  $: shownChapters = displayMarkers
+    .filter((marker) => shapeOf(marker) === 'chapter')
+    .sort((a, b) => a.timeOffset - b.timeOffset);
+  $: chapterList = chapterTitleSettings?.toolbar === false
+    ? ({ kind: 'off' } as const)
+    : ({ kind: 'listed', chapters: shownChapters } as const);
+  $: toolbarChapters = (chapterList.kind === 'off' ? [] : chapterList.chapters).map((marker) => ({
+    key: markerKey(marker),
+    text: marker.text,
+    timeOffset: marker.timeOffset,
+  }));
+  // Publish only chapter boundaries to avoid updating the toolbar on every frame.
+  let currentChapter: ChapterAt = { kind: 'between-chapters' };
+  function followChapter(chapter: DisplayTimelineMarker | undefined) {
+    const next: ChapterAt = chapter ? { kind: 'in-chapter', key: markerKey(chapter) } : { kind: 'between-chapters' };
+    const same =
+      next.kind === currentChapter.kind &&
+      (next.kind === 'between-chapters' || (currentChapter.kind === 'in-chapter' && currentChapter.key === next.key));
+    if (!same) currentChapter = next;
+  }
+  $: followChapter(chapterAt(currentTime, shownChapters));
+  type ChapterAt = { kind: 'between-chapters' } | { kind: 'in-chapter'; key: string };
+  const titleAt = (time: number, shown: readonly DisplayTimelineMarker[]): PreviewTitle => {
+    const chapter = chapterAt(time, shown);
+    return chapter ? { kind: 'chapter', text: chapter.text } : { kind: 'none' };
+  };
+  const chapterByKey = (key: string) => shownChapters.find((marker) => markerKey(marker) === key);
   export let inactiveColor: string;
+
+  let timelineEntries: { time: number; end?: number; text: string }[] = [];
+  $: timelineEntries = showController ? [
+    ...timeline.captions.flatMap((caption) => caption.action === 'set'
+      ? [{ time: caption.start, text: `Caption: ${caption.text}` }] : []),
+    ...displayMarkers.map((marker) => ({
+      time: marker.timeOffset,
+      end: marker.endOffset,
+      text: `${markerLabel(marker)}: ${marker.text}`,
+    })),
+    ...timeline.periods.map(([start, end]) => ({
+      time: start - timeline.start,
+      end: end - timeline.start,
+      text: 'Inactive period',
+    })),
+  ].sort((a, b) => a.time - b.time) : [];
 
   let currentTime = 0;
   // What the controls show. Playback updates it about 30 times a second.
@@ -238,7 +434,8 @@
   } | null = null;
 
   let meta: playerMetaData = replayer.getMetaData();
-  $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(displayedTime / 1000) * 1000));
+  $: duration = meta.totalTime;
+  $: accessibleTime = Math.max(0, Math.min(duration, Math.floor(displayedTime / 1000) * 1000));
   // Set before the reactive statements run: the playhead reads it as soon as
   // the first caption resolves.
   let compression = compressionOption(features?.timeline?.compressInactive);
@@ -252,11 +449,8 @@
     if (index !== current) timeline = index;
     return index;
   }
-  $: scale = scaleForTimelineIndex(
-    indexFor(timeline, inactiveThreshold, compressing),
-    inactiveThreshold,
-    compression,
-  );
+  $: localTimeline = indexFor(timeline, inactiveThreshold, compressing);
+  $: scale = scaleForTimelineIndex(localTimeline, inactiveThreshold, compression);
   function position(startTime: number, endTime: number, tagTime: number) {
     const sessionDuration = endTime - startTime;
     if (sessionDuration <= 0) return '0.00';
@@ -265,20 +459,13 @@
     return eventPosition.toFixed(2);
   }
 
-  $: inactivePeriods = timeline.periods.map(([start, end]) => ({
-    left: `${position(timeline.start, timeline.end, start)}%`,
-    width:
-      timeline.end > timeline.start
-        ? `${(((end - start) / (timeline.end - timeline.start)) * 100).toFixed(2)}%`
-        : '0.00%',
+  $: inactivePeriods = timeline.periods.map(([start, end]) => [start - timeline.start, end - timeline.start]).map(([start, end]) => ({
+    left: `${position(0, duration, start)}%`,
+    width: duration > 0 ? `${(((end - start) / duration) * 100).toFixed(2)}%` : '0.00%',
   }));
   let percentage: string;
   $: {
-    const percent = compressing
-      ? meta.totalTime > 0
-        ? Math.min(1, displayedTime / meta.totalTime)
-        : 0
-      : Math.min(1, displayedTime / meta.totalTime);
+    const percent = duration > 0 ? Math.min(1, displayedTime / duration) : 0;
     percentage = compressing
       ? `${100 * scale.timeToPosition(displayedTime)}%`
       : `${100 * percent}%`;
@@ -288,19 +475,38 @@
     name: string;
     background: string;
     position: string;
-    timeOffset: number;
-    timelineMarkerText: string | undefined;
   };
 
-  $: customEvents = timeline.markers.map((marker): CustomEvent => ({
-    name: marker.tag ?? 'Timeline marker',
-    timeOffset: marker.timestamp - timeline.start,
-    timelineMarkerText: marker.text,
-    background: marker.tag === undefined ? timelineMarkerColor : tags[marker.tag] || 'rgb(73, 80, 246)',
+  function linearMarkerPosition(duration: number) {
+    return (time: number) => duration > 0 ? time / duration * 100 : 0;
+  }
+  $: markerDuration = meta.totalTime;
+  $: linearPosition = linearMarkerPosition(markerDuration);
+  // Markers regroup when the mapping changes, so they get a new one only
+  // when its inputs do. Bound values from the marker layer and a host's $set
+  // re-run this with equal inputs.
+  let compressedMapping: { inputs: readonly unknown[]; position: (time: number) => number } | undefined;
+  function compressedPosition(inputs: readonly unknown[], current: typeof scale) {
+    if (!compressedMapping || inputs.some((input, index) => input !== compressedMapping!.inputs[index]))
+      compressedMapping = { inputs, position: (time: number) => current.timeToPosition(time) * 100 };
+    return compressedMapping.position;
+  }
+  $: markerPosition = compressing
+    ? compressedPosition([
+        // What the scale reads from the index, which grows in place as events
+        // arrive.
+        timeline, timeline.start, timeline.end, timeline.periods.length, timeline.periods[timeline.periods.length - 1]?.[1],
+        activeSince(timeline),
+        inactiveThreshold, compression.kind === 'on' && compression.maxIdleShare,
+      ], scale)
+    : linearPosition;
+  $: customEvents = timeline.markers.flatMap((marker): CustomEvent[] => marker.kind !== 'custom-event' ? [] : [{
+    name: marker.tag,
+    background: tags[marker.tag] || 'rgb(73, 80, 246)',
     position: compressing
       ? `${scale.timeToPosition(marker.timestamp - timeline.start) * 100}%`
-      : `${position(timeline.start, timeline.end, marker.timestamp)}%`,
-  }));
+      : `${position(0, duration, marker.timestamp - timeline.start)}%`,
+  }]);
 
   const loopTimer = () => {
     stopTimer();
@@ -468,7 +674,7 @@
     live = isLive();
     if (live) return;
     // Appending events updates metadata on the next frame.
-    const { totalTime } = replayer.getMetaData();
+    const totalTime = replayer.getMetaData().totalTime;
     const now = Math.max(0, Math.min(totalTime, playhead()));
     const toMs = Math.max(
       0,
@@ -597,10 +803,7 @@
   function handleWindowKeydown(event: KeyboardEvent) {
     const route = routeOf(event);
     if (route.visitedRoots.has(self)) return;
-    if (route.widget === 'seen') {
-      dismissTimelineMarkersOnEscape(event);
-      return;
-    }
+    if (route.widget === 'seen') return;
     if (
       rootBinding.kind === 'shadow' &&
       event.composedPath().includes(rootBinding.root.host)
@@ -649,7 +852,6 @@
   }
 
   function handlePageKeydown(event: KeyboardEvent) {
-    dismissTimelineMarkersOnEscape(event);
     if (
       claimedOutOfSight(event) ||
       focusOf(event) !== 'visible' ||
@@ -729,7 +931,8 @@
   // Keep the seek preview consistent with the position the track accepts.
   $: trackDisabled = speedState === 'skipping';
 
-  // Store the pointer position so changing the time mapping updates a stationary preview.
+  // Keep screen coordinates so a changed time mapping or a marker moving under the pointer
+  // updates the preview.
   type TrackPointer =
     | { kind: 'outside' | 'awaiting-move' }
     | { kind: 'on-marker'; x: number; y: number }
@@ -740,14 +943,22 @@
         kind: 'hidden';
         reason: 'off' | 'track-disabled' | 'outside' | 'on-marker' | 'awaiting-move';
       }
-    | { kind: 'visible'; position: number };
-  const previewOf = (on: boolean, disabled: boolean, at: TrackPointer): Preview =>
-    !on
-      ? { kind: 'hidden', reason: 'off' }
-      : disabled
-        ? { kind: 'hidden', reason: 'track-disabled' }
+    | { kind: 'pointer'; position: number };
+  type PointerTime = { kind: 'away' } | { kind: 'over-track'; time: number };
+  // Chapters thicken under the pointer whether or not the seek preview is
+  // drawn, so the pointer is followed for either.
+  $: tracksPointer = seekPreview || shownChapters.length > 0;
+  const previewOf = (
+    on: boolean,
+    disabled: boolean,
+    at: TrackPointer,
+  ): Preview =>
+    disabled
+      ? { kind: 'hidden', reason: 'track-disabled' }
+      : !on
+        ? { kind: 'hidden', reason: 'off' }
         : at.kind === 'on-track'
-          ? { kind: 'visible', position: at.position }
+          ? { kind: 'pointer', position: at.position }
           : { kind: 'hidden', reason: at.kind };
   // A change of mapping moves the markers under a still pointer: once they
   // are drawn, look again at what is under it.
@@ -769,11 +980,20 @@
     else {
       const rect = progress.getBoundingClientRect();
       if (rect.width)
-        pointer = { kind: 'on-track', x, y, position: Math.max(0, Math.min(1, (x - rect.left) / rect.width)) };
+        pointer = {
+          kind: 'on-track',
+          x,
+          y,
+          position: Math.max(0, Math.min(1, (x - rect.left) / rect.width)),
+        };
     }
   }
   $: mappingChanged(compression);
-  $: preview = previewOf(seekPreview, trackDisabled, pointer);
+  $: preview = previewOf(tracksPointer, trackDisabled, pointer);
+  $: pointerTime = ((): PointerTime =>
+    preview.kind === 'pointer'
+      ? { kind: 'over-track', time: scale.positionToTime(preview.position) }
+      : { kind: 'away' })();
   function previewSeek(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
     const x = event.clientX;
@@ -792,8 +1012,11 @@
     };
   }
 
-  // The first ResizeObserver report describes the initial size. Later reports invalidate
-  // the preview.
+  // Only players with the seek preview or chapters listen for pointer
+  // movement. A
+  // resized track puts a different moment under the pointer, so the preview
+  // waits for the next movement. The observer's first report is the size
+  // the track already had, not a resize.
   type TrackSize =
     | { kind: 'awaiting-initial-size' }
     | { kind: 'measured'; width: number; height: number };
@@ -809,8 +1032,9 @@
       if (listener.kind !== 'on' || listener.resize === 'unsupported') return;
       const { width, height } = node.getBoundingClientRect();
       const { size } = listener.resize;
-      if (size.kind === 'measured' && (size.width !== width || size.height !== height))
+      if (size.kind === 'measured' && (size.width !== width || size.height !== height)) {
         pointer = { kind: 'awaiting-move' };
+      }
       listener.resize.size = { kind: 'measured', width, height };
     };
     const set = (next: boolean) => {
@@ -843,21 +1067,16 @@
     };
   }
 
-  const handleProgressClick = (event: MouseEvent) => {
-    if (trackDisabled) {
-      return;
-    }
+  /** Seeks to a point on the track, from 0 to 1. */
+  function seekTo(fraction: number) {
+    if (trackDisabled) return;
     progressSlider.focus();
+    goto(scale.positionToTime(Math.max(0, Math.min(1, fraction))));
+  }
+  const handleProgressClick = (event: MouseEvent) => {
+    if (markersHandle(event)) return;
     const progressRect = progress.getBoundingClientRect();
-    const x = event.clientX - progressRect.left;
-    let percent = x / progressRect.width;
-    if (percent < 0) {
-      percent = 0;
-    } else if (percent > 1) {
-      percent = 1;
-    }
-    const timeOffset = scale.positionToTime(percent);
-    goto(timeOffset);
+    seekTo((event.clientX - progressRect.left) / progressRect.width);
   };
 
   const handleProgressKeydown = (event: KeyboardEvent) => { 
@@ -874,7 +1093,7 @@
     }
     let timeOffset: number;
     // Appending events updates metadata on the next frame.
-    const { totalTime } = replayer.getMetaData();
+    const totalTime = replayer.getMetaData().totalTime;
     const now = compressing ? playhead() : currentTime;
     switch (event.key) {
       case 'ArrowLeft':
@@ -999,9 +1218,7 @@
     });
     replayer.on('events-updated', updateMeta);
 
-    if (autoPlay) {
-      replayer.play();
-    }
+    if (autoPlay) replayer.play();
   });
 
   afterUpdate(() => {
@@ -1029,6 +1246,7 @@
 <svelte:window
   on:keydown|capture={startKeyDispatch}
   on:keydown={handleWindowKeydown}
+  on:keydown={dismissTimelineMarkersOnEscape}
 />
 
 <style>
@@ -1086,11 +1304,27 @@
     align-items: center;
   }
 
+  .rr-timeline.rr-timeline--markers {
+    padding-bottom: calc(16px + var(--rr-marker-rows-depth, 0px));
+  }
+  /* Chapter titles and markers above the track, chapters alone included. */
+  .rr-timeline.rr-timeline--raised { padding-top: var(--rr-marker-above, 0px); }
+
   .rr-timeline__time {
     display: inline-block;
     width: 100px;
     text-align: center;
     color: #11103e;
+  }
+
+  .rr-timeline__entries {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    margin: 0;
   }
 
   .rr-progress {
@@ -1103,6 +1337,10 @@
     box-sizing: border-box;
     border-top: solid 4px #fff;
     border-bottom: solid 4px #fff;
+  }
+
+  .rr-progress__handler {
+    z-index: 3;
   }
 
   .rr-progress__slider {
@@ -1125,6 +1363,18 @@
     content: '';
     position: absolute;
     inset: -10px 0;
+  }
+  /* The transparent target lets a click beside a marker seek at the playhead. */
+  .rr-progress__handler--markers {
+    pointer-events: none;
+  }
+  .rr-progress__handler-target {
+    position: absolute;
+    top: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    transform: translate(-50%, -50%);
   }
   .rr-progress__step {
     height: 100%;
@@ -1187,8 +1437,15 @@
 </style>
 
 {#if showController}
-  <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} style:--rr-controller-height={controllerHeight + 'px'} bind:this={controls}>
-    <div class="rr-timeline" role="group" aria-label="Replay timeline" class:rr-timeline--toolbar={toolbar.kind === 'compact'}>
+  <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} style:--rr-controller-height={controllerHeight + 'px'} bind:this={controls} style:--rr-marker-depth={hasMarkerLayer ? `${markerDepth}px` : undefined} style:--rr-marker-rows-depth={hasMarkerLayer ? `${rowsDepth}px` : undefined} style:--rr-marker-above={hasMarkerLayer ? `${markerAbove}px` : undefined}>
+    <div
+      class="rr-timeline"
+      role="group"
+      aria-label="Replay timeline"
+      class:rr-timeline--toolbar={toolbar.kind === 'compact'}
+      class:rr-timeline--markers={hasMarkerRows}
+      class:rr-timeline--raised={hasMarkerLayer && markerAbove > 0}
+    >
       {#if toolbar.kind === 'classic'}
         <span class="rr-timeline__time">{formatTime(displayedTime)}</span>
       {/if}
@@ -1199,7 +1456,7 @@
         on:click={handleProgressClick}
         on:keydown={handleProgressKeydown}
         class:rr-progress--preview={seekPreview}
-        use:listenForPreview={seekPreview}
+        use:listenForPreview={tracksPointer}
       >
         <div
           class="rr-progress__slider"
@@ -1209,21 +1466,31 @@
           aria-label="Playback position"
           aria-keyshortcuts={jumpOptions.keyboard !== 'off' && !live ? 'Space' : undefined}
           aria-valuemin="0"
-          aria-valuemax={Math.floor(meta.totalTime / 1000) * 1000}
+          aria-valuemax={Math.floor(duration / 1000) * 1000}
           aria-valuenow={accessibleTime}
-          aria-valuetext={`${formatTime(accessibleTime)} of ${formatTime(meta.totalTime)}`}
+          aria-valuetext={`${formatTime(accessibleTime)} of ${formatTime(duration)}`}
           aria-disabled={trackDisabled}
           on:keydown={handleProgressKeydown}
         />
+        {#if timelineEntries.length}
+          <ol class="rr-timeline__entries" aria-label="Timeline entries">
+            {#each timelineEntries as entry}
+              <li>
+                {formatTime(entry.time)}{entry.end === undefined ? '' : ` to ${formatTime(entry.end)}`} · {entry.text}
+              </li>
+            {/each}
+          </ol>
+        {/if}
         <div
           class="rr-progress__step"
           style="width: {percentage}"
         />
-        {#if preview.kind === 'visible'}
+        {#if seekPreview && preview.kind === 'pointer'}
           <SeekPreview
             time={scale.positionToTime(preview.position)}
             position={preview.position}
             showTime={seekPreviewMode === 'line-and-time'}
+            title={titleAt(scale.positionToTime(preview.position), shownChapters)}
           />
         {/if}
         {#if compressing}
@@ -1245,34 +1512,49 @@
             />
           {/each}
         {/if}
-        {#each customEvents as event}
-          {#if event.timelineMarkerText}
-            {#if markersShown}
+        {#each markerSetting.kind === 'on' ? [] : customEvents as event}
+          <div
+            title={event.name}
+            style="width: 10px;height: 5px;position: absolute;top:
+            2px;transform: translate(-50%, -50%);background: {event.background};left:
+            {event.position};"
+          />
+        {/each}
+        {#if !modules.markers}
+          {#each displayMarkers as marker}
             <CustomEventMarker
               dismissalVersion={timelineMarkerDismissalVersion}
-              name={event.name}
-              text={event.timelineMarkerText}
-              background={event.background}
-              position={event.position}
-              disabled={speedState === 'skipping'}
-              on:seek={() => goto(event.timeOffset)}
+              name={markerLabel(marker)}
+              text={marker.text}
+              background={timelineMarkerColor}
+              position={`${markerPosition(marker.timeOffset)}%`}
+              disabled={trackDisabled}
+              on:seek={() => goto(marker.timeOffset)}
               on:focus-timeline={() => progressSlider.focus()}
             />
-            {/if}
-          {:else}
-            <div
-              title={event.name}
-              style="width: 10px;height: 5px;position: absolute;top:
-              2px;transform: translate(-50%, -50%);background: {event.background};left:
-              {event.position};"
-            />
-          {/if}
-        {/each}
-
-        <div class="rr-progress__handler" style="left: {percentage}" />
+          {/each}
+        {/if}
+        {#if modules.markers && hasMarkerLayer}
+          <div class="rr-progress__handler-target" style="left: {percentage}" aria-hidden="true" />
+          <svelte:component this={modules.markers.Component}
+            bind:coversCaptions={markerCaptionsCovered}
+            bind:depth={rowsDepth}
+            bind:above={markerAbove}
+            chapterTitles={chapterTitleSettings?.timeline !== false}
+            {currentChapter}
+            markers={displayMarkers}
+            positionOf={markerPosition}
+            active={activeTimelineMarker}
+            defaultColor={timelineMarkerColor}
+            hoverTime={pointerTime}
+            on:select={({ detail }) => selectTimelineMarker(detail)}
+            on:focus-timeline={() => progressSlider.focus()}
+          />
+        {/if}
+        <div class="rr-progress__handler" class:rr-progress__handler--markers={hasMarkerLayer} style="left: {percentage}" />
       </div>
       {#if toolbar.kind === 'classic'}
-        <span class="rr-timeline__time">{formatTime(meta.totalTime)}</span>
+        <span class="rr-timeline__time">{formatTime(duration)}</span>
       {/if}
     </div>
     {#if toolbar.kind === 'compact' && modules.toolbar}
@@ -1290,24 +1572,27 @@
         {fullscreen}
         container={playerElement}
         currentTime={displayedTime}
-        totalTime={meta.totalTime}
+        totalTime={duration}
         playing={playingInUI}
         canJump={!live}
-        {hasAnnotations}
+        {hasCaptions}
+        {markerKinds}
+        {kindSwitches}
+        chapters={toolbarChapters}
+        {currentChapter}
         speed={replaySpeed}
         {speedOption}
-        annotations={toolbarShowsAnnotations}
+        captions={showCaptions}
+        markers={showMarkers}
         bind:skipInactive
         on:toggle={toggle}
         on:fullscreen={() => dispatch('fullscreen')}
         on:download={downloadRecording}
         on:speed={(event) => setSpeed(event.detail)}
-        on:annotations={(event) => {
-          toolbarAnnotations = event.detail
-            ? 'follow-captions'
-            : 'hidden-by-toolbar';
-          showCaptions = event.detail;
-        }}
+        on:captions={(event) => (showCaptions = event.detail)}
+        on:markers={(event) => (showMarkers = event.detail)}
+        on:kind={(event) => showKind(event.detail.key, event.detail.shown)}
+        on:chapter={(event) => { const chapter = chapterByKey(event.detail); if (chapter) selectTimelineMarker(chapter); }}
         on:jump={(event) => jump(event.detail < 0 ? -1 : 1)}
       />
     {:else}

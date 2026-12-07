@@ -9,6 +9,7 @@
   import ToolbarSwitch from './ToolbarSwitch.svelte';
   import ControlIcon from './ControlIcon.svelte';
   import ControlPopover from './ControlPopover.svelte';
+  import { formatTime } from '../utils';
   import type {
     DownloadSettings,
     PlayerControls,
@@ -30,11 +31,28 @@
   export let totalTime: number;
   export let speed: number;
   export let speedOption: number[];
-  export let annotations: boolean;
+  export let captions: boolean;
+  export let markers = true;
+  export let kindSwitches: 'none' | 'shown' = 'none';
+  export let markerKinds: readonly {
+    key: string;
+    label: string;
+    color: string | undefined;
+    display: 'tick' | 'dot' | 'chapter' | undefined;
+    startsHidden: boolean;
+    shown: boolean;
+  }[] = [];
   export let skipInactive: boolean;
-  export let hasAnnotations: boolean;
+  export let hasCaptions: boolean;
   export let startedAt: number;
   export let recordingTimeZone: string | undefined = undefined;
+  export let chapters: readonly {
+    key: string;
+    text: string;
+    timeOffset: number;
+  }[] = [];
+  export let currentChapter: { kind: 'between-chapters' } | { kind: 'in-chapter'; key: string } = { kind: 'between-chapters' };
+  const isCurrent = (key: string, at: typeof currentChapter) => at.kind === 'in-chapter' && at.key === key;
   const dispatch = createEventDispatcher();
   let panel: PanelState = { kind: 'closed' };
   $: downloadJson = download.kind === 'enabled' && download.json.kind === 'on';
@@ -44,8 +62,10 @@
     play: controls.play !== false,
     jump: jumpButtons === 'on' && controls.jump !== false,
     time: controls.time !== false,
+    chapters: controls.time !== false && chapters.length > 0,
     speed: controls.speed !== false,
     settings: controls.settings !== false,
+    tracks: controls.tracks !== false && markerKinds.length > 0,
     download: controls.download !== false && (downloadJson || downloadLinks.length > 0),
     fullscreen: controls.fullscreen !== false,
   };
@@ -54,9 +74,13 @@
     panel = { kind: 'closed' };
   $: minSpeed = Math.min(...speedOption);
   $: maxSpeed = Math.max(...speedOption);
-  function changeAnnotations(event: Event) {
+  function change(setting: 'captions' | 'markers', event: Event) {
     if (event.target instanceof HTMLInputElement)
-      dispatch('annotations', event.target.checked);
+      dispatch(setting, event.target.checked);
+  }
+  function changeKind(key: string, event: Event) {
+    if (!(event.target instanceof HTMLInputElement)) return;
+    dispatch('kind', { key, shown: event.target.checked });
   }
   function changeSpeed(value: number) {
     dispatch('speed', Math.max(minSpeed, Math.min(maxSpeed, value)));
@@ -77,6 +101,13 @@
   // shortcuts cannot see that the key came from a slider, so stop it here.
   function keepSliderKeys(event: KeyboardEvent) {
     if (/^(Arrow|Home$|End$|Page)/.test(event.key)) event.stopPropagation();
+  }
+  $: current = chapters.find((chapter) => isCurrent(chapter.key, currentChapter));
+  function pickChapter(key: string, event: Event) {
+    const panelElement = (event.currentTarget as HTMLElement).closest('.rr-control-panel');
+    (panelElement?.previousElementSibling as HTMLElement | null)?.focus();
+    panel = { kind: 'closed' };
+    dispatch('chapter', key);
   }
   const jumpLabel = (direction: 'Back' | 'Forward', value: number) =>
     `${direction} ${value} ${value === 1 ? 'second' : 'seconds'}`;
@@ -129,6 +160,37 @@
       {recordingTimeZone}
       showStart={recordingStartTime}
     />
+  {/if}
+  {#if show.chapters}
+    <ControlPopover
+      {icons}
+      label="Chapters"
+      triggerLabel={current ? `Chapters, current: ${current.text}` : 'Chapters'}
+      icon="chapters"
+      {container}
+      bind:active={panel}
+    >
+      <span slot="trigger" class="rr-chapter-current"
+        ><span class="rr-chapter-current__text">{current ? current.text : 'Chapters'}</span
+        ><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"
+          ><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg
+        ></span
+      >
+      <ul class="rr-chapters">
+        {#each chapters as chapter (chapter.key)}
+          <li>
+            <button
+              type="button"
+              class="rr-chapter"
+              aria-current={isCurrent(chapter.key, currentChapter) ? 'true' : undefined}
+              on:click={(event) => pickChapter(chapter.key, event)}
+              ><span class="rr-chapter__time">{formatTime(chapter.timeOffset)}</span
+              ><span class="rr-chapter__text">{chapter.text}</span></button
+            >
+          </li>
+        {/each}
+      </ul>
+    </ControlPopover>
   {/if}
   <div class="rr-control-spacer" />
   {#if show.speed}
@@ -190,14 +252,13 @@
     {container}
     bind:active={panel}
   >
-    {#if hasAnnotations}
-      <label for={switchId + '-annotations'} class="rr-setting"
-        ><span>Annotations<small>Captions and timeline notes</small></span
-        ><ToolbarSwitch
-          id={switchId + '-annotations'}
-          label="Annotations"
-          checked={annotations}
-          on:change={changeAnnotations}
+    {#if hasCaptions}
+      <label for={switchId + '-captions'} class="rr-setting"
+        ><span>Captions</span><ToolbarSwitch
+          id={switchId + '-captions'}
+          label="Captions"
+          checked={captions}
+          on:change={(event) => change('captions', event)}
         /></label
       >
     {/if}
@@ -209,6 +270,44 @@
       /></label
     >
   </ControlPopover>
+  {/if}
+  {#if show.tracks}
+    <ControlPopover
+      {icons}
+      label="Timeline tracks"
+      icon="tracks"
+      {container}
+      bind:active={panel}
+    >
+      <label for={switchId + '-markers'} class="rr-setting rr-track-toggle"
+        ><span><strong>Timeline markers</strong></span><ToolbarSwitch
+          id={switchId + '-markers'}
+          label="Timeline markers"
+          checked={markers}
+          on:change={(event) => change('markers', event)}
+        /></label
+      >
+      {#if markers && kindSwitches === 'shown'}
+        <div class="rr-layer-list">
+          {#each markerKinds as kind, index (kind.key)}
+            <label for={`${switchId}-kind-${index}`} class="rr-layer-row">
+              <span
+                aria-hidden="true"
+                class="rr-kind-swatch rr-kind-swatch--{kind.display ?? 'tick'}"
+                style:background={kind.color ?? 'var(--rr-muted)'}
+              />
+              <span>{kind.label}</span>
+              <ToolbarSwitch
+                id={`${switchId}-kind-${index}`}
+                label={kind.label}
+                checked={kind.shown}
+                on:change={(event) => changeKind(kind.key, event)}
+              />
+            </label>
+          {/each}
+        </div>
+      {/if}
+    </ControlPopover>
   {/if}
   {#if show.download}
   <ControlPopover
@@ -255,6 +354,20 @@
 {/if}
 
 <style>
+  .rr-track-toggle { padding-block: 8px; gap: 16px; }
+  .rr-track-toggle strong { font-weight: 500; }
+  .rr-layer-list { padding-left: 12px; border-left: 1px solid var(--rr-line); }
+  .rr-kind-swatch { flex: none; width: 3px; height: 12px; margin-inline: 4px; border-radius: 1.5px; }
+  .rr-kind-swatch--dot { width: 8px; height: 8px; margin-inline: 2px; border-radius: 50%; }
+  .rr-kind-swatch--chapter { width: 12px; height: 4px; margin-inline: 0; border-radius: 2px; }
+  .rr-layer-row > :global(.switch) { margin-left: auto; }
+  .rr-layer-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-block: 4px;
+    cursor: pointer;
+  }
   .rr-toolbar {
     display: flex;
     align-items: center;
@@ -298,6 +411,58 @@
     opacity: 0.35;
     cursor: not-allowed;
   }
+  .rr-toolbar :global(.rr-toolbar__control--text) {
+    width: auto;
+    max-width: 160px;
+    padding: 0 6px 0 10px;
+    border-radius: 999px;
+    flex-shrink: 1;
+  }
+  .rr-chapter-current {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  /* However narrow the toolbar, a few characters and an ellipsis stay, so
+     the button never shrinks to a bare chevron. */
+  .rr-chapter-current__text {
+    min-width: 4ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rr-chapter-current svg { flex: none; }
+  .rr-chapters {
+    margin: -6px -8px;
+    padding: 0;
+    list-style: none;
+  }
+  .rr-chapters li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .rr-toolbar .rr-chapter {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    text-align: left;
+  }
+  .rr-chapter__time {
+    flex: none;
+    color: var(--rr-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .rr-chapter__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rr-chapter[aria-current='true'] { font-weight: 600; }
   .rr-control-spacer {
     flex: 1;
     min-width: 0;
