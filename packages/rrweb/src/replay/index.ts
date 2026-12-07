@@ -894,7 +894,7 @@ export class Replayer {
       i++
     ) {
       if (this.isUserInteraction(events[i])) {
-        let ets = getEarliestTimestamp(events[i]);
+        const ets = getEarliestTimestamp(events[i]);
         if (ets < fromTimestamp) {
           // we are in a mouse movement
           gapEndTimestamp = fromTimestamp;
