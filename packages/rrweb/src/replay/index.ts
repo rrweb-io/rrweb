@@ -139,7 +139,7 @@ export class Replayer {
 
   private emitter: Emitter = mitt();
 
-  private gapEndTimestamp: number | null;
+  private gap: { from: number; to: number | null } | null = null;
 
   private legacy_missingNodeRetryMap: missingNodeMap = {};
 
@@ -465,6 +465,7 @@ export class Replayer {
         },
       });
     }
+    this.checkSkipping();
     if (typeof config.mouseTail !== 'undefined') {
       if (config.mouseTail === false) {
         if (this.mouseTail) {
@@ -690,6 +691,12 @@ export class Replayer {
       } else {
         // isSync e.g. live replay 'catchup'
         this.getCastFn(event, true)();
+        if (
+          this.isUserInteraction(event) &&
+          (this.gap === null || this.gap.from < event.timestamp)
+        ) {
+          this.checkSkipping(event.timestamp);
+        }
       }
     } else if (timer.isActive()) {
       addDelay(event, baselineTime);
@@ -697,6 +704,9 @@ export class Replayer {
         doAction: this.getCastFn(event, false),
         delay: event.delay!,
       });
+      if (this.isUserInteraction(event)) {
+        this.checkSkipping();
+      }
     }
     // throttle to protect against rapid calls to addEvent
     cancelAnimationFrame(this.addEventEmitThrottle);
@@ -793,16 +803,14 @@ export class Replayer {
     for (const event of syncEvents) {
       this.getCastFn(event, true)();
     }
-    if (this.config.skipInactive) {
-      // find the start of the 'skip inactive' gap
-      // looking back futher even if syncEvents is empty
-      // or doesn't have any isUserInteraction events
-      const { events, baselineTime } = this.service.state.context;
-      let i = findEventIndex(events, baselineTime) - 1;
-      while (i > 0 && !this.isUserInteraction(events[i])) i--;
-      if (events.length) {
-        this.checkSkipping(events[Math.max(i, 0)].timestamp);
-      }
+    // find the start of the 'skip inactive' gap
+    // looking back futher even if syncEvents is empty
+    // or doesn't have any isUserInteraction events
+    const { events, baselineTime } = this.service.state.context;
+    let i = findEventIndex(events, baselineTime) - 1;
+    while (i > 0 && !this.isUserInteraction(events[i])) i--;
+    if (events.length) {
+      this.checkSkipping(events[Math.max(i, 0)].timestamp);
     }
   };
 
@@ -861,11 +869,7 @@ export class Replayer {
       if (castFn) {
         castFn();
       }
-      if (
-        !isSync &&
-        this.config.skipInactive &&
-        this.isUserInteraction(event)
-      ) {
+      if (!isSync && this.isUserInteraction(event)) {
         this.checkSkipping(getEarliestTimestamp(event));
       }
       for (const plugin of this.config.plugins || []) {
@@ -879,12 +883,9 @@ export class Replayer {
     return wrappedCastFn;
   };
 
-  private checkSkipping(fromTimestamp: number) {
-    if (
-      this.gapEndTimestamp &&
-      this.gapEndTimestamp <= fromTimestamp
-    ) {
-      this.gapEndTimestamp = null;
+  private checkSkipping(fromTimestamp = this.gap?.from) {
+    if (fromTimestamp === undefined) {
+      return;
     }
     let gapEndTimestamp: number | null = null;
     const { events } = this.service.state.context;
@@ -909,27 +910,33 @@ export class Replayer {
         }
       }
     }
-    if (gapEndTimestamp && gapEndTimestamp !== this.gapEndTimestamp) {
-      const gap = gapEndTimestamp - fromTimestamp;
-      const skipThreshold =
-        this.config.inactivePeriodThreshold * this.config.speed;
-
-      if (skipThreshold < gap) {
-        const payload = {
-          speed: Math.min(
-            Math.round(gap / SKIP_TIME_INTERVAL),
-            this.config.maxSpeed,
-          ),
-        };
-        this.gapEndTimestamp = gapEndTimestamp;
-        this.speedService.send({ type: 'FAST_FORWARD', payload });
-        this.emitter.emit(ReplayerEvents.SkipStart, payload);
-      } else {
-        this.gapEndTimestamp = null; // we are now in a different gap/section
-      }
+    const gapEndChanged = gapEndTimestamp !== this.gap?.to;
+    this.gap = { from: fromTimestamp, to: gapEndTimestamp };
+    if (!this.config.skipInactive) {
+      return;
     }
-    if (!this.gapEndTimestamp) {
+    const skipThreshold =
+      this.config.inactivePeriodThreshold * this.config.speed;
+    if (
+      gapEndTimestamp === null ||
+      gapEndTimestamp - fromTimestamp <= skipThreshold
+    ) {
       this.backToNormalSpeed();
+      return;
+    }
+    const payload = {
+      speed: Math.min(
+        Math.round((gapEndTimestamp - fromTimestamp) / SKIP_TIME_INTERVAL),
+        this.config.maxSpeed,
+      ),
+    };
+    if (
+      gapEndChanged ||
+      !this.speedService.state.matches('skipping') ||
+      this.speedService.state.context.timer.speed !== payload.speed
+    ) {
+      this.speedService.send({ type: 'FAST_FORWARD', payload });
+      this.emitter.emit(ReplayerEvents.SkipStart, payload);
     }
   }
 
@@ -1289,9 +1296,9 @@ export class Replayer {
             };
             this.timer.addAction(action);
           });
-          // add a dummy action to keep timer alive
           this.timer.addAction({
             doAction: () => {
+              // after last mouse movement we might need to start skipping
               this.checkSkipping(e.timestamp);
             },
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
@@ -2409,7 +2416,6 @@ export class Replayer {
    * 'Normal' here means what was last selected in UI, so could be 8x
    */
   private backToNormalSpeed() {
-    this.gapEndTimestamp = null;
     if (this.speedService.state.matches('normal')) {
       return;
     }
