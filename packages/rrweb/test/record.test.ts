@@ -1055,6 +1055,36 @@ describe('record', function (this: ISuite) {
     expect(styleAfterSnapshot).toBe(false);
   });
 
+  it('drops queued deltas superseded by a full snapshot taken while frozen', async () => {
+    await ctx.page.evaluate(() => {
+      const { record, freezePage, takeFullSnapshot } = (
+        window as unknown as IWindow
+      ).rrweb;
+      const style = document.createElement('style');
+      style.id = 'superseded-sheet';
+      document.head.appendChild(style);
+      record({ emit: (window as unknown as IWindow).emit });
+      freezePage();
+      (
+        document.getElementById('superseded-sheet') as HTMLStyleElement
+      ).sheet!.insertRule('body { color: rgb(3, 3, 3); }', 0);
+      takeFullSnapshot(true);
+    });
+    await ctx.page.waitForTimeout(10);
+
+    await ctx.page.evaluate(() => {
+      (window as unknown as IWindow).rrweb.unfreezePage();
+    });
+    await waitForRAF(ctx.page);
+
+    const styleEvents = ctx.events.filter(
+      (e) =>
+        e.type === EventType.IncrementalSnapshot &&
+        e.data.source === IncrementalSource.StyleSheetRule,
+    );
+    expect(styleEvents).toHaveLength(0);
+  });
+
   describe('loading stylesheets', () => {
     let server: Server;
     let serverURL: string;

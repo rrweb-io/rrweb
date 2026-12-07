@@ -54,23 +54,34 @@ let checkoutDeferred = false;
 
 function unfreezeEmit() {
   frozen = null;
+  let unfreezeError: unknown;
   try {
     // unfreeze mutations first as they might have adds that need
     // to be referenced by canvas or frozenEventQueue
     for (const buf of mutationBuffers) {
-      buf.unfreeze();
+      if (frozen !== null) break;
+      try {
+        buf.unfreeze();
+      } catch (error) {
+        // catch to ensure we don't leave other buffers frozen
+        unfreezeError = unfreezeError ?? error;
+      }
     }
-    canvasManager.unfreeze();
+    if (frozen === null) canvasManager.unfreeze();
     while (frozen === null && frozenEventQueue.length) {
       wrappedEmit(frozenEventQueue.shift()!);
     }
   } finally {
-    if (frozen === null) frozen = false;
+    if (frozen === null) {
+      frozen = false;
+      frozenEventQueue.length = 0;
+    }
   }
   if (!frozen && checkoutDeferred) {
     checkoutDeferred = false;
     takeFullSnapshot(true);
   }
+  if (unfreezeError) throw unfreezeError;
 }
 
 // Multiple tools (i.e. MooTools, Prototype.js) override Array.from and drop support for the 2nd parameter
@@ -222,6 +233,10 @@ function record<T = eventWithTime>(
     }
     const e = r as eventWithTime;
     e.timestamp = nowTimestamp();
+
+    if (e.type === EventType.FullSnapshot) {
+      frozenEventQueue.length = 0;
+    }
 
     if (inEmittingFrame) {
       emit?.(eventProcessor(e), isCheckout);
