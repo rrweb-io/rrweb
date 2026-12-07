@@ -1,2 +1,0 @@
-#!/bin/sh
-exec ./node_modules/.bin/lint-staged --quiet

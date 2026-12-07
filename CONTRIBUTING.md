@@ -93,8 +93,8 @@ The pre-commit hook automatically formats staged changes to TypeScript (`.ts`)
 and Markdown (`.md`) files. Unstaged edits stay out of the commit.
 
 If you installed with `--ignore-scripts`, run `yarn run postinstall` to set up
-the hook. If you already have custom Git hooks, add `.githooks/pre-commit` to
-your existing pre-commit hook.
+the hook. If you already have a custom hooks path or pre-commit hook, you can
+add `./node_modules/.bin/lint-staged --quiet` to your pre-commit hook.
 
 See [documentation](docs/development/coding-style.md)
 
