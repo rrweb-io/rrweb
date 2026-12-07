@@ -218,9 +218,18 @@ export type ZoomSelection =
   | { kind: 'magnification'; value: number }
   | { kind: 'true-size' };
 
+// Zoom steps are even on a log scale, four to each doubling: 100%, 119%, 141%,
+// 168%, 200% and on. Each step scales the view by the same ratio, and a step
+// from between two marks lands on the next mark in that direction.
+const zoomStepsPerDoubling = 4;
+const zoomMark = (n: number) =>
+  Math.round(2 ** (n / zoomStepsPerDoubling) * 100) / 100;
 export function stepZoom(zoom: number, direction: -1 | 1, limit: number) {
-  const percent = Math.round(zoom * 100) + direction * 10;
-  return Math.max(1, Math.min(limit, percent / 100));
+  // Start at the nearest mark and move on until one lies beyond the zoom.
+  let n = Math.round(Math.log2(zoom) * zoomStepsPerDoubling);
+  while (direction > 0 ? zoomMark(n) <= zoom : zoomMark(n) >= zoom)
+    n += direction;
+  return Math.max(1, Math.min(limit, zoomMark(n)));
 }
 
 export function magnify(value: number): ZoomSelection {

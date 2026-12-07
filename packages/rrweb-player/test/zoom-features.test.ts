@@ -3,7 +3,7 @@ import { EventType } from '@rrweb/types';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import Player from '../src/Player.svelte';
-import type { PlayerFeatures } from '../src/features';
+import { stepZoom, type PlayerFeatures } from '../src/features';
 
 let player: Player;
 let target: HTMLDivElement;
@@ -69,7 +69,7 @@ const zoomValue = () =>
 const zoomSlider = () =>
   target.querySelector<HTMLInputElement>('[aria-label="Replay zoom"]')!;
 
-it('uses 10-point keyboard zoom steps and preserves the native slider precision', async () => {
+it('steps zoom on a log scale from the keyboard and keeps the slider precise', async () => {
   await mount({ toolbar: true, zoom: {} });
   const trigger = target.querySelector<HTMLButtonElement>(
     '[aria-label="Zoom"]',
@@ -82,7 +82,7 @@ it('uses 10-point keyboard zoom steps and preserves the native slider precision'
   expect(trigger.getAttribute('aria-keyshortcuts')).toBe('Plus = -');
   expect(press(trigger, '+')).toBe(false);
   await tick();
-  expect(replay().style.getPropertyValue('scale')).toBe('1.1');
+  expect(replay().style.getPropertyValue('scale')).toBe('1.19');
   await openZoomPanel();
   const slider = target.querySelector<HTMLInputElement>(
     '[aria-label="Replay zoom"]',
@@ -90,10 +90,33 @@ it('uses 10-point keyboard zoom steps and preserves the native slider precision'
   expect(slider.step).toBe('1');
   expect(press(slider, 'ArrowRight')).toBe(false);
   await tick();
-  expect(slider.value).toBe('120');
+  expect(slider.value).toBe('141');
   expect(press(slider, '-')).toBe(false);
   await tick();
-  expect(slider.value).toBe('110');
+  expect(slider.value).toBe('119');
+  expect(press(slider, '-')).toBe(false);
+  await tick();
+  expect(slider.value).toBe('100');
+});
+
+it('steps from any zoom to the next mark, within the limit', () => {
+  // Each doubling has four marks, so four steps double the zoom.
+  let zoom = 1;
+  for (let i = 0; i < 4; i++) zoom = stepZoom(zoom, 1, 8);
+  expect(zoom).toBe(2);
+  // Between marks, a step lands on the next mark in that direction.
+  expect(stepZoom(1.5, 1, 8)).toBe(1.68);
+  expect(stepZoom(1.5, -1, 8)).toBe(1.41);
+  expect(stepZoom(1.6, 1, 8)).toBe(1.68);
+  expect(stepZoom(1.25, -1, 8)).toBe(1.19);
+  // Right beside a mark, a step still lands on it.
+  expect(stepZoom(1.18, 1, 8)).toBe(1.19);
+  expect(stepZoom(1.42, -1, 8)).toBe(1.41);
+  expect(stepZoom(1.99, 1, 8)).toBe(2);
+  expect(stepZoom(2.01, -1, 8)).toBe(2);
+  expect(stepZoom(3, 1, 3.2)).toBe(3.2);
+  expect(stepZoom(1.1, -1, 4)).toBe(1);
+  expect(stepZoom(1, -1, 4)).toBe(1);
 });
 
 async function openZoomPanel() {
