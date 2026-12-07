@@ -1,10 +1,12 @@
 import _Player from './Player.svelte';
 import { createClassComponent } from 'svelte/legacy';
-import type { Component, SvelteComponentTyped } from 'svelte';
-import type { RRwebPlayerOptions } from './types';
+import type { Component, SvelteComponent } from 'svelte';
+import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
 // Keeps the published type a Svelte component. The constructor adds the methods.
-const ComponentType = class {} as unknown as typeof SvelteComponentTyped;
+const ComponentType = class {} as unknown as new (
+  options: RRwebPlayerOptions,
+) => SvelteComponent<RRwebPlayerOptions['props']> & RRwebPlayerExpose;
 
 export class Player extends ComponentType {
   constructor(
@@ -14,7 +16,7 @@ export class Player extends ComponentType {
     } & RRwebPlayerOptions,
   ) {
     super(options);
-    let component: SvelteComponentTyped | null = createClassComponent({
+    let component: SvelteComponent | null = createClassComponent({
       component: _Player as unknown as Component,
       target: options.target,
       props: options.data || options.props,
@@ -35,3 +37,5 @@ export class Player extends ComponentType {
 export default Player;
 
 export type { annotationData } from '@rrweb/types';
+
+export type { PlayerFeatures, JumpEvent } from './features';
