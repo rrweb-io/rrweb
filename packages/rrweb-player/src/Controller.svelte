@@ -37,14 +37,21 @@
     onDestroy,
     createEventDispatcher,
     afterUpdate,
+    tick,
   } from 'svelte';
   import { formatTime, highlightShortcut } from './utils';
+  import SeekPreview from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
   import { pauseBars, pauseCutouts } from './components/pause-icon';
-  import CustomEventMarker from './components/CustomEventMarker.svelte';
+  import CustomEventMarker, {
+    markerAt,
+    markersHandle,
+  } from './components/CustomEventMarker.svelte';
   import { parseAnnotationEvent, getActiveCaption } from './annotations';
   import defaultModules from './advanced-features';
   import type { PlayerModules } from './types';
+  import { scaleForTimelineIndex } from './recording-timeline';
+  import { compressionOption, seekPreviewOption } from './timeline-options';
   import { createTimelineIndex } from './timeline-index';
 
   import {
@@ -119,7 +126,8 @@
   export let replayer: Replayer;
   export let showCaptions = true;
   const updateTimeline = createTimelineIndex();
-  let timeline = updateTimeline(replayer.events, replayer.config.inactivePeriodThreshold);
+  let inactiveThreshold = replayer.config.inactivePeriodThreshold;
+  let timeline = updateTimeline(replayer.events, inactiveThreshold);
   export let captionText: string | undefined = undefined;
   let activeCaptionText: string | undefined;
   // The toolbar switch covers captions and timeline notes. Classic controls always show
@@ -135,9 +143,27 @@
 
   let captionUpdatePending = false;
 
+  // Before playback starts the Replayer has no clock (a negative time).
+  type ReplayClock = { kind: 'unpositioned' } | { kind: 'positioned'; time: number };
+  function replayClock(): ReplayClock {
+    const time = replayer.getCurrentTime();
+    return time >= 0 ? { kind: 'positioned', time } : { kind: 'unpositioned' };
+  }
+
+  // Before the playback clock starts, the cached offset is relative to meta.startTime.
+  function playhead() {
+    const clock = replayClock();
+    if (clock.kind === 'positioned') return clock.time;
+    if (compression.kind === 'off') return currentTime;
+    // Events that arrived before the first one move the start earlier. The
+    // cached time catches up on the next update; until then, shift it here.
+    const { startTime } = replayer.getMetaData();
+    return currentTime + Math.max(0, meta.startTime - startTime);
+  }
+
   function resolveCaption(index: ReturnType<typeof updateTimeline>) {
     captionUpdatePending = false;
-    return getActiveCaption(index.captions, Math.max(0, replayer.getCurrentTime()))?.text;
+    return getActiveCaption(index.captions, Math.max(0, playhead()))?.text;
   }
 
   function restoreCaption(index: ReturnType<typeof updateTimeline>) {
@@ -213,10 +239,49 @@
 
   let meta: playerMetaData = replayer.getMetaData();
   $: accessibleTime = Math.max(0, Math.min(meta.totalTime, Math.floor(displayedTime / 1000) * 1000));
+  // Set before the reactive statements run: the playhead reads it as soon as
+  // the first caption resolves.
+  let compression = compressionOption(features?.timeline?.compressInactive);
+  $: compression = compressionOption(features?.timeline?.compressInactive);
+  $: compressing = compression.kind === 'on';
+  $: seekPreviewMode = seekPreviewOption(features?.timeline?.seekPreview);
+  $: seekPreview = seekPreviewMode !== 'off';
+  // Keep the compression threshold and the threshold used to build the index in sync.
+  function indexFor(current: typeof timeline, threshold: number, useSamples: boolean) {
+    const index = updateTimeline(replayer.events, threshold, useSamples);
+    if (index !== current) timeline = index;
+    return index;
+  }
+  $: scale = scaleForTimelineIndex(
+    indexFor(timeline, inactiveThreshold, compressing),
+    inactiveThreshold,
+    compression,
+  );
+  function position(startTime: number, endTime: number, tagTime: number) {
+    const sessionDuration = endTime - startTime;
+    if (sessionDuration <= 0) return '0.00';
+    const eventDuration = endTime - tagTime;
+    const eventPosition = 100 - (eventDuration / sessionDuration) * 100;
+    return eventPosition.toFixed(2);
+  }
+
+  $: inactivePeriods = timeline.periods.map(([start, end]) => ({
+    left: `${position(timeline.start, timeline.end, start)}%`,
+    width:
+      timeline.end > timeline.start
+        ? `${(((end - start) / (timeline.end - timeline.start)) * 100).toFixed(2)}%`
+        : '0.00%',
+  }));
   let percentage: string;
   $: {
-    const percent = Math.min(1, displayedTime / meta.totalTime);
-    percentage = `${100 * percent}%`;
+    const percent = compressing
+      ? meta.totalTime > 0
+        ? Math.min(1, displayedTime / meta.totalTime)
+        : 0
+      : Math.min(1, displayedTime / meta.totalTime);
+    percentage = compressing
+      ? `${100 * scale.timeToPosition(displayedTime)}%`
+      : `${100 * percent}%`;
     dispatch('ui-update-progress', { payload: percent });
   }
   type CustomEvent = {
@@ -227,43 +292,14 @@
     timelineMarkerText: string | undefined;
   };
 
-  /**
-   * Calculate the tag position (percent) to be displayed on the progress bar.
-   * @param startTime - The start time of the session.
-   * @param endTime - The end time of the session.
-   * @param tagTime - The time of the tag.
-   * @returns The position of the tag. unit: percentage
-   */
-  function position(startTime: number, endTime: number, tagTime: number) {
-    const sessionDuration = endTime - startTime;
-    if (sessionDuration <= 0) return '0.00';
-    const eventDuration = endTime - tagTime;
-    const eventPosition = 100 - (eventDuration / sessionDuration) * 100;
-    return eventPosition.toFixed(2);
-  }
-
   $: customEvents = timeline.markers.map((marker): CustomEvent => ({
     name: marker.tag ?? 'Timeline marker',
     timeOffset: marker.timestamp - timeline.start,
     timelineMarkerText: marker.text,
     background: marker.tag === undefined ? timelineMarkerColor : tags[marker.tag] || 'rgb(73, 80, 246)',
-    position: `${position(timeline.start, timeline.end, marker.timestamp)}%`,
-  }));
-
-  let inactivePeriods: {
-    name: string;
-    background: string;
-    position: string;
-    width: string;
-  }[];
-  $: inactivePeriods = timeline.periods.map(([start, end]) => ({
-    name: 'inactive period',
-    background: inactiveColor,
-    position: `${position(timeline.start, timeline.end, start)}%`,
-    width:
-      timeline.end > timeline.start
-        ? `${(((end - start) / (timeline.end - timeline.start)) * 100).toFixed(2)}%`
-        : '0.00%',
+    position: compressing
+      ? `${scale.timeToPosition(marker.timestamp - timeline.start) * 100}%`
+      : `${position(timeline.start, timeline.end, marker.timestamp)}%`,
   }));
 
   const loopTimer = () => {
@@ -327,7 +363,7 @@
       replayer.play();
       finished = false;
     } else {
-      replayer.play(currentTime);
+      replayer.play(compressing ? playhead() : currentTime);
     }
   };
 
@@ -433,7 +469,7 @@
     if (live) return;
     // Appending events updates metadata on the next frame.
     const { totalTime } = replayer.getMetaData();
-    const now = Math.max(0, Math.min(totalTime, replayer.getCurrentTime()));
+    const now = Math.max(0, Math.min(totalTime, playhead()));
     const toMs = Math.max(
       0,
       Math.min(totalTime, now + direction * seconds * 1000),
@@ -690,8 +726,125 @@
     highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
   }
 
+  // Keep the seek preview consistent with the position the track accepts.
+  $: trackDisabled = speedState === 'skipping';
+
+  // Store the pointer position so changing the time mapping updates a stationary preview.
+  type TrackPointer =
+    | { kind: 'outside' | 'awaiting-move' }
+    | { kind: 'on-marker'; x: number; y: number }
+    | { kind: 'on-track'; position: number; x: number; y: number };
+  let pointer: TrackPointer = { kind: 'outside' };
+  type Preview =
+    | {
+        kind: 'hidden';
+        reason: 'off' | 'track-disabled' | 'outside' | 'on-marker' | 'awaiting-move';
+      }
+    | { kind: 'visible'; position: number };
+  const previewOf = (on: boolean, disabled: boolean, at: TrackPointer): Preview =>
+    !on
+      ? { kind: 'hidden', reason: 'off' }
+      : disabled
+        ? { kind: 'hidden', reason: 'track-disabled' }
+        : at.kind === 'on-track'
+          ? { kind: 'visible', position: at.position }
+          : { kind: 'hidden', reason: at.kind };
+  // A change of mapping moves the markers under a still pointer: once they
+  // are drawn, look again at what is under it.
+  let mapping = compression.kind === 'on' ? compression.maxIdleShare : 'linear';
+  function mappingChanged(next: typeof compression) {
+    const key = next.kind === 'on' ? next.maxIdleShare : 'linear';
+    if (key === mapping) return;
+    mapping = key;
+    if (pointer.kind === 'on-track' || pointer.kind === 'on-marker')
+      void tick().then(lookAgain);
+  }
+  function lookAgain() {
+    if ((pointer.kind !== 'on-track' && pointer.kind !== 'on-marker') || !progress) return;
+    const { x, y } = pointer;
+    const element = progress.ownerDocument.elementFromPoint(x, y);
+    // A point the document cannot hit-test keeps what was seen last.
+    if (!element || !progress.contains(element)) return;
+    if (markerAt(element)) pointer = { kind: 'on-marker', x, y };
+    else {
+      const rect = progress.getBoundingClientRect();
+      if (rect.width)
+        pointer = { kind: 'on-track', x, y, position: Math.max(0, Math.min(1, (x - rect.left) / rect.width)) };
+    }
+  }
+  $: mappingChanged(compression);
+  $: preview = previewOf(seekPreview, trackDisabled, pointer);
+  function previewSeek(event: PointerEvent) {
+    if (event.pointerType === 'touch') return;
+    const x = event.clientX;
+    const y = event.clientY;
+    if (markersHandle(event)) {
+      pointer = { kind: 'on-marker', x, y };
+      return;
+    }
+    const rect = progress.getBoundingClientRect();
+    if (!rect.width) return;
+    pointer = {
+      kind: 'on-track',
+      x,
+      y,
+      position: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+    };
+  }
+
+  // The first ResizeObserver report describes the initial size. Later reports invalidate
+  // the preview.
+  type TrackSize =
+    | { kind: 'awaiting-initial-size' }
+    | { kind: 'measured'; width: number; height: number };
+  type PreviewListener =
+    | { kind: 'off' }
+    | { kind: 'on'; resize: 'unsupported' | { observer: ResizeObserver; size: TrackSize } };
+  function listenForPreview(node: HTMLElement, on: boolean) {
+    const leave = () => {
+      pointer = { kind: 'outside' };
+    };
+    let listener: PreviewListener = { kind: 'off' };
+    const resized = () => {
+      if (listener.kind !== 'on' || listener.resize === 'unsupported') return;
+      const { width, height } = node.getBoundingClientRect();
+      const { size } = listener.resize;
+      if (size.kind === 'measured' && (size.width !== width || size.height !== height))
+        pointer = { kind: 'awaiting-move' };
+      listener.resize.size = { kind: 'measured', width, height };
+    };
+    const set = (next: boolean) => {
+      if (next === (listener.kind === 'on')) return;
+      const method = next ? 'addEventListener' : 'removeEventListener';
+      node[method]('pointermove', previewSeek as EventListener);
+      node[method]('pointerleave', leave);
+      if (listener.kind === 'on' && listener.resize !== 'unsupported')
+        listener.resize.observer.disconnect();
+      if (!next) {
+        listener = { kind: 'off' };
+        pointer = { kind: 'outside' };
+        return;
+      }
+      if (typeof ResizeObserver === 'undefined') {
+        listener = { kind: 'on', resize: 'unsupported' };
+        return;
+      }
+      const observer = new ResizeObserver(resized);
+      listener = { kind: 'on', resize: { observer, size: { kind: 'awaiting-initial-size' } } };
+      observer.observe(node);
+    };
+    set(on);
+    return {
+      update: set,
+      destroy() {
+        set(false);
+        pointer = { kind: 'outside' };
+      },
+    };
+  }
+
   const handleProgressClick = (event: MouseEvent) => {
-    if (speedState === 'skipping') {
+    if (trackDisabled) {
       return;
     }
     progressSlider.focus();
@@ -703,7 +856,7 @@
     } else if (percent > 1) {
       percent = 1;
     }
-    const timeOffset = meta.totalTime * percent;
+    const timeOffset = scale.positionToTime(percent);
     goto(timeOffset);
   };
 
@@ -716,28 +869,31 @@
         toggleWithSpace(event);
       return;
     }
-    if (speedState === 'skipping') {
+    if (trackDisabled) {
       return;
     }
     let timeOffset: number;
+    // Appending events updates metadata on the next frame.
+    const { totalTime } = replayer.getMetaData();
+    const now = compressing ? playhead() : currentTime;
     switch (event.key) {
       case 'ArrowLeft':
-        timeOffset = currentTime - 5000;
+        timeOffset = now - 5000;
         break;
       case 'ArrowRight':
-        timeOffset = currentTime + 5000;
+        timeOffset = now + 5000;
         break;
       case 'Home':
         timeOffset = 0;
         break;
       case 'End':
-        timeOffset = meta.totalTime;
+        timeOffset = totalTime;
         break;
       default:
         return;
     }
     event.preventDefault();
-    goto(Math.max(0, Math.min(meta.totalTime, timeOffset)));
+    goto(Math.max(0, Math.min(totalTime, timeOffset)));
   };
 
   export const setSpeed = (newSpeed: number) => {
@@ -757,8 +913,18 @@
   };
 
   const updateMeta = () => {
-    meta = replayer.getMetaData();
-    timeline = updateTimeline(replayer.events, replayer.config.inactivePeriodThreshold);
+    const nextMeta = replayer.getMetaData();
+    // Prepending events changes the origin of offsets. Only the cached pre-playback time
+    // needs rebasing.
+    if (compressing && nextMeta.startTime !== meta.startTime) {
+      const clock = replayClock();
+      currentTime = displayedTime =
+        clock.kind === 'positioned'
+          ? clock.time
+          : Math.max(0, currentTime + meta.startTime - nextMeta.startTime);
+    }
+    meta = nextMeta;
+    timeline = updateTimeline(replayer.events, inactiveThreshold, compressing);
   };
 
   // Listens on the player's root even while the controls are hidden, so a
@@ -770,6 +936,7 @@
   const setConfig = replayer.setConfig;
   const observedSetConfig: Replayer['setConfig'] = (config) => {
     setConfig.call(replayer, config);
+    inactiveThreshold = replayer.config.inactivePeriodThreshold;
     live = isLive();
   };
   replayer.setConfig = observedSetConfig;
@@ -875,6 +1042,9 @@
     background-clip: padding-box;
     border-color: transparent;
   }
+  .rr-controller--toolbar .rr-inactive-period {
+    color: color-mix(in srgb, var(--rr-text) 45%, var(--rr-surface));
+  }
   .rr-controller--toolbar .rr-progress__step {
     background: var(--rrweb-player-played, color-mix(in srgb, var(--rr-accent) 55%, var(--rr-surface)));
   }
@@ -897,6 +1067,13 @@
     border-radius: 0 0 5px 5px;
   }
 
+  .rr-inactive-period {
+    position: absolute;
+    height: 50%;
+    top: 25%;
+    pointer-events: none;
+    background: repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 5px);
+  }
   .rr-timeline.rr-timeline--toolbar {
     --rr-timeline-inset: 12px;
     width: 100%;
@@ -942,6 +1119,13 @@
     cursor: not-allowed;
   }
 
+  /* With the seek preview, a taller invisible band around the thin track takes
+     hover and clicks, so the preview is easy to bring up. */
+  .rr-progress--preview::before {
+    content: '';
+    position: absolute;
+    inset: -10px 0;
+  }
   .rr-progress__step {
     height: 100%;
     position: absolute;
@@ -1004,16 +1188,18 @@
 
 {#if showController}
   <div class="rr-controller" class:rr-controller--toolbar={toolbar.kind === 'compact'} style:--rr-controller-height={controllerHeight + 'px'} bind:this={controls}>
-    <div class="rr-timeline" class:rr-timeline--toolbar={toolbar.kind === 'compact'}>
+    <div class="rr-timeline" role="group" aria-label="Replay timeline" class:rr-timeline--toolbar={toolbar.kind === 'compact'}>
       {#if toolbar.kind === 'classic'}
         <span class="rr-timeline__time">{formatTime(displayedTime)}</span>
       {/if}
       <div
         class="rr-progress"
-        class:disabled={speedState === 'skipping'}
+        class:disabled={trackDisabled}
         bind:this={progress}
         on:click={handleProgressClick}
         on:keydown={handleProgressKeydown}
+        class:rr-progress--preview={seekPreview}
+        use:listenForPreview={seekPreview}
       >
         <div
           class="rr-progress__slider"
@@ -1026,20 +1212,39 @@
           aria-valuemax={Math.floor(meta.totalTime / 1000) * 1000}
           aria-valuenow={accessibleTime}
           aria-valuetext={`${formatTime(accessibleTime)} of ${formatTime(meta.totalTime)}`}
-          aria-disabled={speedState === 'skipping'}
+          aria-disabled={trackDisabled}
           on:keydown={handleProgressKeydown}
         />
         <div
           class="rr-progress__step"
           style="width: {percentage}"
         />
-        {#each inactivePeriods as period}
-          <div
-            title={period.name}
-            style="width: {period.width};height: 4px;position: absolute;background: {period.background};left:
-            {period.position};"
+        {#if preview.kind === 'visible'}
+          <SeekPreview
+            time={scale.positionToTime(preview.position)}
+            position={preview.position}
+            showTime={seekPreviewMode === 'line-and-time'}
           />
-        {/each}
+        {/if}
+        {#if compressing}
+          {#each scale.spans.filter((span) => span.idle) as span}
+            <div
+              title="inactive period"
+              class="rr-inactive-period"
+              style:left={`${span.left * 100}%`}
+              style:width={`${(span.right - span.left) * 100}%`}
+              style:color={toolbar.kind === 'compact' ? undefined : inactiveColor}
+            />
+          {/each}
+        {:else}
+          {#each inactivePeriods as period}
+            <div
+              title="inactive period"
+              style="width: {period.width};height: 4px;position: absolute;background: {inactiveColor};left:
+              {period.left};"
+            />
+          {/each}
+        {/if}
         {#each customEvents as event}
           {#if event.timelineMarkerText}
             {#if markersShown}
