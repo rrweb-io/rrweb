@@ -465,6 +465,44 @@ describe('record integration tests', function (this: ISuite) {
     await assertSnapshot(snapshots);
   });
 
+  it('can record style changes under a style-src-attr CSP', async () => {
+    const page: puppeteer.Page = await browser.newPage();
+    await page.goto('about:blank');
+    await page.setContent(getHtml.call(this, 'style-csp.html'), {
+      waitUntil: 'networkidle0',
+    });
+    await waitForRAF(page);
+
+    await page.evaluate(() => {
+      document.getElementById('target')!.style.removeProperty('display');
+    });
+    await waitForRAF(page);
+
+    // violation events are dispatched asynchronously
+    await page.evaluate(
+      () => new Promise((resolve) => setTimeout(resolve, 50)),
+    );
+    const violations = (await page.evaluate(
+      'window.cspViolations',
+    )) as string[];
+    expect(violations).toEqual([]);
+
+    const snapshots = (await page.evaluate(
+      'window.snapshots',
+    )) as eventWithTime[];
+    const styleMutations = snapshots
+      .filter(
+        (e) =>
+          e.type === EventType.IncrementalSnapshot &&
+          'attributes' in e.data &&
+          e.data.attributes.length,
+      )
+      .flatMap((e) => (e.data as { attributes: unknown[] }).attributes);
+    expect(styleMutations).toEqual([
+      { id: expect.any(Number), attributes: { style: { display: false } } },
+    ]);
+  });
+
   it('can freeze mutations', async () => {
     const page: puppeteer.Page = await browser.newPage();
     await page.goto('about:blank');
