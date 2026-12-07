@@ -138,6 +138,7 @@ export class Replayer {
 
   private emitter: Emitter = mitt();
 
+  // an inactivity gap as defined by !isUserInteraction and skipThreshold
   private gap: { from: number; to: number | null } | null = null;
 
   private legacy_missingNodeRetryMap: missingNodeMap = {};
