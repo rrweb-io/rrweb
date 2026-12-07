@@ -2462,6 +2462,27 @@ describe('player annotations', () => {
     ]).toEqual([false, true]);
   });
 
+  it('lands the speed slider exactly on presets finer than two decimals', async () => {
+    const slideTo = async (speedOption: number[], end: 'min' | 'max') => {
+      const player = await mountToolbar({ speedOption });
+      click('[aria-label="Playback speed"]');
+      await tick();
+      const slider = target.querySelector<HTMLInputElement>(
+        '[aria-label="Playback speed"][type="range"]',
+      )!;
+      slider.value = slider[end];
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+      const speed = player.getReplayer().config.speed;
+      player.$destroy();
+      return speed;
+    };
+    expect(await slideTo([0.125, 1, 2], 'min')).toBe(0.125);
+    // The nearest preset wins when two sit within rounding of each other.
+    expect(await slideTo([0.3, 0.996, 1], 'max')).toBe(1);
+    expect(await slideTo([0.996, 1, 3], 'min')).toBe(0.996);
+  });
+
   it('changes the replay speed and skip setting from the toolbar panels', async () => {
     const player = await mountToolbar({ speedOption: [0.25, 1, 4] });
     const replayer = player.getReplayer();
