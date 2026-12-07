@@ -183,45 +183,4 @@ describe('marker popups when the replay focuses a recorded field', () => {
     await seekPastRecordedFocus();
     expect(preview()).not.toBeNull();
   });
-
-  describe('renaming', () => {
-    const editable = (changes: unknown[]) => ({
-      items: [{ id: 'h', timeOffset: 4000, endOffset: 6000, text: 'Checkout' }],
-      onMarkerChange: (change: unknown) => changes.push(change),
-    });
-    const field = () =>
-      target.querySelector<HTMLInputElement>('.rr-custom-event__field');
-    async function editTo(text: string) {
-      target
-        .querySelector('[aria-label^="Timeline marker: Checkout. "]')!
-        .dispatchEvent(new MouseEvent('mouseenter'));
-      await tick();
-      target
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Edit Timeline marker: Checkout"]',
-        )!
-        .click();
-      await tick();
-      field()!.value = text;
-      field()!.dispatchEvent(new Event('input'));
-      field()!.focus();
-    }
-
-    it('keeps the draft open', async () => {
-      const changes: unknown[] = [];
-      await mount(editable(changes));
-      await editTo('Paid');
-      await seekPastRecordedFocus();
-      expect(changes).toEqual([]);
-      expect(field()!.value).toBe('Paid');
-    });
-
-    it('saves the draft on a blur while triggerFocus is off', async () => {
-      const changes: unknown[] = [];
-      await mount(editable(changes), { triggerFocus: false });
-      await editTo('Paid');
-      await seekPastRecordedFocus();
-      expect(changes).toEqual([{ type: 'rename', id: 'h', text: 'Paid' }]);
-    });
-  });
 });

@@ -352,54 +352,20 @@ async function verify(browser, available) {
       await page.evaluate(() => player.$destroy());
     }
 
-    const hasTracks = await page.evaluate((flags) => {
+    const hasMarkers = await page.evaluate((flags) => {
       window.player = mount();
       if (!flags.includes('markers')) return false;
-      window.created = [];
-      const features = featuresFor({ flags });
-      features.timeline.selectionTracks = [
-        {
-          id: 'errors',
-          label: 'Errors',
-          items: [{ id: 'error', text: 'Checkout failed', timeOffset: 5500 }],
-        },
-        {
-          id: 'notes',
-          label: 'Notes',
-          onCreate: (selection) => created.push(selection),
-        },
-      ];
-      update(features);
+      update(featuresFor({ flags }));
       player.setTimelineMarkers([
         { id: 'external', text: 'Host marker', timeOffset: 7000 },
       ]);
       return true;
     }, available);
-    if (hasTracks) {
-      assert.deepEqual(
-        await replay.locator('.rr-timeline__selection-label').allTextContents(),
-        ['Errors', 'Notes'],
-      );
-      await replay.getByRole('button', { name: /Checkout failed/ }).click();
-      assert.equal(
-        await page.evaluate(() => player.getReplayer().getCurrentTime()),
-        5500,
-      );
+    if (hasMarkers) {
       await replay.getByRole('button', { name: /Host marker/ }).click();
       assert.equal(
         await page.evaluate(() => player.getReplayer().getCurrentTime()),
         7000,
-      );
-      const notes = replay.locator(
-        '[data-rr-selection-track="notes"] .rr-timeline-markers__rows-content',
-      );
-      await notes.click({ position: { x: 120, y: 7 } });
-      assert.equal(await page.evaluate(() => created.length), 1);
-      const scrubber = await slider.boundingBox();
-      const lane = await notes.boundingBox();
-      assert.ok(
-        Math.abs(scrubber.x - lane.x) < 1 &&
-          Math.abs(scrubber.width - lane.width) < 1,
       );
     }
     await page.evaluate(() => player.$destroy());

@@ -39,7 +39,7 @@ new rrwebPlayer({
 The browser builds below include the toolbar and markers.
 
 Import markers separately and pass them in `modules` when you enable
-`features.timeline.markers`, `selection` or `selectionTracks`.
+`features.timeline.markers`.
 
 ```js
 import { markers } from 'rrweb-player/markers';
@@ -194,8 +194,6 @@ stays linear.
 while a mouse or pen is over the timeline. It follows the same mapping as the
 timeline, compression included. `seekPreview: { time: false }` shows the line
 without the time, for embeds where the recording's timing is beside the point.
-The line also follows the pointer over named selection tracks. A click there
-seeks too, except on an item or on a track where it marks a point.
 
 ### Toolbar
 
@@ -208,7 +206,7 @@ toolbar. It is off unless you turn it on.
   each `speedOption` value.
 - A settings panel with Skip inactive and, when the recording has captions,
   a Captions switch that starts in the state `showCaptions` gives it.
-- A Timeline tracks panel, shown when there are markers or selection tracks.
+- A Timeline tracks panel, shown when there are markers.
   It has a Timeline markers switch, with a switch for each kind of marker
   under it when there are several (see Kinds of markers).
 - Fullscreen.
@@ -452,143 +450,14 @@ marker panel's background, #242936 by default. A translucent color, such as
 `rgba(36, 41, 54, 0.8)`, shows the page blurred behind the panel. The text
 stays white, so keep the color dark.
 
-### Range markers, and viewers adding markers
+### Range markers
 
-A marker with an `endOffset` covers a section of the recording instead of a
-point: a bar from `timeOffset` to `endOffset`, in rows below the point markers,
-with its `text` along the bar. Each range takes the first row it fits in, so
+A marker with an `endOffset` covers a section of the recording. It is a bar
+from `timeOffset` to `endOffset`, in rows below the point markers, with its
+`text` along the bar. Each range takes the first row it fits in, so
 ranges that overlap sit in rows of their own, and the controls grow by a row
-each time one is needed, up to four rows; further rows scroll. Clicking a range selects it like a point marker.
-
-Set `onMarkerChange` to let viewers adjust your markers:
-
-- Dragging either end of one of your range markers moves that end, and
-  dragging its bar slides the whole range with the pointer. On a compressed
-  timeline its duration then follows the stretch it covers.
-- The edit button in one of your markers' panels, above the trash can, or F2
-  on the focused marker, turns its text into a field. The checkmark that takes
-  the edit button's place, Enter or leaving the field reports a `rename`
-  change with the new text, and Escape keeps the old one.
-
-The player only reports the change: an `adjust` change carries the new ends
-in whole milliseconds, and a `rename` change the new `text`. Update the
-marker yourself:
-
-```ts
-onMarkerChange(change) {
-  items = items.map((marker) =>
-    marker.id !== change.id
-      ? marker
-      : change.type === 'rename'
-        ? { ...marker, text: change.text }
-        : { ...marker, timeOffset: change.timeOffset, endOffset: change.endOffset },
-  );
-  player.setTimelineMarkers(items);
-},
-```
-
-While a drag lasts, the bar itself follows the pointer, and a line from each
-end runs up through the track with the time it stands for.
-
-One of your markers can opt out of each edit: `movable: false` keeps viewers
-from moving or resizing it, `renamable: false` from renaming it, and
-`removable: false` from removing it with `onRemove`. They can still select it.
-Range markers themselves are reachable and selectable by keyboard like point
-markers.
-
-### Selection
-
-`features.timeline.selection` lets viewers select points and sections of the
-recording, for example to tag where a user struggled. It works on its own,
-with or without `markers`:
-
-- A click in the lane below the track adds a point there, and M adds
-  one at the playhead while focus is in the player.
-- Dragging in the lane selects a section.
-
-A selection lane shows below the track even before anything is selected.
-Hovering it tints it, and its tooltip says what a drag or a click
-there does. Use the scrubber to seek. The
-player reports each selection to `onCreate` in whole milliseconds. A point
-has no `endOffset`. Give it an ID and text and pass it back in `selection.items`.
-Selections have their own IDs, color, label and toolbar switch.
-
-```ts
-let items: TimelineMarker[] = [];
-const selection = {
-  label: 'Friction',
-  color: '#f5a524',
-  onCreate({ timeOffset, endOffset }: TimelineSelection) {
-    items = [
-      ...items,
-      { id: crypto.randomUUID(), text: 'Friction', timeOffset, endOffset },
-    ];
-    player.$set({
-      features: { timeline: { selection: { ...selection, items } } },
-    });
-  },
-};
-const player = new rrwebPlayer({
-  target: document.body,
-  modules: { markers },
-  props: { events, features: { timeline: { selection } } },
-});
-```
-
-Hiding selections also turns off creation. To display saved selections without
-allowing new ones, pass `selection.items` and omit `onCreate`. Use
-`selection.onChange` for adjustments and renames, and `selection.onRemove`
-for removals. Apply those edits to your saved items. Marker callbacks apply
-only to markers.
-
-### Named selection tracks
-
-Set `features.timeline.selectionTracks` to show separate rows for your data.
-The array sets the row order, and each track requires a `label`. A nonempty
-array automatically adds a left-hand column for the labels. The labels stay
-visible while the tracks are shown. All rows share the scrubber's time scale.
-Offsets are milliseconds from recording start.
-
-```ts
-features: {
-  toolbar: true,
-  timeline: {
-    selectionTracks: [
-      {
-        id: 'pages',
-        label: 'Page views',
-        items: [{ id: 'cart', text: 'Cart', timeOffset: 2000, endOffset: 6000 }],
-      },
-      {
-        id: 'errors',
-        label: 'Errors',
-        items: [{ id: 'timeout', text: 'Payment timed out', timeOffset: 5000 }],
-      },
-      {
-        id: 'notes',
-        label: 'Notes',
-        items: notes,
-        onCreate: createNote,
-        onChange: updateNote,
-        onRemove: removeNote,
-      },
-    ],
-  },
-}
-```
-
-In this example, `notes` and the three callbacks belong to your application.
-Apply each change to your saved items and pass the updated tracks to the
-player. Viewers can click Page views and Errors to seek. The callbacks enable
-creation, editing, and removal in Notes. Click to add a point in Notes, or drag to select a range. When a track has
-`onChange`, drag a point to move it or drag one of its handles to stretch it
-into a range. Press M to add a point at the playhead in the
-focused track with `onCreate`. When only one track has `onCreate`, M can target
-that track from the scrubber.
-
-Track IDs must be unique within the player. Item IDs must be unique within
-their track. If you also pass `selection`, `selectionTracks` takes precedence.
-An empty array hides the tracks and their label column.
+each time one is needed, up to four rows; further rows scroll. Clicking a
+range, or pressing Enter on it, selects it like a point marker.
 
 ### Kinds of markers
 
@@ -629,9 +498,8 @@ features: {
   the chapter name alone. With `features.toolbar`, the name of the chapter being
   played shows beside the time; it opens a list of the chapters, and picking
   one goes to its start (through `onSelect`, like any marker), playing or
-  paused as before. With `onRemove`, Delete or the trash can in that list
-  removes a chapter. Viewers cannot drag chapters. Segments take the track's
-  own colors, so a chapter kind's `color` shows only in its switch.
+  paused as before. Segments take the track's own colors, so a chapter kind's
+  `color` shows only in its switch.
 
 `features.timeline.markers.chapterTitles` turns either place a chapter's name
 shows off on its own: `{ toolbar: false }` leaves the name out of the toolbar,
@@ -639,8 +507,7 @@ and `{ timeline: false }` leaves the titles off the timeline.
 
 `placement` sets where a kind's point markers sit: `below` the track (the
 default), on the `track`, centered on its line, `above` it, or in the first row
-of range markers (`ranges`), for example to keep the points and sections a viewer
-tags together. The seek preview covers markers above the track while it shows. Markers stack
+of range markers (`ranges`). The seek preview covers markers above the track while it shows. Markers stack
 only with others in the same place. A point in the first range row keeps its
 spot there, and a range that would cover it takes a row below.
 
@@ -652,20 +519,6 @@ every kind shows. Markers without a known kind, and recorded notes, are Notes,
 and recorded custom events are Custom events. The switches for each kind show
 when there is more than one kind. Markers of
 different kinds less than 9 pixels apart still share a stack.
-
-### Removing markers
-
-Set `onRemove` to let viewers remove your markers. A viewer presses Delete or
-Backspace on a focused marker, or clicks Remove in its panel. Recorded markers
-always stay. The player reports the marker's ID; drop the marker
-yourself:
-
-```ts
-onRemove({ id }) {
-  items = items.filter((marker) => marker.id !== id);
-  player.setTimelineMarkers(items);
-},
-```
 
 ## Methods on the rrwebPlayer component
 

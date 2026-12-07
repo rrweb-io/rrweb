@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { afterUpdate, createEventDispatcher } from 'svelte';
-  import MarkerHandles, { type MarkerEdge } from './MarkerHandles.svelte';
-  import { isActive, markerAccessibleName, markerKey, textOn, shortcutsOf } from '../timeline-markers';
+  import { afterUpdate } from 'svelte';
+  import { isActive, markerAccessibleName, markerKey, textOn } from '../timeline-markers';
   import type { ActiveMarker, DisplayTimelineMarker } from '../timeline-markers';
 
   export let marker: DisplayTimelineMarker;
@@ -12,10 +11,6 @@
   export let top: number;
   export let active: ActiveMarker;
   export let defaultColor: string;
-  export let movable: boolean;
-  export let pointSized: boolean;
-  export let removable = false;
-  export let renamable = false;
 
   $: isCurrent = isActive(marker, active);
   $: color = marker.color ?? defaultColor;
@@ -32,12 +27,6 @@
     const next = drawn === 'unknown' ? textOn(color, surface) : drawn;
     if (next !== tone) tone = next;
   });
-  const dispatch = createEventDispatcher<{
-    grab: { part: MarkerEdge | 'bar'; event: PointerEvent };
-  }>();
-  function grab(part: MarkerEdge | 'bar', event: PointerEvent) {
-    if (movable) dispatch('grab', { part, event });
-  }
 </script>
 
 <div
@@ -49,14 +38,11 @@
   <button
     type="button"
     class="rr-custom-event"
-    class:rr-custom-event--movable={movable}
     aria-label={markerAccessibleName(marker)}
     title=""
     aria-current={isCurrent ? 'true' : undefined}
-    aria-keyshortcuts={shortcutsOf(removable, renamable)}
     data-marker-key={markerKey(marker)}
     data-marker-start={marker.timeOffset}
-    on:pointerdown={(event) => grab('bar', event)}
     on:mousedown|preventDefault
     on:click
     on:mouseenter
@@ -77,9 +63,6 @@
     >{marker.text}</span>
     <span bind:this={surfaceProbe} class="rr-custom-event__surface" aria-hidden="true" />
   </button>
-  {#if movable}
-    <MarkerHandles outside={pointSized} {grab} />
-  {/if}
 </div>
 
 <style>
@@ -106,7 +89,6 @@
     position: absolute;
     inset: -3px 0;
   }
-  .rr-custom-event--movable { cursor: grab; touch-action: pan-y; }
   .rr-custom-event:focus-visible {
     outline: 2px solid var(--rr-focus, rgb(73, 80, 246));
     outline-offset: 2px;

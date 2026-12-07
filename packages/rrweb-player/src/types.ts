@@ -15,16 +15,12 @@ import type {
 export type {
   TimelineMarker,
   TimelineMarkerKind,
-  TimelineMarkerRemoval,
   TimelineMarkerSelection,
-  TimelineMarkerChange,
-  TimelineSelection,
-  TimelineSelectionTrack,
 } from './features';
 
 export type PlayerModules = {
   toolbar?: typeof PlayerToolbar;
-  /** Timeline markers and selection. */
+  /** Timeline markers. */
   markers?: typeof markers;
 };
 

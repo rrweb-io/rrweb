@@ -58,16 +58,6 @@ const enabled = [
     shown: 'button[aria-label^="Timeline marker: Host marker"]',
     timeline: { markers: { items: [item] } },
   },
-  {
-    name: 'selection',
-    shown: '.rr-timeline-markers__rows-content',
-    timeline: { selection: { onCreate() {} } },
-  },
-  {
-    name: 'selection tracks',
-    shown: '[data-rr-selection-track="a"] .rr-timeline-markers',
-    timeline: { selectionTracks: [{ id: 'a', label: 'A', items: [item] }] },
-  },
 ];
 
 it.each(enabled)(

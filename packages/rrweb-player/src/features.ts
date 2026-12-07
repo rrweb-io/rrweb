@@ -68,25 +68,10 @@ export type PlayerFeatures = {
        */
       onSelect?: (selection: TimelineMarkerSelection) => void;
       /**
-       * Off unless set. Lets viewers move and resize the host's range
-       * markers and rename the host's markers. A marker opts out with
-       * `movable: false` or `renamable: false`. The player only reports the
-       * change: apply it with `setTimelineMarkers()`.
-       */
-      onMarkerChange?: (change: TimelineMarkerChange) => void;
-      /**
        * Configure toolbar visibility, label, color and placement by kind. Recorded notes
        * and unknown kinds use Notes.
        */
       kinds?: Record<string, TimelineMarkerKind>;
-      /**
-       * Off unless set. Lets viewers remove the host's own markers: the
-       * Delete or Backspace key on a focused marker, or its Remove button in
-       * the marker panel. A marker opts out with `removable: false`, and
-       * recorded markers stay. The player only reports the removal: drop the
-       * marker with `setTimelineMarkers()`.
-       */
-      onRemove?: (removal: TimelineMarkerRemoval) => void;
       /**
        * Where chapter names show, both on unless turned off: `toolbar` names
        * the chapter being played beside the time, and opens the list of
@@ -96,10 +81,6 @@ export type PlayerFeatures = {
        */
       chapterTitles?: { toolbar?: boolean; timeline?: boolean };
     };
-    /** Host-owned points and ranges in the selection lane. */
-    selection?: TimelineSelectionOptions & { label?: string };
-    /** Ordered, named selection tracks. Takes precedence over `selection`. */
-    selectionTracks?: readonly TimelineSelectionTrack[];
   };
 };
 
@@ -122,41 +103,6 @@ export type TimelineMarker = {
   color?: string;
   /** A key in `markers.kinds`, for its switch, label, color and look. */
   kind?: string;
-  /**
-   * For a range marker with `onMarkerChange` set: `false` keeps viewers from
-   * moving or resizing it. They can still select it. Defaults to `true`.
-   */
-  movable?: boolean;
-  /** With `onRemove` set: `false` keeps viewers from removing it. Defaults to `true`. */
-  removable?: boolean;
-  /** With `onMarkerChange` set: `false` keeps viewers from renaming it. Defaults to `true`. */
-  renamable?: boolean;
-};
-
-/**
- * A point or section a viewer selected: a point has no `endOffset`. Times
- * are whole milliseconds from recording start, within the recording.
- */
-export type TimelineSelection = {
-  readonly timeOffset: number;
-  readonly endOffset?: number;
-};
-
-type TimelineSelectionOptions = {
-  items?: readonly Omit<TimelineMarker, 'kind'>[];
-  color?: string;
-  /** Enables click, M and drag to create a selection. */
-  onCreate?: (selection: TimelineSelection) => void;
-  onChange?: (change: TimelineMarkerChange) => void;
-  onRemove?: (removal: TimelineMarkerRemoval) => void;
-};
-
-/** Points and ranges owned by the application, grouped in one named track. */
-export type TimelineSelectionTrack = TimelineSelectionOptions & {
-  /** Nonempty ID, unique among the player's selection tracks. */
-  id: string;
-  /** Visible name to the left of the track. */
-  label: string;
 };
 
 /** Delivered synchronously before default seeking; cancel to implement your own action. */
@@ -165,26 +111,6 @@ export type TimelineMarkerSelection = Readonly<TimelineMarker> & {
   readonly defaultPrevented: boolean;
   preventDefault(): void;
 };
-
-/**
- * A new point or range for a host marker a viewer dragged (`adjust`), in whole
- * milliseconds from recording start, or new text for a host marker they
- * edited in its panel (`rename`).
- */
-export type TimelineMarkerChange =
-  | {
-      readonly type: 'adjust';
-      readonly id: string;
-      readonly timeOffset: number;
-      /** Present when the adjusted marker is a range. */
-      readonly endOffset?: number;
-    }
-  | {
-      readonly type: 'rename';
-      readonly id: string;
-      /** Trimmed, never empty, and different from the marker's text. */
-      readonly text: string;
-    };
 
 export type TimelineMarkerKind = {
   /** The name of its switch in the toolbar, such as "Errors". */
@@ -206,10 +132,6 @@ export type TimelineMarkerKind = {
   placement?: 'below' | 'track' | 'above' | 'ranges';
   /** Starts switched off in the toolbar. Viewers can switch it on. */
   hidden?: boolean;
-};
-
-export type TimelineMarkerRemoval = {
-  readonly id: string;
 };
 
 /** A download the host provides, opened from the toolbar's Download menu. */
