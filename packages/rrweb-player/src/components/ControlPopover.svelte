@@ -1,3 +1,19 @@
+<script context="module" lang="ts">
+  export function popoverTriggers(root: ParentNode, panel: string) {
+    return Array.from(
+      root.querySelectorAll<HTMLElement>(
+        `.rr-toolbar__control[data-rr-panel="${panel}"]`,
+      ),
+    );
+  }
+  export function inPopover(element: Element, panel: string): boolean {
+    return element.closest(`[data-rr-panel="${panel}"]`) !== null;
+  }
+  export function openPopovers(root: ParentNode): Element[] {
+    return Array.from(root.querySelectorAll('.rr-control-panel'));
+  }
+</script>
+
 <script lang="ts">
   import { anchorPosition, observeAnchor } from './popover-position';
   import { flushSync, onMount } from 'svelte';
@@ -8,6 +24,7 @@
   import type { Panel, PanelState } from './control-panel';
   export let icons: PlayerIcons = {};
   export let label: string;
+  export let keyShortcuts: string | undefined = undefined;
   export let icon: Panel;
   export let active: PanelState = { kind: 'closed' };
   $: open = active.kind !== 'closed' && active.panel === icon;
@@ -141,6 +158,8 @@
   bind:this={trigger}
   on:pointerdown={markInside}
   aria-label={label}
+  aria-keyshortcuts={keyShortcuts}
+  data-rr-panel={icon}
   aria-haspopup="dialog"
   aria-expanded={open}
   class:active={open}
@@ -159,6 +178,7 @@
     use:observe
     role="dialog"
     aria-label={label}
+  data-rr-panel={icon}
     tabindex="-1"
     style:left={`${left}px`}
     style:bottom={`${bottom}px`}
@@ -198,5 +218,69 @@
   }
   .rr-control-panel__body {
     padding: 12px;
+  }
+  .rr-control-panel :global(.rr-control-value) {
+    margin: 0 0 4px;
+    text-align: center;
+    font-size: 16px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .rr-control-panel :global(.rr-control-range) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rr-control-panel :global(.rr-control-range button) {
+    min-width: 28px;
+    padding: 0 10px;
+    white-space: nowrap;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--rr-subtle);
+  }
+  .rr-control-panel :global(input[type='range']) {
+    min-width: 0;
+    flex: 1;
+    height: 32px;
+    margin: 0;
+    background: transparent;
+    accent-color: var(--rr-accent);
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .rr-control-panel :global(input[type='range']::-webkit-slider-runnable-track) {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--rr-track);
+  }
+  .rr-control-panel :global(input[type='range']::-moz-range-track) {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--rr-track);
+  }
+  .rr-control-panel :global(input[type='range']::-webkit-slider-thumb) {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 2px solid var(--rr-surface);
+    border-radius: 50%;
+    background: var(--rr-accent);
+  }
+  .rr-control-panel :global(input[type='range']::-moz-range-thumb) {
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--rr-surface);
+    border-radius: 50%;
+    background: var(--rr-accent);
+  }
+  .rr-control-panel :global(.rr-setting) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
   }
 </style>

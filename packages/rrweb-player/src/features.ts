@@ -24,6 +24,15 @@ export type PlayerFeatures = {
   download?:
     | boolean
     | { fileName?: string; json?: boolean; links?: DownloadLink[] };
+  /**
+   * Off unless set. Lets the replay be zoomed up to `max` times its fitted
+   * size (default 4) and panned by dragging or with the arrow keys. While
+   * zoomed, the view follows the recorded cursor; `follow: false` starts
+   * with that off. With the toolbar, a Zoom panel holds these controls,
+   * with a True size mark where the replay shows at its recorded size;
+   * `trueSize: false` leaves that out.
+   */
+  zoom?: { max?: number; follow?: boolean; trueSize?: boolean };
 };
 
 /** A download the host provides, opened from the toolbar's Download menu. */
@@ -37,7 +46,14 @@ export type DownloadLink = {
 /** Toolbar controls a host can hide with the `controls` prop. */
 export type PlayerControls = Partial<
   Record<
-    'play' | 'jump' | 'time' | 'speed' | 'settings' | 'download' | 'fullscreen',
+    | 'play'
+    | 'jump'
+    | 'time'
+    | 'speed'
+    | 'zoom'
+    | 'settings'
+    | 'download'
+    | 'fullscreen',
     boolean
   >
 >;
@@ -47,6 +63,7 @@ export type PlayerIconName =
   | 'play'
   | 'pause'
   | 'speed'
+  | 'zoom'
   | 'settings'
   | 'download'
   | 'enter-fullscreen'
@@ -120,6 +137,42 @@ export function downloadFileName(fileName: JsonFileName, startTime: number) {
     : `rrweb-${started.toISOString().replace(/[:.]/g, '-')}.json`;
 }
 
+// An omitted or non-numeric maximum falls back to 4. A maximum at or
+// below 1 leaves zoom enabled with nowhere to zoom.
+export type ZoomMax =
+  | { kind: 'default'; value: 4 }
+  | { kind: 'invalid'; value: 4; given: unknown }
+  | { kind: 'configured'; value: number };
+
+export type ZoomSettings =
+  | { kind: 'disabled' }
+  | {
+      kind: 'enabled';
+      max: ZoomMax;
+      initialFollow: boolean;
+      trueSizeMark: boolean;
+    };
+
+export function zoomSettings(zoom: PlayerFeatures['zoom']): ZoomSettings {
+  if (!zoom) return { kind: 'disabled' };
+  const given = zoom.max;
+  return {
+    kind: 'enabled',
+    max:
+      given === undefined
+        ? { kind: 'default', value: 4 }
+        : typeof given === 'number' && Number.isFinite(given)
+        ? { kind: 'configured', value: Math.max(1, given) }
+        : { kind: 'invalid', value: 4, given },
+    initialFollow: zoom.follow !== false,
+    trueSizeMark: zoom.trueSize !== false,
+  };
+}
+
+export function zoomLimit(zoom: ZoomSettings) {
+  return zoom.kind === 'enabled' ? zoom.max.value : 1;
+}
+
 export type JumpEvent = {
   fromMs: number;
   toMs: number;
@@ -158,4 +211,27 @@ function jumpInterval(value: unknown): JumpInterval {
 
 export function jumpSeconds(jump: PlayerFeatures['jump']) {
   return jumpInterval(jump?.seconds).seconds;
+}
+
+export type ZoomSelection =
+  | { kind: 'fit' }
+  | { kind: 'magnification'; value: number }
+  | { kind: 'true-size' };
+
+// Zoom steps are even on a log scale, four to each doubling: 100%, 119%, 141%,
+// 168%, 200% and on. Each step scales the view by the same ratio, and a step
+// from between two marks lands on the next mark in that direction.
+const zoomStepsPerDoubling = 4;
+const zoomMark = (n: number) =>
+  Math.round(2 ** (n / zoomStepsPerDoubling) * 100) / 100;
+export function stepZoom(zoom: number, direction: -1 | 1, limit: number) {
+  // Start at the nearest mark and move on until one lies beyond the zoom.
+  let n = Math.round(Math.log2(zoom) * zoomStepsPerDoubling);
+  while (direction > 0 ? zoomMark(n) <= zoom : zoomMark(n) >= zoom)
+    n += direction;
+  return Math.max(1, Math.min(limit, zoomMark(n)));
+}
+
+export function magnify(value: number): ZoomSelection {
+  return value > 1 ? { kind: 'magnification', value } : { kind: 'fit' };
 }
