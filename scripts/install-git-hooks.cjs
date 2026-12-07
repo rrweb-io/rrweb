@@ -9,30 +9,16 @@ const { join, resolve } = require('node:path');
 
 const preCommit = `#!/bin/sh
 git diff --cached --quiet --no-renames --diff-filter=AM -- '*.ts' '*.md' && exit 0
-if [ ! -f .editorconfig ] || [ ! -f .prettierignore ] ||
-  [ ! -x ./node_modules/.bin/git-format-staged ] ||
-  [ ! -x ./node_modules/.bin/prettier ]; then
+if [ ! -x ./node_modules/.bin/git-format-staged ]; then
   echo 'Pre-commit formatting is not set up. Run yarn install.' >&2
   exit 1
 fi
-if ! command -v node >/dev/null 2>&1; then
-  echo 'Pre-commit formatting requires Node.js on PATH.' >&2
-  exit 1
-fi
-if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1; then
-  echo 'Pre-commit formatting requires Python 3.8 or newer.' >&2
-  exit 1
-fi
-git_config_count=\${GIT_CONFIG_COUNT:-0}
-case $git_config_count in *[!0-9]*|0?*) echo 'Invalid GIT_CONFIG_COUNT.' >&2; exit 1 ;; esac
-eval "export GIT_CONFIG_KEY_$git_config_count=core.quotePath"
-eval "export GIT_CONFIG_VALUE_$git_config_count=false"
-export GIT_CONFIG_COUNT=$((git_config_count + 1))
-exec ./node_modules/.bin/git-format-staged --no-update-working-tree --formatter './node_modules/.bin/prettier --config /dev/null --no-plugin-search --trailing-comma all --ignore-path .prettierignore --stdin-filepath ./{}' '*.ts' '*.md'
+# git-format-staged cannot read the quoted form Git uses for non-ASCII paths.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=false
+exec ./node_modules/.bin/git-format-staged --no-update-working-tree --formatter './node_modules/.bin/prettier --stdin-filepath ./{}' '*.ts' '*.md'
 `;
 
-const isCI = process.env.CI && !/^(0|false)$/i.test(process.env.CI);
-if (isCI || process.env.NODE_ENV === 'production') {
+if (process.env.CI || process.env.NODE_ENV === 'production') {
   process.exit(0);
 }
 if (process.platform === 'win32') {
@@ -52,15 +38,10 @@ if (
   process.exit(0);
 }
 
-const hooksPath = git('config', '--get', 'core.hooksPath');
-if (hooksPath.status !== 1) {
-  if (hooksPath.status === 0) {
-    console.warn(
-      'Keeping the configured Git hooks path. See CONTRIBUTING.md to enable the Prettier hook.',
-    );
-  } else {
-    console.warn('Could not read the Git hooks configuration.');
-  }
+if (git('config', '--get', 'core.hooksPath').status === 0) {
+  console.warn(
+    'Keeping the configured Git hooks path. See CONTRIBUTING.md to enable the Prettier hook.',
+  );
   process.exit(0);
 }
 
