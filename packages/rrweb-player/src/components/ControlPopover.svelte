@@ -36,27 +36,23 @@
     if (event.pointerType !== 'mouse' || active.kind === 'pinned') return;
     openAs('hover');
   }
-  // Use pointer coordinates to recognise a crossing between the trigger and panel.
+  // Use pointer coordinates to recognise a crossing between the trigger and
+  // panel. The path between them tapers from the button's bottom corners to the
+  // panel's, so the pointer can head diagonally up from the button's edge.
   function overPopover(event: PointerEvent) {
+    const { clientX: x, clientY: y } = event;
     const within = (box: DOMRect) =>
-      event.clientX >= box.left &&
-      event.clientX <= box.right &&
-      event.clientY >= box.top &&
-      event.clientY <= box.bottom;
+      x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
     const button = trigger.getBoundingClientRect();
     if (within(button)) return true;
     if (!panel) return false;
     const box = panel.getBoundingClientRect();
+    if (within(box)) return true;
+    if (y < box.bottom || y > button.bottom) return false;
+    const share = (y - box.bottom) / (button.bottom - box.bottom);
     return (
-      within(box) ||
-      within(
-        new DOMRect(
-          Math.min(button.left, box.left),
-          box.bottom,
-          Math.max(button.right, box.right) - Math.min(button.left, box.left),
-          button.top - box.bottom,
-        ),
-      )
+      x >= box.left + share * (button.left - box.left) &&
+      x <= box.right + share * (button.right - box.right)
     );
   }
   function closeAfterHover(event: PointerEvent) {
