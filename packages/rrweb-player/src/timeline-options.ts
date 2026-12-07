@@ -1,5 +1,4 @@
-import type { ActivityLayer, PlayerFeatures } from './features';
-import type { ActivityOverview } from './activity-overview';
+import type { PlayerFeatures } from './features';
 import { DEFAULT_MAX_IDLE_SHARE } from './timeline-scale';
 
 type TimelineOptions = NonNullable<PlayerFeatures['timeline']>;
@@ -24,34 +23,6 @@ export function seekPreviewOption(
   if (option === true) return 'line-and-time';
   if (!option || typeof option !== 'object') return 'off';
   return option.time === false ? 'line' : 'line-and-time';
-}
-
-export const ALL_ACTIVITY_LAYERS: readonly ActivityLayer[] = [
-  'inputs',
-  'scroll',
-  'mouse',
-  'clicks',
-  'navigation',
-];
-
-export type ActivityGraphOption =
-  | { kind: 'off' }
-  | {
-      kind: 'on';
-      allowedLayers: readonly ActivityLayer[];
-      overview?: ActivityOverview;
-    };
-
-export function activityGraphOption(
-  option: TimelineOptions['activityGraph'],
-): ActivityGraphOption {
-  if (!option) return { kind: 'off' };
-  const settings = typeof option === 'object' ? option : undefined;
-  return {
-    kind: 'on',
-    allowedLayers: settings?.layers ?? ALL_ACTIVITY_LAYERS,
-    overview: settings?.overview,
-  };
 }
 
 export type MarkersOption =

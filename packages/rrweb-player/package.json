@@ -63,16 +63,6 @@
         "default": "./dist/toolbar.cjs"
       }
     },
-    "./activity-graph": {
-      "import": {
-        "types": "./dist/activity-graph.d.ts",
-        "default": "./dist/activity-graph.js"
-      },
-      "require": {
-        "types": "./dist/activity-graph.d.cts",
-        "default": "./dist/activity-graph.cjs"
-      }
-    },
     "./markers": {
       "import": {
         "types": "./dist/markers.d.ts",

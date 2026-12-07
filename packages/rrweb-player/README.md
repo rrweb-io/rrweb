@@ -36,20 +36,7 @@ new rrwebPlayer({
 });
 ```
 
-The browser builds below include the toolbar, activity graph and markers.
-
-Import the activity graph separately and pass it in `modules` when you
-enable `features.timeline.activityGraph`.
-
-```js
-import { activityGraph } from 'rrweb-player/activity-graph';
-
-new rrwebPlayer({
-  target: document.body,
-  modules: { activityGraph },
-  props: { events, features: { timeline: { activityGraph: true } } },
-});
-```
+The browser builds below include the toolbar and markers.
 
 Import markers separately and pass them in `modules` when you enable
 `features.timeline.markers`, `selection` or `selectionTracks`.
@@ -221,10 +208,9 @@ toolbar. It is off unless you turn it on.
   each `speedOption` value.
 - A settings panel with Skip inactive and, when the recording has captions,
   a Captions switch that starts in the state `showCaptions` gives it.
-- A Timeline activity panel, shown when there is an activity graph or
-  markers. It has the activity graph switches and a Timeline markers switch,
-  with a switch for each kind of marker under it when there are several (see
-  Kinds of markers).
+- A Timeline tracks panel, shown when there are markers or selection tracks.
+  It has a Timeline markers switch, with a switch for each kind of marker
+  under it when there are several (see Kinds of markers).
 - Fullscreen.
 
 The panels open on hover and stay open on click. They keep keyboard focus,
@@ -274,16 +260,15 @@ features: {
 Two props adjust the toolbar. Neither does anything without it.
 
 - `controls` leaves out the controls set to `false`: `play`, `jump`, `time`,
-  `speed`, `activityGraph`, `settings`, `download` and `fullscreen`.
+  `speed`, `tracks`, `settings`, `download` and `fullscreen`.
   The time control also includes the chapter picker. The toolbar row collapses
   when all its controls are hidden.
 - `icons` replaces built-in icons. Each entry is a function that receives
   `{ name, seconds, document }` and returns an SVG element. The names are
-  `play`, `pause`, `jump-back`, `jump-forward`, `speed`, `activityGraph`,
-  `settings`, `download`, `enter-fullscreen` and `exit-fullscreen`, plus
-  `click` and `navigation` for the activity graph's marks. Create the SVG with
-  `document`, which may be the player's own, and give it a size: the built-in
-  icons are 16 pixels.
+  `play`, `pause`, `jump-back`, `jump-forward`, `speed`, `tracks`,
+  `settings`, `download`, `enter-fullscreen` and `exit-fullscreen`. Create
+  the SVG with `document`, which may be the player's own, and give it a size:
+  the built-in icons are 16 pixels.
 
 ```js
 new rrwebPlayer({
@@ -314,69 +299,18 @@ Both can be changed later with `player.$set`.
 The built-in toolbar icons come from [Lucide](https://lucide.dev) (ISC
 license, see `LICENSE-lucide`).
 
-### Activity graph
+### Load replay events in chunks
 
-`features.timeline.activityGraph` draws an activity graph over the timeline.
-It is off unless you set it; `true` offers every layer.
-
-```js
-new rrwebPlayer({
-  target: document.body,
-  props: {
-    events,
-    features: {
-      toolbar: true,
-      timeline: { activityGraph: { layers: ['clicks', 'inputs'] } },
-    },
-  },
-});
-```
-
-The graph appears while the pointer is over the timeline or the controls. Three
-stacked bands show input events, scroll distance and pointer movement, each
-scaled to its own peak, and a lane marks each click with a dot and each page
-load at a new URL with a hollow dot. A page load is a Meta event whose URL differs from the one
-before it. rrweb records periodic checkouts the same way, so a reload that
-keeps the URL is not marked. A single-page app changes its URL without a Meta
-event, so its route changes show at the next checkout, if at all. A click on the graph
-seeks the replay, and so do the arrow keys followed by Enter. With
-`timeline.seekPreview`, the seek preview runs across the graph. The graph
-uses the same scale as the timeline, compression included.
-
-`layers` limits the layers to `inputs`, `scroll`, `mouse`, `clicks` and
-`navigation`, all five by default. With `features.toolbar`, a Timeline
-activity panel lets the viewer hide the graph or any recorded layer.
-`controls: { activityGraph: false }` leaves that panel out, and
-`icons.activityGraph` replaces its icon. With the toolbar, `icons.click` and
-`icons.navigation` replace the click and navigation dots on the graph and in
-the panel, for example with a pointer or a page icon. Marks close together
-share one icon. An icon of about 12 pixels fits the lane.
-
-#### Show activity while replay events load
-
-When you pass a complete recording, set `activityGraph: true` to build the
-graph from its events. If you load events in chunks, use the named export
-`createActivityOverview(events)` from `rrweb-player/activity-graph` to build a JSON overview from the complete
-recording in timestamp order. Serve the overview with the first chunk.
+Pass the first chunk as `events`, then attach your source's stall controller:
 
 ```js
 const player = new rrwebPlayer({
   target: document.body,
-  props: {
-    events: firstChunk,
-    autoPlay: false,
-    features: { timeline: { activityGraph: { overview } } },
-  },
+  props: { events: firstChunk, autoPlay: false },
 });
 
 player.getReplayer().addStallController(stallController);
 ```
-
-Include the recording's original first event in `firstChunk` so the overview
-and the replay use the same time origin. The overview sets the full duration
-and activity graph from the start. If you enable inactivity compression, the
-overview's idle periods set the compressed scale. Provide a new overview object
-when its activity changes.
 
 Use your source's stall controller to load the replay data when a viewer
 seeks into an unloaded range. Add the events with `player.addEvent(event)`
@@ -499,8 +433,7 @@ recalculating on resize. Markers follow the timeline's mapping, so with
 The toolbar's Timeline markers switch hides every marker, and the switches
 under it hide one kind each; its Captions switch hides captions only. With `features.timeline.markers` set, recorded custom events show as
 markers too, labelled with their tag and colored by `tags`; without it they
-stay small bars. Markers hang just below the track, clear of the activity
-graph and its click marks above it. A stack of up to three shows each as a thin tick
+stay small bars. Markers hang just below the track. A stack of up to three shows each as a thin tick
 side by side, in its own color; a larger stack shows two and counts the rest,
 as in "+3". The active marker is always among the ticks shown and stands
 taller. Hovering a stack shows its list, with a button for every member and the
@@ -660,7 +593,7 @@ An empty array hides the tracks and their label column.
 ### Kinds of markers
 
 Give your markers a `kind` and describe each kind in `markers.kinds`. Each kind
-gets its own switch under Timeline markers in the toolbar's Timeline activity
+gets its own switch under Timeline markers in the toolbar's Timeline tracks
 panel, with a swatch in its color and shape, and its label and color apply to
 its markers unless they set their own:
 
@@ -707,8 +640,7 @@ and `{ timeline: false }` leaves the titles off the timeline.
 `placement` sets where a kind's point markers sit: `below` the track (the
 default), on the `track`, centered on its line, `above` it, or in the first row
 of range markers (`ranges`), for example to keep the points and sections a viewer
-tags together. Markers above the track share that space with the activity
-graph and the seek preview, which cover them while they show. Markers stack
+tags together. The seek preview covers markers above the track while it shows. Markers stack
 only with others in the same place. A point in the first range row keeps its
 spot there, and a range that would cover it takes a row below.
 

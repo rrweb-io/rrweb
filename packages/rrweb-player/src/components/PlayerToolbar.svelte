@@ -10,11 +10,9 @@
   import ToolbarSwitch from './ToolbarSwitch.svelte';
   import ControlIcon from './ControlIcon.svelte';
   import ControlPopover from './ControlPopover.svelte';
-  import IconOverride from './IconOverride.svelte';
   import { formatTime } from '../utils';
   import type {
     DownloadSettings,
-    ActivityLayer,
     PlayerControls,
     PlayerIcons,
   } from '../features';
@@ -48,27 +46,6 @@
     shown: boolean;
   }[] = [];
   export let skipInactive: boolean;
-  export let hasActivity = false;
-  export let activityVisible = true;
-  export let layers = {
-    inputs: true,
-    scroll: true,
-    mouse: true,
-    clicks: true,
-    navigation: true,
-  };
-  export let allowedLayers: readonly ActivityLayer[] = [
-    'inputs',
-    'scroll',
-    'mouse',
-    'clicks',
-    'navigation',
-  ];
-  const legend = [
-    ['inputs','Input events',0.65], ['scroll','Scroll',0.36],
-    ['mouse','Mouse movement',0.17], ['clicks','Clicks',1],
-    ['navigation','Page changes',1],
-  ] as const;
   export let hasCaptions: boolean;
   export let startedAt: number;
   export let recordingTimeZone: string | undefined = undefined;
@@ -92,7 +69,7 @@
     chapters: controls.time !== false && chapters.length > 0,
     speed: controls.speed !== false,
     settings: controls.settings !== false,
-    activityGraph: controls.activityGraph !== false && (hasActivity || markerKinds.length > 0 || selectionLabel !== undefined),
+    tracks: controls.tracks !== false && (markerKinds.length > 0 || selectionLabel !== undefined),
     download: controls.download !== false && (downloadJson || downloadLinks.length > 0),
     fullscreen: controls.fullscreen !== false,
   };
@@ -310,61 +287,16 @@
     >
   </ControlPopover>
   {/if}
-  {#if show.activityGraph}
+  {#if show.tracks}
     <ControlPopover
       {icons}
-      label="Timeline activity"
-      icon="activityGraph"
+      label="Timeline tracks"
+      icon="tracks"
       {container}
       bind:active={panel}
     >
-      {#if hasActivity}
-      <label for={switchId + '-activity'} class="rr-setting rr-activity-toggle"
-        ><span
-          ><strong>Activity graph</strong><small
-            >Input, scrolling, pointer movement, clicks and page changes</small
-          ></span
-        ><ToolbarSwitch
-          id={switchId + '-activity'}
-          label="Activity graph"
-          bind:checked={activityVisible}
-        /></label
-      >
-      {#if activityVisible}
-        <div class="rr-layer-list">
-          {#each legend.filter(([key]) => allowedLayers.includes(key)) as [key, label, opacity]}
-            <label for={`${switchId}-${key}`} class="rr-layer-row">
-              <span
-                aria-hidden="true"
-                class="rr-swatch"
-                data-legend-swatch={key}
-                class:click-dot={key === 'clicks' || key === 'navigation'}
-              >
-                {#if key === 'clicks'}
-                  <IconOverride {icons} name="click">
-                    <i style:background="var(--rr-text)" style:opacity />
-                  </IconOverride>
-                {:else if key === 'navigation'}
-                  <IconOverride {icons} name="navigation">
-                    <i class="ring-dot" />
-                  </IconOverride>
-                {:else}
-                  <i style:background="var(--rr-text)" style:opacity />
-                {/if}
-              </span>
-              <span>{label}</span>
-              <ToolbarSwitch
-                id={`${switchId}-${key}`}
-                {label}
-                bind:checked={layers[key]}
-              />
-            </label>
-          {/each}
-        </div>
-      {/if}
-      {/if}
     {#if selectionLabel !== undefined}
-      <label for={switchId + '-selections'} class="rr-setting rr-activity-toggle">
+      <label for={switchId + '-selections'} class="rr-setting rr-track-toggle">
         <span><strong>{selectionLabel}</strong></span><ToolbarSwitch
           id={switchId + '-selections'} label={selectionLabel} checked={selections}
           on:change={(event) => change('selections', event)}
@@ -372,7 +304,7 @@
       </label>
     {/if}
     {#if markerKinds.length > 0}
-      <label for={switchId + '-markers'} class="rr-setting rr-activity-toggle"
+      <label for={switchId + '-markers'} class="rr-setting rr-track-toggle"
         ><span><strong>Timeline markers</strong></span><ToolbarSwitch
           id={switchId + '-markers'}
           label="Timeline markers"
@@ -448,9 +380,8 @@
 {/if}
 
 <style>
-  .rr-activity-toggle { padding-block: 8px; gap: 16px; }
-  .rr-activity-toggle strong { font-weight: 500; }
-  .rr-activity-toggle small { font-size: 11px; color: var(--rr-muted); }
+  .rr-track-toggle { padding-block: 8px; gap: 16px; }
+  .rr-track-toggle strong { font-weight: 500; }
   .rr-layer-list { padding-left: 12px; border-left: 1px solid var(--rr-line); }
   .rr-kind-swatch { flex: none; width: 3px; height: 12px; margin-inline: 4px; border-radius: 1.5px; }
   .rr-kind-swatch--dot { width: 8px; height: 8px; margin-inline: 2px; border-radius: 50%; }
@@ -463,20 +394,6 @@
     padding-block: 4px;
     cursor: pointer;
   }
-  .rr-swatch {
-    width: 12px;
-    height: 12px;
-    flex: none;
-    box-shadow: 0 0 0 1px var(--rr-line);
-    border-radius: 3px;
-  }
-  .rr-swatch i { display: block; width: 100%; height: 100%; border-radius: inherit; }
-  .rr-swatch.click-dot { box-shadow: none; }
-  .click-dot i { width: 8px; height: 8px; margin: 2px; border-radius: 50%; }
-  .click-dot i.ring-dot { box-sizing: border-box; border: 2px solid var(--rr-text); }
-  /* A host icon fills the swatch, whatever size it was drawn at. */
-  .rr-swatch :global(.rr-icon-override),
-  .rr-swatch :global(.rr-icon-override svg) { display: block; width: 100%; height: 100%; }
   .rr-toolbar {
     display: flex;
     align-items: center;
@@ -704,8 +621,7 @@
     outline: 2px solid var(--rr-focus);
     outline-offset: -2px;
   }
-  .rr-setting + .rr-setting,
-  .rr-layer-list + .rr-setting {
+  .rr-setting + .rr-setting {
     margin-top: 12px;
     padding-top: 12px;
     border-top: 1px solid var(--rr-line);

@@ -33,10 +33,6 @@ function validateFeatures(
     throw new Error(
       "Import toolbar from 'rrweb-player/toolbar' and pass it in modules.",
     );
-  if (timeline?.activityGraph && !modules.activityGraph)
-    throw new Error(
-      "Import activityGraph from 'rrweb-player/activity-graph' and pass it in modules.",
-    );
   if (
     !modules.markers &&
     (markersOption(timeline?.markers).kind === 'on' ||
@@ -109,8 +105,6 @@ export class Player extends ComponentType {
 
 export default Player;
 
-export type { ActivityOverview } from './activity-overview';
-
 export type { annotationData } from '@rrweb/types';
 export type { PlayerModules } from './types';
 
@@ -122,7 +116,6 @@ export type {
   PlayerIconName,
   PlayerIconContext,
   JumpEvent,
-  ActivityLayer,
 } from './features';
 export type {
   TimelineMarker,

@@ -1,7 +1,6 @@
-import { activityGraph } from './activity-graph';
 import { markers } from './markers';
 import { toolbar } from './toolbar';
 import type { PlayerModules } from './types';
 
-const modules: PlayerModules = { toolbar, activityGraph, markers };
+const modules: PlayerModules = { toolbar, markers };
 export default modules;

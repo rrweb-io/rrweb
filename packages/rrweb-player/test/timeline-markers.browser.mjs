@@ -76,7 +76,7 @@ let items = [
  { id: 'c1', kind: 'chapter', timeOffset: 0, endOffset: 5000, text: 'Browse' },
  { id: 'c2', kind: 'chapter', timeOffset: 5000, endOffset: 10000, text: 'Checkout' },
 ];
-window.player = new Player({target:document.querySelector('#player'),props:{events,width:800,height:400,autoPlay:false,skipInactive:false,features:{toolbar:true,timeline:{seekPreview:true,activityGraph:true,markers:{items,
+window.player = new Player({target:document.querySelector('#player'),props:{events,width:800,height:400,autoPlay:false,skipInactive:false,features:{toolbar:true,timeline:{seekPreview:true,markers:{items,
  kinds:{ chapter:{ label:'Chapters', display:'chapter' } },
  onRemove({ id }){ removals.push(id); items = items.filter((item) => item.id !== id); player.setTimelineMarkers(items); },
 }}}}});
@@ -115,7 +115,7 @@ const placementsHtml = (dark) =>
     .replace("pageview:{ label:'Page views', display:'dot', color:'#378add' }", "pageview:{ label:'Page views', display:'dot', color:'#378add', placement:'track' }, flag:{ label:'Flags', color:'#1d9e75', placement:'track' }, alert:{ label:'Alerts', color:'#e24b4a', placement:'above' }, visit:{ label:'Visits', display:'dot', color:'#7f77dd', placement:'above' }, click:{ label:'Clicks', display:'dot', color:'#ba7517' }")
     .replace(" { id: 'p1', kind: 'pageview', timeOffset: 1000, text: '/invoices' },", " { id: 'p1', kind: 'pageview', timeOffset: 1000, text: '/invoices' },\n { id: 'f1', kind: 'flag', timeOffset: 2500, text: 'Rage click' },\n { id: 'v1', kind: 'visit', timeOffset: 3500, text: 'Returning' },\n { id: 'a1', kind: 'alert', timeOffset: 5500, text: 'Payment failed' },\n { id: 'k1', kind: 'click', timeOffset: 7500, text: 'Save' },")
     .replace('<div id="player">', dark ? '<div id="player" style="--rrweb-player-surface: #111; --rrweb-player-text: #eee">' : '<div id="player">');
-// The chapters page with an alert placed above the track, under the graph.
+// The chapters page with an alert placed above the track.
 const chaptersAboveHtml = chaptersHtml
   .replace("kinds:{ chapter:{ label:'Chapters', display:'chapter' } }", "kinds:{ chapter:{ label:'Chapters', display:'chapter' }, alert:{ label:'Alerts', color:'#e24b4a', placement:'above' } }")
   .replace(" { id: 'c2', kind: 'chapter', timeOffset: 5000, endOffset: 10000, text: 'Checkout' },", " { id: 'c2', kind: 'chapter', timeOffset: 5000, endOffset: 10000, text: 'Checkout' },\n { id: 'a1', kind: 'alert', timeOffset: 2500, text: 'Payment failed' },");
@@ -1224,25 +1224,20 @@ async function placements(browser, path) {
   assert.deepEqual(errors, []);
   await page.close();
 }
-async function graphOverAboveMarkers(browser) {
+// Markers above the track sit under the seek preview, so it covers them
+// wherever the two meet.
+async function previewOverAboveMarkers(browser) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   await page.goto(`http://127.0.0.1:${server.address().port}/chapters-above`);
-  const alert = page.getByLabel(timedMarker('Alerts: Payment failed'));
-  await alert.waitFor();
+  await page.getByLabel(timedMarker('Alerts: Payment failed')).waitFor();
   const track = await page.locator('.rr-progress').boundingBox();
-  await page.mouse.move(track.x + track.width * 0.75, track.y + track.height / 2);
-  await page.locator('.rr-activity.shown').waitFor();
-  const atAlert = await alert.evaluate((button) => {
-    const box = button.getBoundingClientRect();
-    const hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
-    return { onAlert: button.contains(hit), onGraph: !!hit?.closest('.rr-activity') };
-  });
-  assert.deepEqual(atAlert, { onAlert: false, onGraph: true }, 'the alert sits over the shown activity graph');
+  await page.mouse.move(track.x + track.width * 0.25, track.y + track.height / 2);
+  await page.locator('.rr-progress > .rr-seek-preview .rr-seek-preview__title').waitFor();
   const order = await page.evaluate(() => {
     const z = (selector) => Number(getComputedStyle(document.querySelector(selector)).zIndex) || 0;
-    return { graph: z('.rr-activity'), preview: z('.rr-progress > .rr-seek-preview') };
+    return { above: z('.rr-custom-event-container--above'), preview: z('.rr-progress > .rr-seek-preview') };
   });
-  assert.ok(order.preview > order.graph, `the seek preview (${order.preview}) is not over the graph (${order.graph})`);
+  assert.ok(order.preview > order.above, `the seek preview (${order.preview}) is not over the markers above the track (${order.above})`);
   await page.close();
 }
 async function manyChapters(browser) {
@@ -1271,7 +1266,7 @@ async function chapters(browser) {
   assert.equal(await current.getAttribute('aria-label'), 'Chapters, current: Browse');
   const track = await page.locator('.rr-progress').boundingBox();
   await page.mouse.move(track.x + track.width * 0.75, track.y + track.height / 2);
-  await page.locator('.rr-activity.shown').waitFor();
+  await page.locator('.rr-progress > .rr-seek-preview .rr-seek-preview__title').waitFor();
   assert.equal(await page.locator('.rr-timeline-markers__chapter button').count(), 0);
   assert.equal(await page.locator('.rr-progress > .rr-seek-preview .rr-seek-preview__title').textContent(), 'Checkout');
   assert.equal(await page.locator('.rr-timeline-markers__chapter--hovered').count(), 1);
@@ -1288,12 +1283,12 @@ async function chapters(browser) {
   await checkout.waitFor({ state: 'detached' });
   assert.deepEqual(await page.evaluate(() => removals), ['c2']);
   assert.deepEqual(errors, []);
-  console.log('  chapters: segments under the graph, the current one in the toolbar, its list, Delete.');
+  console.log('  chapters: segments on the track, the current one in the toolbar, its list, Delete.');
   await chapterTheme(browser, '/chapters');
   await chapterTheme(browser, '/chapters-dark');
   await stackCountTheme(browser);
   await manyChapters(browser);
-  await graphOverAboveMarkers(browser);
+  await previewOverAboveMarkers(browser);
   console.log('  chapters readable on the light and dark themes; titles above the track, short ones left out.');
   await previews(browser, '/previews');
   await previews(browser, '/previews-dark');

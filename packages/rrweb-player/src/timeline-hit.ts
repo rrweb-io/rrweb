@@ -4,14 +4,6 @@ export function pathMatches(event: Event, selector: string) {
     .some((node) => node instanceof Element && node.matches(selector));
 }
 
-const GRAPH = '.rr-activity';
-export function graphHandles(event: Event): boolean {
-  return pathMatches(event, GRAPH);
-}
-export function graphAt(element: Element): boolean {
-  return element.closest(GRAPH) !== null;
-}
-
 const MARKERS = '.rr-timeline-markers, .rr-custom-event-container';
 /**
  * Whether the markers handle this pointer event, so the track leaves it

@@ -1,4 +1,3 @@
-import type { activityGraph } from './activity-graph';
 import type { markers } from './markers';
 import type PlayerToolbar from './components/PlayerToolbar.svelte';
 import type { eventWithTime } from '@rrweb/types';
@@ -25,7 +24,6 @@ export type {
 
 export type PlayerModules = {
   toolbar?: typeof PlayerToolbar;
-  activityGraph?: typeof activityGraph;
   /** Timeline markers and selection. */
   markers?: typeof markers;
 };

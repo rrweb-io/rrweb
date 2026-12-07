@@ -8,7 +8,6 @@ import Player, {
   type TimelineSelectionTrack,
 } from 'rrweb-player';
 import { toolbar } from 'rrweb-player/toolbar';
-import { activityGraph } from 'rrweb-player/activity-graph';
 import { markers as markersModule } from 'rrweb-player/markers';
 declare const player: Player;
 const markers: TimelineMarker[] = [{ id: 'a', timeOffset: 100, text: 'A' }];
@@ -106,19 +105,16 @@ const wrongDisplay: TimelineMarkerKind = { label: 'X', display: 'square' };
 
 const modulesAreTyped: IsAny<import('rrweb-player').PlayerModules['toolbar']> =
   false;
-const graphIsTyped: IsAny<
-  import('rrweb-player').PlayerModules['activityGraph']
-> = false;
 const markersAreTyped: IsAny<import('rrweb-player').PlayerModules['markers']> =
   false;
 new Player({
   target: document.body,
   props: { events: [] },
-  modules: { toolbar, activityGraph, markers: markersModule },
+  modules: { toolbar, markers: markersModule },
 });
 new Player({
   target: document.body,
   props: { events: [] },
   // @ts-expect-error each module has its own contract
-  modules: { toolbar: activityGraph },
+  modules: { toolbar: markersModule },
 });

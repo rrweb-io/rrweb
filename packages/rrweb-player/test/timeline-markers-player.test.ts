@@ -542,7 +542,7 @@ describe('features.timeline.markers', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
     const notes = target.querySelector<HTMLInputElement>(
@@ -576,7 +576,7 @@ describe('features.timeline.markers', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
     expect(
@@ -1485,21 +1485,12 @@ describe('moving a range on the compressed timeline', () => {
   });
 });
 
-describe('moving a range while the activity overview changes', () => {
+describe('moving a range while the timeline mapping changes', () => {
   it('drops the drag, as the timeline under it changed', async () => {
     const onMarkerChange = vi.fn();
-    const overview = {
-      version: 1 as const,
-      startTime: start,
-      durationMs: 10000,
-      buckets: [],
-      clicks: [],
-      navigations: [],
-    };
-    const features = (idlePeriods: [number, number][]) => ({
+    const features = (maxIdleShare: number) => ({
       timeline: {
-        compressInactive: true,
-        activityGraph: { overview: { ...overview, idlePeriods } },
+        compressInactive: { maxIdleShare },
         markers: {
           items: [
             { id: 'r', timeOffset: 1000, endOffset: 2000, text: 'Range' },
@@ -1508,7 +1499,7 @@ describe('moving a range while the activity overview changes', () => {
         },
       },
     });
-    await mount({ features: features([]) });
+    await mount({ features: features(0.5) });
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
       left: 0,
       width: 1000,
@@ -1530,7 +1521,7 @@ describe('moving a range while the activity overview changes', () => {
     };
     await drag(() => {});
     expect(onMarkerChange).toHaveBeenCalledTimes(1);
-    await drag(() => player.$set({ features: features([[3000, 9000]]) }));
+    await drag(() => player.$set({ features: features(0.1) }));
     expect(onMarkerChange).toHaveBeenCalledTimes(1);
   });
 });
@@ -2033,7 +2024,7 @@ describe('range drags, guarded', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
     target
@@ -2072,7 +2063,7 @@ describe('range drags, guarded', () => {
     });
     const open = async () => {
       const trigger = target.querySelector<HTMLButtonElement>(
-        '[aria-label="Timeline activity"]',
+        '[aria-label="Timeline tracks"]',
       )!;
       if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
       await tick();
@@ -3046,7 +3037,7 @@ describe('the panel as the markers change', () => {
       events: [recording[0], { ...recording[0], timestamp: start + 10000 }],
     });
     const trigger = () =>
-      target.querySelector('[aria-label="Timeline activity"]');
+      target.querySelector('[aria-label="Timeline tracks"]');
     expect(trigger()).not.toBeNull();
     player.setTimelineMarkers([]);
     await tick();
@@ -3364,16 +3355,10 @@ describe('marker kinds', () => {
   it('offer a switch per kind, the host kinds first, with hidden kinds off', async () => {
     await mountKinds();
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
-    expect(
-      switches().filter(
-        ([label]) =>
-          label !== 'Activity graph' &&
-          !String(label).match(/^(Input|Scroll|Mouse|Clicks|Page changes)/),
-      ),
-    ).toEqual([
+    expect(switches()).toEqual([
       ['Timeline markers', true],
       ['Chapters', true],
       ['Page views', true],
@@ -3957,7 +3942,7 @@ describe('marker kinds', () => {
     const lane = () => target.querySelector('.rr-timeline-markers__lane');
     expect(lane()).not.toBeNull();
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
     const selection = () =>
@@ -4071,7 +4056,7 @@ describe('marker kinds', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
     const errors = target.querySelector<HTMLInputElement>(
@@ -4119,7 +4104,7 @@ describe('marker kinds', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
     const alpha = () =>
@@ -4187,7 +4172,7 @@ describe('marker kinds', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
     expect(
@@ -4880,7 +4865,7 @@ describe('the selection add-on', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
     target
@@ -5119,7 +5104,7 @@ describe('the selection add-on, with no markers option', () => {
       },
     });
     target
-      .querySelector<HTMLButtonElement>('[aria-label="Timeline activity"]')!
+      .querySelector<HTMLButtonElement>('[aria-label="Timeline tracks"]')!
       .click();
     await tick();
     const selection = () =>

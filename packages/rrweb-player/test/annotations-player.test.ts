@@ -95,7 +95,7 @@ async function mount(props = {}) {
   return player;
 }
 async function toolbarSwitch(label: 'Captions' | 'Timeline markers') {
-  const panel = label === 'Captions' ? 'Replay settings' : 'Timeline activity';
+  const panel = label === 'Captions' ? 'Replay settings' : 'Timeline tracks';
   const trigger = target.querySelector<HTMLButtonElement>(
     `button[aria-label="${panel}"]`,
   );
@@ -1353,7 +1353,6 @@ describe('player transport', () => {
         timeline: {
           compressInactive: true,
           seekPreview: true,
-          activityGraph: true,
           markers: {
             items: [{ id: 'host', timeOffset: 1000, text: 'Host note' }],
             onMarkerChange: () => {},
@@ -1367,7 +1366,6 @@ describe('player transport', () => {
     ).not.toBeNull();
     expect(target.querySelector('[aria-label="Download"]')).not.toBeNull();
     expect(target.querySelector('.rr-progress--preview')).not.toBeNull();
-    expect(target.querySelector('.rr-activity')).not.toBeNull();
     expect(
       target.querySelector('[aria-label^="Timeline marker: Host note. "]'),
     ).not.toBeNull();
@@ -1382,7 +1380,6 @@ describe('player transport', () => {
     expect(target.querySelector('[aria-label="Download"]')).toBeNull();
     expect(target.querySelector('.rr-inactive-period')).toBeNull();
     expect(target.querySelector('.rr-progress--preview')).toBeNull();
-    expect(target.querySelector('.rr-activity')).toBeNull();
     expect(target.querySelector('.rr-timeline-markers__lane')).toBeNull();
   });
 
@@ -1673,118 +1670,6 @@ describe('player fullscreen', () => {
   });
 });
 
-describe('timeline activity', () => {
-  it('shows a late click while paused and lets the viewer choose a seek time', async () => {
-    const player = await mount({
-      features: { timeline: { activityGraph: true } },
-    });
-    player.goto(0, false);
-    await tick();
-    expect(target.querySelector('.rr-activity')).toBeNull();
-    player.addEvent(replayClick(4000));
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    await tick();
-    const graph = target.querySelector<HTMLButtonElement>('.rr-activity')!;
-    expect(graph?.querySelector('line')).toBeTruthy();
-    graph.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
-    );
-    expect(player.getReplayer().getCurrentTime()).toBe(0);
-    // The Controller holds the choice; it reaches the graph on the next update.
-    await tick();
-    graph.click();
-    await tick();
-    expect(player.getReplayer().getCurrentTime()).toBe(1000);
-    expect(player.getReplayer().service.state.value).toBe('paused');
-  });
-
-  it('clears the keyboard choice after a pointer seek', async () => {
-    const player = await mount({
-      events: [...recording(), replayClick(4000)],
-      features: { timeline: { activityGraph: true } },
-    });
-    const graph = target.querySelector<HTMLButtonElement>('.rr-activity')!;
-    vi.spyOn(graph, 'getBoundingClientRect').mockReturnValue(
-      new DOMRect(80, 0, 400, 60),
-    );
-    const chooseNext = () =>
-      graph.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'ArrowRight',
-          bubbles: true,
-        }),
-      );
-    chooseNext();
-
-    graph.dispatchEvent(
-      new MouseEvent('click', { clientX: 180, detail: 1, bubbles: true }),
-    );
-    await tick();
-
-    expect(player.getReplayer().getCurrentTime()).toBe(2500);
-    expect(graph.querySelector('[stroke-dasharray]')).toBeNull();
-    chooseNext();
-    await tick();
-    graph.click();
-    expect(player.getReplayer().getCurrentTime()).toBe(3500);
-  });
-
-  it('keeps the graph visible as the pointer moves over its upper portion', async () => {
-    await mount({
-      events: [...recording(), replayClick(4000)],
-      features: { timeline: { activityGraph: true } },
-    });
-    const container = target.querySelector('.rr-player')!;
-    const graph = target.querySelector('.rr-activity')!;
-    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(
-      new DOMRect(0, 0, 400, 200),
-    );
-    vi.spyOn(graph, 'getBoundingClientRect').mockReturnValue(
-      new DOMRect(0, 110, 400, 40),
-    );
-    const move = (element: Element, clientY: number) =>
-      element.dispatchEvent(
-        new PointerEvent('pointermove', {
-          bubbles: true,
-          pointerType: 'mouse',
-          clientY,
-        }),
-      );
-    move(container, 160);
-    await tick();
-    expect(graph.classList.contains('shown')).toBe(true);
-
-    move(graph, 120);
-    await tick();
-    expect(graph.classList.contains('shown')).toBe(true);
-
-    move(container, 100);
-    await tick();
-    expect(graph.classList.contains('shown')).toBe(false);
-  });
-
-  it('hides the graph when the only recorded layer is turned off', async () => {
-    await mount({
-      events: [...recording(), replayClick(4000)],
-      features: { toolbar: true, timeline: { activityGraph: true } },
-    });
-    expect(target.querySelector('.rr-activity')).toBeTruthy();
-
-    click('[aria-label="Timeline activity"]');
-    await tick();
-    const labels = [...target.querySelectorAll('label')];
-    labels
-      .find((label) => label.textContent?.trim() === 'Clicks')
-      ?.control?.click();
-    await tick();
-
-    expect(target.querySelector('.rr-activity')).toBeNull();
-    expect(
-      target.querySelector('[aria-label="Timeline activity"]'),
-    ).toBeTruthy();
-  });
-});
-
 it('keeps the public API working through a proxy', async () => {
   const target = document.createElement('div');
   document.body.append(target);
@@ -2032,7 +1917,7 @@ describe('player annotations', () => {
     const player = await mountToolbar();
     player.goto(2500, false);
     await tick();
-    click('[aria-label="Timeline activity"]');
+    click('[aria-label="Timeline tracks"]');
     await tick();
     click('[role="switch"][aria-label="Timeline markers"]');
     await tick();

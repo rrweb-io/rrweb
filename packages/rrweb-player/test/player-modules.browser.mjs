@@ -13,7 +13,6 @@ const root = resolve(
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 const entries = {
   toolbar: 'toolbar',
-  activityGraph: 'activity-graph',
   markers: 'markers',
   zoom: 'zoom',
 };
@@ -81,14 +80,11 @@ window.mount = ({ features = {}, showController = true, installed = modules, tar
   return instance;
 };
 window.update = (features) => player.$set({ features });
-window.featuresFor = ({ flags, download, overview = false }) => ({
+window.featuresFor = ({ flags, download }) => ({
   toolbar: flags.includes('toolbar'),
   download,
   zoom: flags.includes('zoom') ? {} : undefined,
   timeline: {
-    activityGraph: flags.includes('activityGraph') && (overview && imports.activityGraph?.createActivityOverview
-      ? { overview: imports.activityGraph.createActivityOverview(events) }
-      : true),
     markers: flags.includes('markers') ? { items: [] } : undefined,
     seekPreview: true,
     compressInactive: true,
@@ -155,7 +151,6 @@ async function verify(browser, available) {
     await page.waitForFunction(() => !!window.mount);
     const replay = page.locator('#player');
     const toolbar = replay.locator('.rr-toolbar');
-    const graph = replay.locator('.rr-activity');
     const note = replay.getByRole('button', { name: /Recorded note/ });
     const slider = replay.getByRole('slider', { name: 'Playback position' });
 
@@ -217,11 +212,6 @@ async function verify(browser, available) {
           context,
         );
         assert.equal(
-          await graph.count(),
-          Number(available.includes('activityGraph')),
-          context,
-        );
-        assert.equal(
           await replay.locator('.rr-player').evaluate((el) => el.style.width),
           '1024px',
           context,
@@ -231,11 +221,6 @@ async function verify(browser, available) {
         assert.equal(
           await toolbar.count(),
           Number(config.flags.includes('toolbar')),
-          context,
-        );
-        assert.equal(
-          await graph.count(),
-          Number(config.flags.includes('activityGraph')),
           context,
         );
         assert.equal(
@@ -279,11 +264,6 @@ async function verify(browser, available) {
               document.querySelector('#player .replayer-wrapper').style
                 .scale === '',
           );
-          assert.equal(
-            await graph.count(),
-            Number(config.flags.includes('activityGraph')),
-            context,
-          );
         }
       }
 
@@ -299,20 +279,11 @@ async function verify(browser, available) {
       if (!missing.length) {
         await page.evaluate(() => update({}));
         assert.equal(await toolbar.count(), 0, context);
-        assert.equal(await graph.count(), 0, context);
         assert.equal(await note.count(), 1, context);
-        await page.evaluate(
-          (config) => update(featuresFor({ ...config, overview: true })),
-          config,
-        );
+        await page.evaluate((config) => update(featuresFor(config)), config);
         assert.equal(
           await toolbar.count(),
           Number(config.flags.includes('toolbar')),
-          context,
-        );
-        assert.equal(
-          await graph.count(),
-          Number(config.flags.includes('activityGraph')),
           context,
         );
       }
@@ -352,7 +323,7 @@ async function verify(browser, available) {
           'time',
           'speed',
           'settings',
-          'activityGraph',
+          'tracks',
           'download',
           'fullscreen',
           'zoom',
@@ -363,13 +334,9 @@ async function verify(browser, available) {
       await slider.waitFor();
       assert.equal(fullHeight - (await height()), 44);
       assert.equal(
-        await graph.count(),
-        Number(available.includes('activityGraph')),
-      );
-      assert.equal(
         await replay
           .getByRole('button', {
-            name: /Activity graph|Timeline activity|Chapters/,
+            name: /Timeline tracks|Chapters/,
           })
           .count(),
         0,
@@ -445,7 +412,6 @@ async function verify(browser, available) {
       window.other = mount({ installed: {}, target: '#second' });
     }, available);
     assert.equal(await toolbar.count(), 0);
-    assert.equal(await graph.count(), 0);
     assert.equal(await slider.count(), 0);
     await page.evaluate(() => player.goto(3500, false));
     await replay.getByText('Recorded caption', { exact: true }).waitFor();
@@ -495,7 +461,6 @@ async function verify(browser, available) {
     );
     const implementation = {
       toolbar: 'PlayerToolbar.svelte',
-      activityGraph: 'TimelineActivity.svelte',
       markers: 'TimelineMarkers.svelte',
       zoom: 'cursor-camera.ts',
     };

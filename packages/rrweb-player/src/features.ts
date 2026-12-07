@@ -1,13 +1,3 @@
-import type { ActivityOverview } from './activity-overview';
-
-/** Activity graph layers: three stacked bands, and a lane of dots for clicks
- * and for page loads at a new URL. Marks close together share one dot. */
-export type ActivityLayer =
-  | 'clicks'
-  | 'mouse'
-  | 'scroll'
-  | 'inputs'
-  | 'navigation';
 export type PlayerFeatures = {
   /**
    * Off unless set. Adds back and forward jump buttons to the controller.
@@ -48,21 +38,6 @@ export type PlayerFeatures = {
      * the line alone. `true` uses the defaults.
      */
     seekPreview?: boolean | { time?: boolean };
-    /**
-     * Off unless set. Draws an activity graph over the timeline from the
-     * recording's input events, scrolling, pointer movement, clicks and
-     * page loads at a new URL.
-     * `layers` limits which of them are available (default all); `true`
-     * offers all of them. With the toolbar, a panel lets the viewer show or
-     * hide each one.
-     */
-    activityGraph?:
-      | boolean
-      | {
-          layers?: ActivityLayer[];
-          /** Full-recording activity for hosts that load replay events progressively. */
-          overview?: ActivityOverview;
-        };
     /**
      * Markers on the timeline. Recorded `timelineMarker` annotations always
      * show; `items` adds the host's own, which never change the recording.
@@ -226,8 +201,7 @@ export type TimelineMarkerKind = {
    * Where its point markers sit: `below` the track (the default), on the
    * `track`, centered on its line, `above` it, or in the first row of
    * range markers below the others (`ranges`). Markers above the track share that
-   * space with the activity graph and the seek preview, which cover them
-   * while they show.
+   * space with the seek preview, which covers them while it shows.
    */
   placement?: 'below' | 'track' | 'above' | 'ranges';
   /** Starts switched off in the toolbar. Viewers can switch it on. */
@@ -254,7 +228,7 @@ export type PlayerControls = Partial<
     | 'time'
     | 'speed'
     | 'settings'
-    | 'activityGraph'
+    | 'tracks'
     | 'download'
     | 'fullscreen',
     boolean
@@ -268,13 +242,9 @@ export type PlayerIconName =
   | 'speed'
   | 'settings'
   | 'download'
-  | 'activityGraph'
+  | 'tracks'
   | 'enter-fullscreen'
-  | 'exit-fullscreen'
-  /** The activity graph's click mark and its legend swatch. */
-  | 'click'
-  /** The activity graph's page change mark and its legend swatch. */
-  | 'navigation';
+  | 'exit-fullscreen';
 export type PlayerIconContext = {
   name: PlayerIconName;
   /** The jump length, for icons that show it. */
