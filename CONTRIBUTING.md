@@ -89,9 +89,8 @@ The image is based on `mcr.microsoft.com/playwright:v1.61.1-jammy` which has all
 
 ## Coding style
 
-The pre-commit hook checks the staged contents of TypeScript (`.ts`) and Markdown
-(`.md`) files. If a file fails the check, format it with
-`yarn prettier --write <file>` and stage the formatting changes before committing.
+The pre-commit hook automatically formats staged changes to TypeScript (`.ts`)
+and Markdown (`.md`) files. Unstaged edits stay out of the commit.
 
 If you installed with `--ignore-scripts`, run `yarn run postinstall` to set up
 the hook. If you already have custom Git hooks, add `.githooks/pre-commit` to

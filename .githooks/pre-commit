@@ -1,11 +1,2 @@
-#!/usr/bin/env bash
-set -o pipefail
-
-git diff --cached --name-only --diff-filter=ACMRT -z -- '*.ts' '*.md' |
-  while IFS= read -r -d '' path; do
-    if ! git cat-file blob ":$path" | yarn --silent prettier --check --stdin-filepath "./$path"; then
-      printf 'Prettier check failed for staged file: %s\n' "$path" >&2
-      printf 'Review the output above, then format and stage the file again if needed.\n' >&2
-      exit 1
-    fi
-  done
+#!/bin/sh
+exec ./node_modules/.bin/lint-staged --quiet
