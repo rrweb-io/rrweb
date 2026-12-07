@@ -1,5 +1,6 @@
 const { spawnSync } = require('node:child_process');
 const {
+  chmodSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -7,13 +8,21 @@ const {
 } = require('node:fs');
 const { join, resolve } = require('node:path');
 
-const preCommit = `#!/bin/sh
+const marker = '# rrweb-prettier-hook';
+const previousPreCommit = `#!/bin/sh
 if [ -f scripts/format-staged.cjs ] && [ -x ./node_modules/.bin/lint-staged ]; then
   exec ./node_modules/.bin/lint-staged --quiet
 fi
 `;
+const preCommit = `#!/bin/sh
+${marker}
+if [ -f scripts/install-git-hooks.cjs ] && [ -x ./node_modules/.bin/lint-staged ]; then
+  exec ./node_modules/.bin/lint-staged --config package.json --quiet
+fi
+`;
 
-if (process.env.CI || process.env.NODE_ENV === 'production') {
+const isCI = process.env.CI && !/^(0|false)$/i.test(process.env.CI);
+if (isCI || process.env.NODE_ENV === 'production') {
   process.exit(0);
 }
 
@@ -24,32 +33,6 @@ function git(...args) {
 const prefix = git('rev-parse', '--show-prefix');
 if (prefix.status !== 0 || prefix.stdout.trim()) {
   process.exit(0);
-}
-
-// Remove the checkout-controlled path installed by earlier versions. Leave
-// other hook settings alone, including settings outside this repository.
-for (const scope of ['--local', '--worktree']) {
-  const legacy = git('config', scope, '--get-all', 'core.hooksPath');
-  if (
-    legacy.status === 0 &&
-    legacy.stdout.split(/\r?\n/).includes('.githooks')
-  ) {
-    const result = git(
-      'config',
-      scope,
-      '--fixed-value',
-      '--unset-all',
-      'core.hooksPath',
-      '.githooks',
-    );
-    if (result.status !== 0 && result.status !== 5) {
-      console.warn(
-        'Could not remove the previous .githooks setting.',
-        result.error || result.stderr.trim(),
-      );
-      process.exit(0);
-    }
-  }
 }
 
 const hooksPath = git('config', '--get', 'core.hooksPath');
@@ -78,12 +61,18 @@ try {
     throw new Error('Expected a real directory for Git hooks.');
   }
   const existing = lstatSync(hookPath, { throwIfNoEntry: false });
+  const existingContent = existing?.isFile()
+    ? readFileSync(hookPath, 'utf8')
+    : '';
   if (!existing) {
     writeFileSync(hookPath, preCommit, { flag: 'wx', mode: 0o755 });
   } else if (
-    !existing.isFile() ||
-    readFileSync(hookPath, 'utf8') !== preCommit
+    existing.isFile() &&
+    (existingContent.includes(marker) || existingContent === previousPreCommit)
   ) {
+    writeFileSync(hookPath, preCommit);
+    chmodSync(hookPath, 0o755);
+  } else {
     console.warn(
       'Keeping your existing pre-commit hook. See CONTRIBUTING.md to add formatting.',
     );
