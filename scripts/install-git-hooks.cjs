@@ -8,16 +8,19 @@ const {
 const { join, resolve } = require('node:path');
 
 const preCommit = `#!/bin/sh
-# rrweb-prettier-hook
-if [ -f .prettierrc ] && [ -f .prettierignore ] &&
+if [ -f .prettierignore ] &&
   [ -x ./node_modules/.bin/git-format-staged ] &&
   [ -x ./node_modules/.bin/prettier ]; then
-  git diff --cached --quiet --diff-filter=AM -- '*.ts' '*.md' && exit 0
-  if ! command -v python3 >/dev/null 2>&1; then
+  git diff --cached --quiet --no-renames --diff-filter=AM -- '*.ts' '*.md' && exit 0
+  if ! command -v node >/dev/null 2>&1; then
+    echo 'Pre-commit formatting requires Node.js on PATH.' >&2
+    exit 1
+  fi
+  if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1; then
     echo 'Pre-commit formatting requires Python 3.8 or newer.' >&2
     exit 1
   fi
-  exec ./node_modules/.bin/git-format-staged --formatter './node_modules/.bin/prettier --config .prettierrc --ignore-path .prettierignore --stdin-filepath ./{}' '*.ts' '*.md'
+  exec env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=false ./node_modules/.bin/git-format-staged --no-update-working-tree --formatter './node_modules/.bin/prettier --no-config --no-plugin-search --trailing-comma all --ignore-path .prettierignore --stdin-filepath ./{}' '*.ts' '*.md'
 fi
 `;
 
@@ -25,19 +28,28 @@ const isCI = process.env.CI && !/^(0|false)$/i.test(process.env.CI);
 if (isCI || process.env.NODE_ENV === 'production') {
   process.exit(0);
 }
+if (process.platform === 'win32') {
+  console.warn('Skipping the Prettier Git hook on native Windows. Use WSL.');
+  process.exit(0);
+}
 
 function git(...args) {
   return spawnSync('git', args, { encoding: 'utf8' });
 }
 
+const topLevel = git('rev-parse', '--show-toplevel');
+if (
+  topLevel.status !== 0 ||
+  resolve(topLevel.stdout.trim()) !== resolve(__dirname, '..')
+) {
+  process.exit(0);
+}
+
 const hooksPath = git('config', '--get', 'core.hooksPath');
 if (hooksPath.status !== 1) {
   if (hooksPath.status === 0) {
-    const path = hooksPath.stdout.trim();
     console.warn(
-      path === '.githooks'
-        ? 'Git still uses .githooks. Run "git config --unset core.hooksPath && yarn run postinstall" to use the generated Prettier hook.'
-        : 'Keeping the configured Git hooks path. See CONTRIBUTING.md to enable the Prettier hook.',
+      'Keeping the configured Git hooks path. See CONTRIBUTING.md to enable the Prettier hook.',
     );
   } else {
     console.warn('Could not read the Git hooks configuration.');
