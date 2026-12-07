@@ -39,7 +39,7 @@
     "eslint-plugin-jest": "^27.6.0",
     "eslint-plugin-tsdoc": "^0.2.17",
     "happy-dom": "^14.12.0",
-    "lint-staged": "17.7.0",
+    "git-format-staged": "4.0.2",
     "markdownlint": "^0.25.1",
     "markdownlint-cli": "^0.31.1",
     "mri": "^1.2.0",
@@ -68,9 +68,6 @@
     "lint": "yarn run concurrently --success=all -r -m=1 'yarn run markdownlint docs' 'ESLINT_USE_FLAT_CONFIG=false yarn eslint \"packages/**/src/**/*.{ts,tsx,js,jsx,svelte}\"'",
     "lint:report": "ESLINT_USE_FLAT_CONFIG=false yarn eslint --output-file eslint_report.json --format json \"packages/**/src/**/*.{ts,tsx,js,jsx}\"",
     "release": "yarn build:all && changeset publish"
-  },
-  "lint-staged": {
-    "*.{ts,md}": "prettier --write"
   },
   "resolutions": {
     "**/cssom": "https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.6.0.tgz",

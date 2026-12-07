@@ -89,12 +89,13 @@ The image is based on `mcr.microsoft.com/playwright:v1.61.1-jammy` which has all
 
 ## Coding style
 
-The pre-commit hook automatically formats staged changes to TypeScript (`.ts`)
-and Markdown (`.md`) files. Unstaged edits stay out of the commit.
+The pre-commit hook automatically formats the staged snapshots of TypeScript
+(`.ts`) and Markdown (`.md`) files. Unstaged edits stay unstaged and unformatted.
 
 If you installed with `--ignore-scripts`, run `yarn run postinstall` to set up
-the hook. Existing custom hooks are left in place. To add formatting to one,
-run `./node_modules/.bin/lint-staged --config package.json --quiet` from it.
+the hook. It requires Python 3.8 or newer. Existing custom hooks are left in
+place. To add formatting to one, copy the `git-format-staged` command from
+`scripts/install-git-hooks.cjs`.
 
 See [documentation](docs/development/coding-style.md)
 
