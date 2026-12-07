@@ -25,7 +25,7 @@ window.player = new Player({target:document.querySelector('#player'),props:{even
 }}}}}});
 player.goto(0,false);
 </script></body></html>`;
-// A host that sets range markers and stacks of its own.
+// A host that keeps range markers itself and applies what the player reports.
 const rangesHtml = `<!doctype html><html><head><link rel="stylesheet" href="/style.css"></head>
 <body><div id="player"></div><button id="elsewhere">Elsewhere</button><script type="module">
 import Player from '/rrweb-player.js';
@@ -34,14 +34,29 @@ const events = [
  { type: 4, timestamp: start, data: {href:'https://example.com',width:800,height:400} },
  { type: 5, timestamp: start+10000, data: {tag:'end',payload:{}} },
 ];
+window.changes = [];
 window.selections = [];
+window.removals = [];
 let items = [
  { id: 'a', timeOffset: 8000, text: 'A' },
  { id: 'b', timeOffset: 8000, text: 'B' },
 ];
 window.player = new Player({target:document.querySelector('#player'),props:{events,width:800,height:400,autoPlay:false,skipInactive:false,features:{timeline:{seekPreview:true,markers:{items,
  onSelect(selection){ selections.push(selection.id); },
-}}}}});
+ onRemove({ id }){ removals.push(id); items = items.filter((item) => item.id !== id); player.setTimelineMarkers(items); },
+ onMarkerChange(change){
+  changes.push(change);
+  items = items.map((item) => item.id === change.id ? { ...item, timeOffset: change.timeOffset, endOffset: change.endOffset } : item);
+  player.setTimelineMarkers(items);
+ },
+},
+selection:{ onCreate(selection){
+  // Logged with the changes, so the steps read in order.
+  changes.push({ type: 'create', ...selection });
+  items = [...items, { id: (selection.endOffset === undefined ? 'p' : 'r') + changes.length, timeOffset: selection.timeOffset, endOffset: selection.endOffset, text: selection.endOffset === undefined ? 'Point' : 'Range' }];
+  player.setTimelineMarkers(items);
+} },
+}}}});
 window.setItems = (next) => { items = next; player.setTimelineMarkers(items); };
 window.getItems = () => items;
 player.goto(0,false);
@@ -56,17 +71,19 @@ const events = [
  ...clicks,
  { type: 5, timestamp: start+10000, data: {tag:'end',payload:{}} },
 ];
+window.removals = [];
 let items = [
  { id: 'c1', kind: 'chapter', timeOffset: 0, endOffset: 5000, text: 'Browse' },
  { id: 'c2', kind: 'chapter', timeOffset: 5000, endOffset: 10000, text: 'Checkout' },
 ];
 window.player = new Player({target:document.querySelector('#player'),props:{events,width:800,height:400,autoPlay:false,skipInactive:false,features:{toolbar:true,timeline:{seekPreview:true,markers:{items,
  kinds:{ chapter:{ label:'Chapters', display:'chapter' } },
+ onRemove({ id }){ removals.push(id); items = items.filter((item) => item.id !== id); player.setTimelineMarkers(items); },
 }}}}});
 player.goto(0,false);
 </script></body></html>`;
-// One marker of each kind and a stack with a current marker, for checking
-// how previews and lists are laid out.
+// One marker of each kind, a stack with a current marker, and removal, for
+// checking how previews and lists are laid out.
 const previewsHtml = `<!doctype html><html><head><link rel="stylesheet" href="/style.css"></head>
 <body><div id="player"></div><script type="module">
 import Player from '/rrweb-player.js';
@@ -77,7 +94,7 @@ const events = [
  { type: 5, timestamp: start+3000, data: {tag:'checkout',payload:{}} },
  { type: 5, timestamp: start+10000, data: {tag:'end',payload:{}} },
 ];
-const items = window.items = [
+let items = [
  { id: 'c1', kind: 'chapter', timeOffset: 0, endOffset: 10000, text: 'Browse' },
  { id: 'p1', kind: 'pageview', timeOffset: 1000, text: '/invoices' },
  { id: 'n1', timeOffset: 4500, text: 'A long note that runs well past the width a preview may take, so it has to wrap onto several lines' },
@@ -87,6 +104,7 @@ const items = window.items = [
 ];
 window.player = new Player({target:document.querySelector('#player'),props:{events,width:800,height:400,autoPlay:false,skipInactive:false,features:{toolbar:true,timeline:{seekPreview:true,markers:{items,active:'s2',
  kinds:{ chapter:{ label:'Chapters', display:'chapter' }, pageview:{ label:'Page views', display:'dot', color:'#378add' } },
+ onRemove({ id }){ items = items.filter((item) => item.id !== id); player.setTimelineMarkers(items); },
 }}}}});
 player.goto(0,false);
 </script></body></html>`;
@@ -142,6 +160,7 @@ try {
     const browser = await engines[name].launch({ headless: true });
     try {
       await markers(browser, name);
+      await namedTracks(browser);
       await ranges(browser);
       await chapters(browser);
       console.log(`${name}: passed`);
@@ -551,6 +570,143 @@ async function markers(browser, name) {
 
 // Real pointer gestures: the browser's own event order, pointer capture and
 // the click it sends after a press.
+async function dragHorizontally(page, target, delta) {
+  const { x, y, width, height } = await target.boundingBox();
+  const midX = x + width / 2;
+  const midY = y + height / 2;
+  await page.mouse.move(midX, midY);
+  await page.mouse.down();
+  await page.mouse.move(midX + delta, midY, { steps: 4 });
+  await page.mouse.up();
+}
+
+async function namedTracks(browser) {
+  const page = await browser.newPage({ viewport: { width: 420, height: 650 } });
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.waitForFunction(() => !!window.player);
+  await page.evaluate(() => {
+    player.getReplayer().setConfig({ inactivePeriodThreshold: 2000 });
+    player.addEvent({
+      type: 3,
+      timestamp: events[0].timestamp + 1000,
+      data: { source: 2, type: 2, id: 1, x: 10, y: 10 },
+    });
+  });
+  const progress = page.locator('.rr-progress');
+  const row = (id) => page.locator(`[data-rr-selection-track="${id}"]`);
+  for (const toolbar of [true, false]) {
+    await page.evaluate((toolbar) => player.$set({ width: 360, features: { toolbar } }), toolbar);
+    const before = await progress.boundingBox();
+    await page.evaluate((toolbar) => {
+      const notes = { id: 'notes', label: 'Notes', items: [
+        { id: 'short', timeOffset: 9999, endOffset: 10000, text: 'Short note' },
+      ],
+        onCreate(selection) {
+          notes.items = [...notes.items, { ...selection, id: 'new', text: 'New note' }];
+          configure();
+        },
+        onChange(change) {
+          window.lastNoteChange = change;
+          notes.items = notes.items.map((item) => item.id === change.id ? { ...item, ...change } : item);
+          configure();
+        },
+      };
+      function configure() {
+        player.$set({ features: { toolbar, timeline: {
+          compressInactive: true,
+          seekPreview: true,
+          selectionTracks: [
+            { id: 'pages', label: 'Page views', items: [
+              { id: 'same', timeOffset: 3000, endOffset: 5000, text: 'Cart' },
+              { id: 'short', timeOffset: 7000, endOffset: 7001, text: 'Confirmation' },
+            ] },
+            { id: 'errors', label: 'Errors', items: [{ id: 'same', timeOffset: 3000, text: 'Timeout' }] },
+            notes,
+          ],
+        } } });
+      }
+      configure();
+    }, toolbar);
+    const after = await progress.boundingBox();
+    assert.ok(after.x > before.x && after.width >= 100, 'the scrubber shifts to make room for the label column');
+    for (const id of ['pages', 'errors', 'notes']) {
+      const label = await row(id).locator('.rr-timeline__selection-label').boundingBox();
+      const plot = await row(id).locator('.rr-timeline-markers__rows-content').boundingBox();
+      assert.ok(label.x + label.width <= plot.x + 1);
+      assert.ok(Math.abs(plot.x - after.x) <= 1 && Math.abs(plot.width - after.width) <= 1);
+    }
+    const cart = await row('pages').locator('[data-marker-key]').first().boundingBox();
+    const timeout = await row('errors').locator('.rr-custom-event__tick').boundingBox();
+    assert.ok(Math.abs((cart.x - after.x) / after.width - 0.3) > 0.05, 'the fixture has a compressed interval');
+    assert.ok(Math.abs(cart.x - (timeout.x + timeout.width / 2)) <= 1, 'the same timestamp aligns across rows');
+    for (const id of ['pages', 'errors', 'notes']) {
+      const hovered = await row(id).boundingBox();
+      await page.mouse.move(after.x + after.width * 0.7, hovered.y + hovered.height / 2);
+      const line = await page.locator('.rr-progress > .rr-seek-preview').boundingBox();
+      const rows = await page.locator('.rr-timeline__selection-tracks').boundingBox();
+      assert.ok(Math.abs(line.x - (after.x + after.width * 0.7)) <= 1, `the seek line follows the pointer over ${id}`);
+      assert.ok(Math.abs(line.y + line.height - (rows.y + rows.height)) <= 1, 'the seek line runs through every row');
+    }
+    const setScale = (scale) =>
+      page.evaluate((scale) => { document.querySelector('.rr-player').style.transform = scale; }, scale);
+    await setScale('scale(0.5)');
+    await page.mouse.move(0, 0);
+    await row('notes').locator('.rr-timeline-markers__rows-content').hover();
+    const [line, rows] = await Promise.all(
+      ['.rr-progress > .rr-seek-preview', '.rr-timeline__selection-tracks'].map((part) => page.locator(part).boundingBox()),
+    );
+    assert.ok(Math.abs(line.y + line.height - (rows.y + rows.height)) <= 1, 'the seek line runs through every row of a scaled player');
+    await setScale('');
+    await page.mouse.move(0, 0);
+    await row('notes').locator('.rr-timeline-markers__rows-content').hover();
+    const time = page.locator('.rr-progress > .rr-seek-preview > .rr-seek-preview__box');
+    assert.equal(await time.isVisible(), true);
+    await row('pages').getByRole('button', { name: /^Page views: Cart/ }).hover();
+    assert.equal(await page.locator('.rr-progress > .rr-seek-preview').count(), 1);
+    assert.equal(await time.isVisible(), false, "an item's panel takes the place of the time");
+    // A click seeks to the line's time, beside the items of a read-only row.
+    const empty = await row('errors').locator('.rr-timeline-markers__rows-content').boundingBox();
+    await page.mouse.move(after.x + after.width * 0.55, empty.y + empty.height - 2);
+    const shown = await time.textContent();
+    await page.mouse.down();
+    await page.mouse.up();
+    const sought = await page.evaluate(() => player.getReplayer().getCurrentTime());
+    assert.equal(`00:${String(Math.floor(sought / 1000)).padStart(2, '0')}`, shown.trim().slice(0, 5), 'a click on a row seeks to the time the line shows');
+    const confirmation = row('pages').getByRole('button', { name: /^Page views: Confirmation/ });
+    assert.ok((await confirmation.boundingBox()).width <= 9, 'a read-only range keeps its compact bar');
+    assert.equal(await row('pages').locator('.rr-custom-event__edge, .rr-custom-event__stretch').count(), 0);
+    const errorMark = row('errors').getByRole('button', { name: /^Errors: Timeout/ });
+    await errorMark.click();
+    assert.equal(await page.evaluate(() => player.getReplayer().getCurrentTime()), 3000);
+    await errorMark.press('Delete');
+    assert.equal(await errorMark.count(), 1);
+
+    const lane = row('notes').getByRole('group', { name: 'Notes' });
+    const box = await lane.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    const note = lane.getByRole('button', { name: /^Notes: New note/ });
+    await note.waitFor();
+    const noteBox = await note.boundingBox();
+    await dragHorizontally(page, note, -12);
+    assert.ok((await note.boundingBox()).x < noteBox.x, 'the host applies the range edit in the same row');
+
+    // The note moved up a row, which can leave the pointer over a toolbar menu.
+    await page.mouse.move(after.x + after.width / 2, 5);
+    const shortNote = lane.getByRole('button', { name: /^Notes: Short note/ });
+    const startHandle = shortNote.locator('..').locator('.rr-custom-event__stretch--start');
+    assert.equal(await startHandle.count(), 1);
+    await dragHorizontally(page, startHandle, -20);
+    const { id, timeOffset, endOffset } = await page.evaluate(() => window.lastNoteChange);
+    assert.equal(id, 'short');
+    assert.ok(timeOffset < 9999);
+    assert.equal(endOffset, 10000, 'the end of the range stays at the end of the recording');
+  }
+  await page.close();
+}
+
 async function ranges(browser) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   const errors = [];
@@ -564,8 +720,9 @@ async function ranges(browser) {
       return { left, width, top, bottom };
     });
   const x = (ms) => track.left + (track.width * ms) / 10000;
+  const laneY = track.bottom + 8;
   const time = () => page.evaluate(() => player.getReplayer().getCurrentTime());
-  const selected = () => page.evaluate(() => [...selections]);
+  const state = () => page.evaluate(() => ({ changes: [...changes], selections: [...selections] }));
   const near = (actual, expected) =>
     assert.ok(Math.abs(actual - expected) <= 60, `${actual} is not near ${expected}`);
 
@@ -578,12 +735,44 @@ async function ranges(browser) {
   }
   await page.mouse.move(0, 0);
 
+  assert.equal(
+    await page.evaluate(([cx, cy]) => getComputedStyle(document.elementFromPoint(cx, cy)).cursor, [x(5000), laneY + 6]),
+    'crosshair',
+  );
+
+  await page.mouse.click(x(5000), track.top + 6);
+  near(await time(), 5000);
+  assert.deepEqual((await state()).changes, []);
+
+  await page.mouse.click(x(6000), laneY);
+  await page.locator('[role="slider"]').focus();
+  await page.keyboard.press('m');
+  assert.deepEqual(
+    (await state()).changes.map(({ type, timeOffset, endOffset }) => [type, endOffset === undefined, timeOffset]),
+    [['create', true, (await state()).changes[0].timeOffset], ['create', true, await time()]],
+  );
+  near((await state()).changes[0].timeOffset, 6000);
+  await page.evaluate(() => {
+    changes.length = 0;
+    setItems(getItems().filter((item) => item.endOffset !== undefined || ['a', 'b'].includes(item.id)));
+  });
+  // Back to where the steps below expect the playhead.
+  await page.waitForTimeout(600);
   await page.mouse.click(x(5000), track.top + 6);
   near(await time(), 5000);
 
-  await page.evaluate(() =>
-    setItems([...getItems(), { id: 'r1', timeOffset: 1000, endOffset: 3000, text: 'Range' }]),
-  );
+  await page.mouse.move(x(1000), laneY);
+  await page.mouse.down();
+  await page.mouse.move(x(2000), laneY, { steps: 4 });
+  // Past the track's end, still followed.
+  await page.mouse.move(x(3000), track.top - 40, { steps: 4 });
+  await page.mouse.up();
+  let { changes } = await state();
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].type, 'create');
+  near(changes[0].timeOffset, 1000);
+  near(changes[0].endOffset, 3000);
+  near(await time(), 5000);
   const bar = page.getByRole('button', { name: timedMarker('Timeline marker: Range') });
   await bar.waitFor();
   // Ranges sit in a row below the track; this is the middle of the first.
@@ -595,8 +784,58 @@ async function ranges(browser) {
   assert.ok(barBox.y > trackBottom, 'the range sits on the track');
 
   await page.mouse.click(x(2000), rowY);
-  assert.deepEqual(await selected(), ['r1']);
-  near(await time(), 1000);
+  assert.deepEqual((await state()).selections, ['r1']);
+  near(await time(), changes[0].timeOffset);
+
+  const before = await time();
+  await page.mouse.move(x(2000), rowY);
+  await page.mouse.down();
+  await page.mouse.move(x(4000), rowY, { steps: 4 });
+  const guides = page.locator('.rr-timeline-markers .rr-seek-preview');
+  assert.equal(await guides.count(), 2);
+  const cursorAt = (px, py) =>
+    page.evaluate(([cx, cy]) => getComputedStyle(document.elementFromPoint(cx, cy)).cursor, [px, py]);
+  assert.equal(await cursorAt(x(4000), rowY), 'grabbing');
+  assert.equal(await cursorAt(x(5000), track.top + 6), 'grabbing');
+  assert.ok((await bar.boundingBox()).x > barBox.x + x(1500) - x(0), 'the bar stayed put');
+  for (const offset of await guides.evaluateAll((lines) =>
+    lines.map((line) => {
+      const box = line.querySelector('.rr-seek-preview__box').getBoundingClientRect();
+      return box.left + box.width / 2 - line.getBoundingClientRect().left;
+    }),
+  ))
+    assert.ok(Math.abs(offset) <= 1, `a time is ${offset}px off its line`);
+  const guideTop = (await guides.first().boundingBox()).y;
+  assert.ok(guideTop <= track.top + 4, 'the guide does not reach the track');
+  await page.mouse.up();
+  assert.equal(await guides.count(), 0);
+  ({ changes } = await state());
+  assert.equal(changes.length, 2);
+  assert.equal(changes[1].type, 'adjust');
+  near(changes[1].endOffset - changes[1].timeOffset, changes[0].endOffset - changes[0].timeOffset);
+  near(changes[1].timeOffset, changes[0].timeOffset + 2000);
+  assert.deepEqual((await state()).selections, ['r1']);
+  assert.equal(await time(), before);
+
+  // A drag on its end resizes it; the handle sits just inside the end.
+  const end = changes[1].endOffset;
+  await page.mouse.move(x(end) - 3, rowY);
+  await page.mouse.down();
+  await page.mouse.move(x(end + 2000) - 3, rowY, { steps: 4 });
+  await page.mouse.up();
+  ({ changes } = await state());
+  assert.equal(changes.length, 3);
+  near(changes[2].timeOffset, changes[1].timeOffset);
+  near(changes[2].endOffset, end + 2000);
+
+  const middle = (changes[2].timeOffset + changes[2].endOffset) / 2;
+  await page.mouse.move(x(middle), rowY);
+  await page.mouse.down();
+  await page.mouse.move(x(middle + 1000), rowY, { steps: 4 });
+  await page.mouse.move(x(middle), rowY, { steps: 4 });
+  await page.mouse.up();
+  assert.deepEqual((await state()).selections, ['r1']);
+  assert.equal(await time(), before);
 
   const stack = page.getByRole('button', { name: timedMarker('2 timeline markers: A') });
   const dialog = page.getByRole('dialog');
@@ -622,7 +861,7 @@ async function ranges(browser) {
   await page.mouse.move(choiceBox.x + choiceBox.width / 2, choiceBox.y + choiceBox.height / 2, { steps: 8 });
   await page.mouse.click(choiceBox.x + choiceBox.width / 2, choiceBox.y + choiceBox.height / 2);
   await dialog.waitFor({ state: 'detached' });
-  assert.deepEqual(await selected(), ['r1', 'b']);
+  assert.deepEqual((await state()).selections, ['r1', 'b']);
   near(await time(), 8000);
 
   await page.locator('#elsewhere').focus();
@@ -631,8 +870,58 @@ async function ranges(browser) {
   await page.keyboard.press('Escape');
   await page.getByRole('tooltip').waitFor({ state: 'detached' });
 
+  // Ranges that meet share a row; each one's end handles sit inside it, so
+  // the first one's end is still there to grab.
+  await page.evaluate(() => {
+    changes.length = 0;
+    setItems([
+      { id: 'meetA', timeOffset: 1000, endOffset: 5000, text: 'Meet A' },
+      { id: 'meetB', timeOffset: 5000, endOffset: 9000, text: 'Meet B' },
+    ]);
+  });
+  const meetA = await page.getByRole('button', { name: timedMarker('Timeline marker: Meet A') }).boundingBox();
+  await page.mouse.move(meetA.x + meetA.width - 2, meetA.y + meetA.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(meetA.x + meetA.width - 2 - (x(1000) - x(0)), meetA.y + meetA.height / 2, { steps: 4 });
+  await page.mouse.up();
+  ({ changes } = await state());
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].id, 'meetA');
+  near(changes[0].endOffset, 4000);
+
+  // Narrow the in-bar handles first, then switch to point handles when the
+  // bar reaches its minimum width. Dragging an end keeps the start time.
+  await page.evaluate(() => {
+    changes.length = 0;
+    setItems([{ id: 'short', timeOffset: 5000, endOffset: 6000, text: 'Short' }]);
+  });
+  const short = page.getByRole('button', { name: timedMarker('Timeline marker: Short') });
+  const shortRange = short.locator('..');
+  const insideEnd = shortRange.locator('.rr-custom-event__edge--end');
+  const outsideEnd = shortRange.locator('.rr-custom-event__stretch--end');
+  await dragHorizontally(page, insideEnd, x(5000) + 16 - x(6000));
+  assert.ok((await insideEnd.boundingBox()).width < 8, 'in-bar handles narrow with the range');
+  assert.equal(await outsideEnd.count(), 0);
+  await dragHorizontally(page, insideEnd, -13);
+  const shrunk = (await state()).changes[1];
+  assert.equal(shrunk.timeOffset, 5000);
+  assert.ok(shrunk.endOffset > shrunk.timeOffset);
+  assert.ok((await short.boundingBox()).width <= 9, 'a tiny range keeps its compact bar');
+  assert.equal(await insideEnd.count(), 0);
+  await short.hover();
+  assert.equal(await short.evaluate((el) => getComputedStyle(el).cursor), 'grab');
+  assert.equal(await outsideEnd.evaluate((el) => getComputedStyle(el).opacity), '1');
+  const rangeBox = await short.boundingBox();
+  assert.ok((await outsideEnd.boundingBox()).x >= rangeBox.x + rangeBox.width - 0.5);
+  await dragHorizontally(page, outsideEnd, x(7000) - x(shrunk.endOffset));
+  const expanded = (await state()).changes[2];
+  assert.equal(expanded.timeOffset, 5000);
+  near(expanded.endOffset, 7000);
+  assert.equal(await insideEnd.count(), 1, 'the wider range uses its in-bar handles again');
+
   await page.evaluate(() => {
     selections.length = 0;
+    changes.length = 0;
     setItems(['A', 'B', 'C', 'D'].map((text, index) => ({
       id: 'o' + text, timeOffset: 1000 + index * 500, endOffset: 8000, text: 'Overlap ' + text,
     })));
@@ -647,12 +936,43 @@ async function ranges(browser) {
     });
   await overlap('D').waitFor();
   for (const text of ['A', 'B', 'C', 'D']) assert.ok(await topmost(text), `${text} is covered`);
+  const firstBox = await overlap('A').boundingBox();
+  const laneBox = await page.locator('.rr-timeline-markers__lane').boundingBox();
+  assert.ok(firstBox.y >= laneBox.y + laneBox.height, 'a range sits above the point markers');
   const dBox = await overlap('D').boundingBox();
   await page.mouse.click(dBox.x + 8, dBox.y + dBox.height / 2);
-  assert.deepEqual(await selected(), ['oD']);
+  assert.deepEqual((await state()).selections, ['oD']);
+  await page.mouse.move(dBox.x + 8, dBox.y + dBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(dBox.x + 8 - x(1000) + x(0), dBox.y + dBox.height / 2, { steps: 4 });
+  await page.mouse.up();
+  ({ changes } = await state());
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].id, 'oD');
+  near(changes[0].timeOffset, 1500);
+
+  // Removing: the pointer moves from a range up to its preview's Remove
+  // button; Delete removes a focused one. Leave the last range's hover
+  // corridor before entering the first range again.
+  await page.mouse.move(0, 0);
+  const remove = page.getByRole('button', { name: 'Remove Timeline marker: Overlap A', exact: true });
+  await overlap('A').hover();
+  await remove.waitFor();
+  const removeBox = await remove.boundingBox();
+  const textBox = await page.getByRole('tooltip').locator('.rr-custom-event__text').boundingBox();
+  assert.ok(removeBox.x >= textBox.x + textBox.width - 1, 'trash can wrapped below the text');
+  assert.ok(removeBox.y < textBox.y + 16, 'trash can is below the first line');
+  await page.mouse.move(removeBox.x + removeBox.width / 2, removeBox.y + removeBox.height / 2, { steps: 8 });
+  await page.mouse.click(removeBox.x + removeBox.width / 2, removeBox.y + removeBox.height / 2);
+  await overlap('A').waitFor({ state: 'detached' });
+  await overlap('B').focus();
+  await page.keyboard.press('Delete');
+  await overlap('B').waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => removals), ['oA', 'oB']);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'slider');
 
   assert.deepEqual(errors, []);
-  console.log('  track click, range click, list dismissal, hover Escape, overlapping rows.');
+  console.log('  lane click and drag, bar click and move, end resize, return-to-start drag, list dismissal, hover Escape, overlapping rows and scrolling, removing.');
   await page.close();
 }
 
@@ -738,6 +1058,7 @@ function rowLayout(panel, match) {
   const tick = part('.rr-custom-event__choice-tick');
   const title = part('strong');
   const text = part('.rr-custom-event__text');
+  const trash = part('.rr-custom-event__remove');
   const pill = part('.rr-custom-event__current');
   const middle = (rect) => rect && (rect.top + rect.bottom) / 2;
   const choice = row.querySelector('.rr-custom-event__choice');
@@ -746,15 +1067,22 @@ function rowLayout(panel, match) {
     tick: tick && Math.round(tick.left - box.left),
     text: Math.round(text.left - box.left),
     underTitle: title ? Math.round(text.top - title.bottom) : null,
+    trashFromEdge: trash ? Math.round(box.right - trash.right) : null,
     pillOffTitle: pill ? Math.abs(middle(pill) - middle(title)) : null,
+    trashOffTitle: trash ? Math.abs(middle(trash) - middle(title)) : null,
     textFromTitle: title ? Math.round(text.left - title.left) : null,
+    pillToTrash: pill && trash ? Math.round(trash.left - pill.right) : null,
     padding: choice ? `${getComputedStyle(choice).paddingTop} ${getComputedStyle(choice).paddingLeft}` : null,
   };
 }
 function assertHeaderLine(layout, where) {
   assert.equal(layout.textFromTitle, 0, `${where}: the text starts ${layout.textFromTitle}px from the title`);
+  if (layout.trashOffTitle !== null)
+    assert.ok(layout.trashOffTitle <= 1, `${where}: the trash can is ${layout.trashOffTitle}px off the title line`);
   if (layout.pillOffTitle !== null)
     assert.ok(layout.pillOffTitle <= 1, `${where}: the Current pill is ${layout.pillOffTitle}px off the title line`);
+  if (layout.pillToTrash !== null)
+    assert.ok(Math.abs(layout.pillToTrash - 6) <= 1, `${where}: the pill is ${layout.pillToTrash}px from the trash can`);
 }
 function layoutOf(locator, match) {
   return locator.evaluate(new Function('panel', 'match', `return (${rowLayout})(panel, match)`), match);
@@ -800,10 +1128,12 @@ async function previews(browser, path) {
     const inner = listPanel.getBoundingClientRect().right - parseFloat(getComputedStyle(listPanel).paddingRight);
     return [...listPanel.querySelectorAll('.rr-custom-event__row')].map((row) => {
       const box = row.getBoundingClientRect();
+      const trash = row.querySelector('.rr-custom-event__remove').getBoundingClientRect();
       return {
         inset: Math.round(row.querySelector('.rr-custom-event__choice-tick').getBoundingClientRect().left - listPanel.getBoundingClientRect().left),
         current: row.querySelector('[aria-current="true"]') !== null,
         spans: Math.abs(box.right - inner) <= 1,
+        trashInside: trash.left >= box.left && trash.right <= box.right && trash.top >= box.top && trash.bottom <= box.bottom,
         rowFill: getComputedStyle(row).backgroundColor,
         choiceFill: getComputedStyle(row.querySelector('.rr-custom-event__choice')).backgroundColor,
       };
@@ -812,6 +1142,7 @@ async function previews(browser, path) {
   assert.equal(layout.length, 2);
   for (const row of layout) {
     assert.ok(row.spans, `${path}: a list row stops short of the list's edge`);
+    assert.ok(row.trashInside, `${path}: a row's trash can sits outside the row`);
     assert.equal(row.inset, 12, `${path}: a list row starts ${row.inset}px in`);
   }
   const current = layout.find((row) => row.current);
@@ -822,9 +1153,9 @@ async function previews(browser, path) {
   assert.equal(await listPanel.getAttribute('aria-label'), '2 timeline markers');
   const inStack = await layoutOf(listPanel, 'Step 2');
   assertHeaderLine(inStack, `${path}: Step 2 in the stack`);
-  assert.notEqual(inStack.pillOffTitle, null, `${path}: Step 2 shows no Current pill`);
+  assert.notEqual(inStack.pillToTrash, null, `${path}: Step 2 shows no Current pill beside its trash can`);
   assertHeaderLine(await layoutOf(listPanel, 'Step 1'), `${path}: Step 1 in the stack`);
-  await page.evaluate(() => player.setTimelineMarkers(items.filter((item) => item.id !== 's1')));
+  await page.getByLabel('Remove Step 1: Clicks the name field').click();
   await page.mouse.move(0, 0);
   await listPanel.waitFor({ state: 'detached' });
   await page.getByLabel(timedMarker('Step 2: Saves the profile')).hover();
@@ -945,8 +1276,14 @@ async function chapters(browser) {
   assert.equal(await current.getAttribute('aria-label'), 'Chapters, current: Checkout');
   await page.mouse.click(track.x + track.width * 0.2, track.y + track.height / 2);
   await page.waitForFunction(() => document.querySelector('.rr-toolbar button[aria-label^="Chapters"]').getAttribute('aria-label') === 'Chapters, current: Browse');
+  await current.click();
+  const checkout = page.locator('.rr-chapter', { hasText: 'Checkout' });
+  await checkout.focus();
+  await page.keyboard.press('Delete');
+  await checkout.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => removals), ['c2']);
   assert.deepEqual(errors, []);
-  console.log('  chapters: segments on the track, the current one in the toolbar, and its list.');
+  console.log('  chapters: segments on the track, the current one in the toolbar, its list, Delete.');
   await chapterTheme(browser, '/chapters');
   await chapterTheme(browser, '/chapters-dark');
   await stackCountTheme(browser);
@@ -957,6 +1294,6 @@ async function chapters(browser) {
   await previews(browser, '/previews-dark');
   await placements(browser, '/placements');
   await placements(browser, '/placements-dark');
-  console.log('  previews fit their content; list rows match single previews, on light and dark.');
+  console.log('  previews fit their content; list rows hold their trash can, on light and dark.');
   await page.close();
 }

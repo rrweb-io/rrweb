@@ -1355,7 +1355,9 @@ describe('player transport', () => {
           seekPreview: true,
           markers: {
             items: [{ id: 'host', timeOffset: 1000, text: 'Host note' }],
+            onMarkerChange: () => {},
           },
+          selection: { onCreate: () => {} },
         },
       },
     });
@@ -1367,6 +1369,7 @@ describe('player transport', () => {
     expect(
       target.querySelector('[aria-label^="Timeline marker: Host note. "]'),
     ).not.toBeNull();
+    expect(target.querySelector('.rr-timeline-markers__lane')).not.toBeNull();
     player.$set({ features: undefined });
     await tick();
     expect(
@@ -1377,6 +1380,7 @@ describe('player transport', () => {
     expect(target.querySelector('[aria-label="Download"]')).toBeNull();
     expect(target.querySelector('.rr-inactive-period')).toBeNull();
     expect(target.querySelector('.rr-progress--preview')).toBeNull();
+    expect(target.querySelector('.rr-timeline-markers__lane')).toBeNull();
   });
 
   it('leaves keys alone for an input in the closed root of a tabbable div', async () => {

@@ -1,4 +1,5 @@
 import type { markers } from './markers';
+import type { markerEditing } from './marker-editing';
 import type PlayerToolbar from './components/PlayerToolbar.svelte';
 import type { eventWithTime } from '@rrweb/types';
 import type { Replayer, playerConfig } from '@rrweb/replay';
@@ -15,13 +16,19 @@ import type {
 export type {
   TimelineMarker,
   TimelineMarkerKind,
+  TimelineMarkerRemoval,
   TimelineMarkerSelection,
+  TimelineMarkerChange,
+  TimelineSelection,
+  TimelineSelectionTrack,
 } from './features';
 
 export type PlayerModules = {
   toolbar?: typeof PlayerToolbar;
   /** Timeline markers. */
   markers?: typeof markers;
+  /** Viewer edits of timeline markers, and selection. */
+  markerEditing?: typeof markerEditing;
 };
 
 export type RRwebPlayerOptions = {

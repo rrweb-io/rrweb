@@ -2,7 +2,7 @@ import type { TimelineMarker } from './features';
 import { formatTime } from './utils';
 
 export type DisplayTimelineMarker = Readonly<TimelineMarker> & {
-  source: 'recorded' | 'external';
+  source: 'recorded' | 'external' | 'selection';
   display?: 'tick' | 'dot' | 'chapter';
   placement?: 'below' | 'track' | 'above' | 'ranges';
 };
@@ -50,10 +50,15 @@ export function copyTimelineMarkers(
       typeof marker.text !== 'string' ||
       (marker.label !== undefined && typeof marker.label !== 'string') ||
       (marker.color !== undefined && typeof marker.color !== 'string') ||
+      (marker.movable !== undefined && typeof marker.movable !== 'boolean') ||
+      (marker.removable !== undefined &&
+        typeof marker.removable !== 'boolean') ||
+      (marker.renamable !== undefined &&
+        typeof marker.renamable !== 'boolean') ||
       (marker.kind !== undefined && typeof marker.kind !== 'string')
     )
       throw new TypeError(
-        'Timeline markers require unique nonempty IDs, finite nonnegative timeOffset, an endOffset after it if any, string text, and string label/color/kind if any.',
+        'Timeline markers require unique nonempty IDs, finite nonnegative timeOffset, an endOffset after it if any, string text, string label/color/kind if any, and boolean movable, removable and renamable if any.',
       );
     ids.add(marker.id);
     return {
@@ -63,6 +68,9 @@ export function copyTimelineMarkers(
       text: marker.text,
       label: marker.label,
       color: marker.color,
+      movable: marker.movable,
+      removable: marker.removable,
+      renamable: marker.renamable,
       kind: marker.kind,
     };
   });
@@ -211,3 +219,26 @@ export function textOn(
     ? 'dark'
     : 'light';
 }
+
+export type EditPermissions = { external: boolean; selection: boolean };
+export const allowsEdit = (
+  marker: DisplayTimelineMarker,
+  permissions: EditPermissions,
+) => marker.source !== 'recorded' && permissions[marker.source];
+export const canMove = (
+  marker: DisplayTimelineMarker,
+  permissions: EditPermissions,
+) => allowsEdit(marker, permissions) && marker.movable !== false;
+export const canRemove = (
+  marker: DisplayTimelineMarker,
+  permissions: EditPermissions,
+) => allowsEdit(marker, permissions) && marker.removable !== false;
+export const canRename = (
+  marker: DisplayTimelineMarker,
+  permissions: EditPermissions,
+) => allowsEdit(marker, permissions) && marker.renamable !== false;
+/** The keys a focused marker takes: Delete removes it, F2 renames it. */
+export const shortcutsOf = (removable: boolean, renamable: boolean) =>
+  [removable ? 'Delete' : '', renamable ? 'F2' : '']
+    .filter(Boolean)
+    .join(' ') || undefined;

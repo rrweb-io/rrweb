@@ -14,6 +14,7 @@ const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 const entries = {
   toolbar: 'toolbar',
   markers: 'markers',
+  markerEditing: 'marker-editing',
   zoom: 'zoom',
 };
 const supported = Object.keys(entries).filter(
@@ -85,7 +86,12 @@ window.featuresFor = ({ flags, download }) => ({
   download,
   zoom: flags.includes('zoom') ? {} : undefined,
   timeline: {
-    markers: flags.includes('markers') ? { items: [] } : undefined,
+    markers: flags.includes('markers')
+      ? {
+          items: [],
+          ...(flags.includes('markerEditing') ? { onRemove() {} } : {}),
+        }
+      : undefined,
     seekPreview: true,
     compressInactive: true,
   },
@@ -155,9 +161,11 @@ async function verify(browser, available) {
     const slider = replay.getByRole('slider', { name: 'Playback position' });
 
     for (const config of configs) {
-      const required = config.download
-        ? [...config.flags, 'toolbar']
-        : config.flags;
+      // Editing asks for its import only alongside markers.
+      const requested = config.flags.filter(
+        (key) => key !== 'markerEditing' || config.flags.includes('markers'),
+      );
+      const required = config.download ? [...requested, 'toolbar'] : requested;
       const missing = required.filter((key) => !available.includes(key));
       const context = `installed=${available.join(
         ',',
@@ -352,20 +360,55 @@ async function verify(browser, available) {
       await page.evaluate(() => player.$destroy());
     }
 
-    const hasMarkers = await page.evaluate((flags) => {
+    const hasTracks = await page.evaluate((flags) => {
       window.player = mount();
-      if (!flags.includes('markers')) return false;
-      update(featuresFor({ flags }));
+      if (!flags.includes('markers') || !flags.includes('markerEditing'))
+        return false;
+      window.created = [];
+      const features = featuresFor({ flags });
+      features.timeline.selectionTracks = [
+        {
+          id: 'errors',
+          label: 'Errors',
+          items: [{ id: 'error', text: 'Checkout failed', timeOffset: 5500 }],
+        },
+        {
+          id: 'notes',
+          label: 'Notes',
+          onCreate: (selection) => created.push(selection),
+        },
+      ];
+      update(features);
       player.setTimelineMarkers([
         { id: 'external', text: 'Host marker', timeOffset: 7000 },
       ]);
       return true;
     }, available);
-    if (hasMarkers) {
+    if (hasTracks) {
+      assert.deepEqual(
+        await replay.locator('.rr-timeline__selection-label').allTextContents(),
+        ['Errors', 'Notes'],
+      );
+      await replay.getByRole('button', { name: /Checkout failed/ }).click();
+      assert.equal(
+        await page.evaluate(() => player.getReplayer().getCurrentTime()),
+        5500,
+      );
       await replay.getByRole('button', { name: /Host marker/ }).click();
       assert.equal(
         await page.evaluate(() => player.getReplayer().getCurrentTime()),
         7000,
+      );
+      const notes = replay.locator(
+        '[data-rr-selection-track="notes"] .rr-timeline-markers__rows-content',
+      );
+      await notes.click({ position: { x: 120, y: 7 } });
+      assert.equal(await page.evaluate(() => created.length), 1);
+      const scrubber = await slider.boundingBox();
+      const lane = await notes.boundingBox();
+      assert.ok(
+        Math.abs(scrubber.x - lane.x) < 1 &&
+          Math.abs(scrubber.width - lane.width) < 1,
       );
     }
     await page.evaluate(() => player.$destroy());
@@ -389,7 +432,9 @@ async function verify(browser, available) {
           '2',
       );
     }
-    for (const name of available) {
+    // Editing asks for its import only alongside markers, which the
+    // configurations above cover.
+    for (const name of available.filter((key) => key !== 'markerEditing')) {
       const error = await page.evaluate((flag) => {
         try {
           other.$set({ features: featuresFor({ flags: [flag] }) });
@@ -428,6 +473,7 @@ async function verify(browser, available) {
     const implementation = {
       toolbar: 'PlayerToolbar.svelte',
       markers: 'TimelineMarkers.svelte',
+      markerEditing: 'MarkerGestures.svelte',
       zoom: 'cursor-camera.ts',
     };
     for (const name of supported) {

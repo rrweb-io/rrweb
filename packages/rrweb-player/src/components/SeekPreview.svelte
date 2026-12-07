@@ -8,6 +8,8 @@
   export let time: number;
   /** Where that time sits on the timeline, from 0 to 1. */
   export let position: number;
+  /** How far the line runs below the track, as a CSS length. */
+  export let below = '10px';
   export let title: PreviewTitle = { kind: 'none' };
   $: titleText = title.kind === 'chapter' && title.text ? title.text : '';
   export let showTime = true;
@@ -56,6 +58,7 @@
   class="rr-seek-preview"
   aria-hidden="true"
   style:left={`${100 * position}%`}
+  style:bottom={`calc(-1 * (${below}))`}
 >
   {#if showTime || titleText}
     <span
@@ -74,7 +77,6 @@
   .rr-seek-preview {
     position: absolute;
     top: -10px;
-    bottom: -10px;
     width: 0;
     pointer-events: none;
     z-index: 3;
