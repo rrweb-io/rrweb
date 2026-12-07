@@ -458,6 +458,8 @@
   .rr-player.rr-player--toolbar {
     container-type: inline-size;
     --rr-surface: var(--rrweb-player-surface, #fff);
+    /* Panels and popups over the replay, which may be translucent. */
+    --rr-overlay: var(--rrweb-player-overlay, var(--rr-surface));
     --rr-text: var(--rrweb-player-text, #11103e);
     --rr-accent: var(--rrweb-player-accent, #4950f6);
     --rr-focus: var(--rrweb-player-focus-ring, var(--rr-accent));
@@ -465,7 +467,7 @@
     --rr-track: color-mix(in srgb, var(--rr-text) 16%, var(--rr-surface));
     --rr-line: color-mix(in srgb, var(--rr-text) 22%, var(--rr-surface));
     --rr-muted: color-mix(in srgb, var(--rr-text) 68%, var(--rr-surface));
-    --rr-accent-soft: color-mix(in srgb, var(--rr-accent) 28%, var(--rr-surface));
+    --rr-accent-soft: var(--rrweb-player-control-selected, color-mix(in srgb, var(--rr-accent) 28%, var(--rr-surface)));
     background: var(--rr-surface);
     color: var(--rr-text);
   }
@@ -473,6 +475,10 @@
      white canvas; only the letterbox around it takes the surface color. */
   .rr-player--toolbar :global(.replayer-wrapper) {
     background: #fff;
+  }
+  /* Unset, the frame stays clear and the player's surface shows through. */
+  .rr-player--toolbar .rr-player__frame {
+    background: var(--rrweb-player-letterbox, transparent);
   }
 
   .rr-player__viewport {
@@ -655,6 +661,7 @@
       bind:showCaptions
       {showController}
       {autoPlay}
+      {speed}
       {speedOption}
       {skipInactive}
       {tags}
