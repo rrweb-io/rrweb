@@ -26,7 +26,7 @@ clear and has sufficient instructions to be able to reproduce the issue.
 
 ## Run locally
 
-- Install dependencies: `yarn`
+- Install dependencies and set up the Prettier pre-commit hook: `yarn install`
 - Build all packages: (in `/`) `yarn build:all` or `yarn dev`
 - Run recorder on a website: (in `/packages/rrweb`) `yarn repl`
 - Run a cobrowsing/mirroring session locally: (in `/packages/rrweb`) `yarn live-stream`
@@ -36,6 +36,14 @@ clear and has sufficient instructions to be able to reproduce the issue.
 - Rewrite files with prettier: `yarn format` or `yarn format:head`
 
 ## Coding style
+
+The pre-commit hook checks the staged contents of TypeScript (`.ts`) and Markdown
+(`.md`) files. If a file fails the check, format it with
+`yarn prettier --write <file>` and stage the formatting changes before committing.
+
+If you installed with `--ignore-scripts`, run `yarn run postinstall` to set up
+the hook. If you already have custom Git hooks, add `.githooks/pre-commit` to
+your existing pre-commit hook.
 
 See [documentation](docs/development/coding-style.md)
 
