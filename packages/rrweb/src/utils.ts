@@ -12,8 +12,9 @@ import type {
 } from '@rrweb/types';
 import type { Mirror, SlimDOMOptions } from 'rrweb-snapshot';
 import { isShadowRoot, IGNORED_NODE, classMatchesRegex } from 'rrweb-snapshot';
-import { RRNode, RRIFrameElement, BaseRRNode } from 'rrdom';
+import type { RRNode, RRIFrameElement } from 'rrdom';
 import dom from '@rrweb/utils';
+export { nowTimestamp } from '@rrweb/utils';
 
 export function on(
   type: string,
@@ -126,15 +127,6 @@ export function hookSetter<T>(
   );
   return () => hookSetter(target, key, original || {}, true);
 }
-
-// guard against old third party libraries which redefine Date.now
-let nowTimestamp = Date.now;
-
-if (!(/*@__PURE__*/ /[1-9][0-9]{12}/.test(Date.now().toString()))) {
-  // they have already redefined it! use a fallback
-  nowTimestamp = () => new Date().getTime();
-}
-export { nowTimestamp };
 
 export function getWindowScroll(win: Window) {
   const doc = win.document;
@@ -410,28 +402,44 @@ export function getBaseDimension(
   };
 }
 
+// Currently used on both record and replay side; should we separate into two functions?
+// e.g. `n instanceof BaseRRNode` is avoided so the recorder bundle doesn't pull in rrdom
 export function hasShadowRoot<T extends Node | RRNode>(
   n: T,
 ): n is T & { shadowRoot: ShadowRoot } {
   if (!n) return false;
-  if (n instanceof BaseRRNode && 'shadowRoot' in n) {
+  if ('RRNodeType' in n && 'shadowRoot' in n) {
     return Boolean(n.shadowRoot);
   }
   return Boolean(dom.shadowRoot(n as unknown as Element));
 }
 
+/**
+ * Traverses a CSSRuleList to find a nested rule at the given position.
+ *
+ * Returns null instead of throwing if the rule doesn't exist. This is important
+ * because during replay:
+ * - StyleDeclaration events may reference rules added dynamically that don't
+ *   exist yet due to timing/ordering issues
+ * - StyleSheetRule events that create rules may not have been processed yet
+ * - Constructed/adopted stylesheets may not be fully synchronized
+ *
+ * @param rules - The CSSRuleList to traverse
+ * @param position - Array of indices, e.g., [0, 1, 0] for rules[0].cssRules[1].cssRules[0]
+ * @returns The nested rule, or null if not found
+ */
 export function getNestedRule(
   rules: CSSRuleList,
   position: number[],
-): CSSGroupingRule {
-  const rule = rules[position[0]] as CSSGroupingRule;
+): CSSGroupingRule | null {
+  const rule = rules?.[position[0]] as CSSGroupingRule | null;
+  if (!rule) {
+    return null;
+  }
   if (position.length === 1) {
     return rule;
   } else {
-    return getNestedRule(
-      (rule.cssRules[position[1]] as CSSGroupingRule).cssRules,
-      position.slice(2),
-    );
+    return getNestedRule(rule.cssRules, position.slice(1));
   }
 }
 
@@ -464,7 +472,6 @@ export function uniqueTextMutations(mutations: textMutation[]): textMutation[] {
 export class StyleSheetMirror {
   private id = 1;
   private styleIDMap = new WeakMap<CSSStyleSheet, number>();
-  private idStyleMap = new Map<number, CSSStyleSheet>();
 
   getId(stylesheet: CSSStyleSheet): number {
     return this.styleIDMap.get(stylesheet) ?? -1;
@@ -484,17 +491,11 @@ export class StyleSheetMirror {
       newId = this.id++;
     } else newId = id;
     this.styleIDMap.set(stylesheet, newId);
-    this.idStyleMap.set(newId, stylesheet);
     return newId;
-  }
-
-  getStyle(id: number): CSSStyleSheet | null {
-    return this.idStyleMap.get(id) || null;
   }
 
   reset(): void {
     this.styleIDMap = new WeakMap();
-    this.idStyleMap = new Map();
     this.id = 1;
   }
 
@@ -532,14 +533,14 @@ export function getRootShadowHost(n: Node): Node {
 }
 
 export function shadowHostInDom(n: Node): boolean {
-  const doc = n.ownerDocument;
+  const doc = dom.ownerDocument(n);
   if (!doc) return false;
   const shadowHost = getRootShadowHost(n);
   return dom.contains(doc, shadowHost);
 }
 
 export function inDom(n: Node): boolean {
-  const doc = n.ownerDocument;
+  const doc = dom.ownerDocument(n);
   if (!doc) return false;
   return dom.contains(doc, n) || shadowHostInDom(n);
 }

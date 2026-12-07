@@ -25,9 +25,17 @@ import StyleSheetTextMutation from './events/style-sheet-text-mutation';
 import canvasInIframe from './events/canvas-in-iframe';
 import adoptedStyleSheet from './events/adopted-style-sheet';
 import adoptedStyleSheetModification from './events/adopted-style-sheet-modification';
+import {
+  emptyReplaceSyncEvents,
+  emptyReplaceEvents,
+} from './events/adopted-style-sheet-empty-replace';
+import nestedStyleDeclarationEvents from './events/nested-style-declaration';
+import styleDeclarationMissingRuleEvents from './events/style-declaration-missing-rule';
 import documentReplacementEvents from './events/document-replacement';
 import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
+import removeNodeEvents from './events/remove-node';
+import autocompleteMutationEvents from './events/autocomplete-mutation';
 import { ReplayerEvents } from '@rrweb/types';
 
 interface ISuite {
@@ -80,6 +88,147 @@ describe('replayer', function () {
       startTime: events[0].timestamp,
       endTime: events[events.length - 1].timestamp,
       totalTime: events[events.length - 1].timestamp - events[0].timestamp,
+    });
+  });
+
+  it('creates a replay iframe with the supported sandbox policy', async () => {
+    const sandbox = await page.evaluate(`
+      const { Replayer } = rrweb;
+      const replayer = new Replayer(events);
+      replayer.iframe.getAttribute('sandbox');
+    `);
+
+    expect(sandbox).toBe('allow-same-origin');
+  });
+
+  it('keeps UNSAFE_replayCanvas explicit by using an unprotected sandbox policy', async () => {
+    const sandbox = await page.evaluate(`
+      const { Replayer } = rrweb;
+      const replayer = new Replayer(events, { UNSAFE_replayCanvas: true });
+      replayer.iframe.getAttribute('sandbox');
+    `);
+
+    expect(sandbox).toBe('allow-same-origin allow-scripts');
+  });
+
+  it('can rebuild the first full snapshot with the default sandbox policy', async () => {
+    const rebuiltSnapshotContent = await page.evaluate(`
+      (async () => {
+        const { Replayer, ReplayerEvents } = rrweb;
+        const replayer = new Replayer(events);
+
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(new Error('Timed out waiting for full snapshot rebuild')),
+            1000,
+          );
+          replayer.on(ReplayerEvents.FullsnapshotRebuilded, () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+          replayer.play(0);
+        });
+
+        const doc = replayer.iframe.contentDocument;
+        return {
+          sandbox: replayer.iframe.getAttribute('sandbox'),
+          htmlTag: doc.documentElement.localName,
+          headTag: doc.head.localName,
+          headChildElementCount: doc.head.childElementCount,
+          bodyTag: doc.body.localName,
+          bodyChildElementCount: doc.body.childElementCount,
+          bodyText: doc.body.textContent,
+        };
+      })();
+    `);
+
+    expect(rebuiltSnapshotContent).toEqual({
+      sandbox: 'allow-same-origin',
+      htmlTag: 'html',
+      headTag: 'head',
+      headChildElementCount: 0,
+      bodyTag: 'body',
+      bodyChildElementCount: 0,
+      bodyText: '',
+    });
+  });
+
+  it('can rebuild the first full snapshot when UNSAFE_replayCanvas is enabled', async () => {
+    const rebuiltSnapshotContent = await page.evaluate(`
+      (async () => {
+        const { Replayer, ReplayerEvents } = rrweb;
+        const replayer = new Replayer(events, { UNSAFE_replayCanvas: true });
+
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(new Error('Timed out waiting for full snapshot rebuild')),
+            1000,
+          );
+          replayer.on(ReplayerEvents.FullsnapshotRebuilded, () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+          replayer.play(0);
+        });
+
+        const doc = replayer.iframe.contentDocument;
+        return {
+          htmlTag: doc.documentElement.localName,
+          headTag: doc.head.localName,
+          headChildElementCount: doc.head.childElementCount,
+          bodyTag: doc.body.localName,
+          bodyChildElementCount: doc.body.childElementCount,
+          bodyText: doc.body.textContent,
+        };
+      })();
+    `);
+
+    expect(rebuiltSnapshotContent).toEqual({
+      htmlTag: 'html',
+      headTag: 'head',
+      headChildElementCount: 0,
+      bodyTag: 'body',
+      bodyChildElementCount: 0,
+      bodyText: '',
+    });
+  });
+
+  it('can rebuild a UNSAFE_replayCanvas iframe after setConfig disables the option', async () => {
+    const rebuiltSnapshotContent = await page.evaluate(`
+      (async () => {
+        const { Replayer, ReplayerEvents } = rrweb;
+        const replayer = new Replayer(events, { UNSAFE_replayCanvas: true });
+        replayer.setConfig({ UNSAFE_replayCanvas: false });
+
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(new Error('Timed out waiting for full snapshot rebuild')),
+            1000,
+          );
+          replayer.on(ReplayerEvents.FullsnapshotRebuilded, () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+          replayer.play(0);
+        });
+
+        const doc = replayer.iframe.contentDocument;
+        return {
+          sandbox: replayer.iframe.getAttribute('sandbox'),
+          htmlTag: doc.documentElement.localName,
+          headTag: doc.head.localName,
+          bodyTag: doc.body.localName,
+          bodyText: doc.body.textContent,
+        };
+      })();
+    `);
+
+    expect(rebuiltSnapshotContent).toEqual({
+      sandbox: 'allow-same-origin allow-scripts',
+      htmlTag: 'html',
+      headTag: 'head',
+      bodyTag: 'body',
+      bodyText: '',
     });
   });
 
@@ -158,6 +307,38 @@ describe('replayer', function () {
     expect(actionLength).toEqual(0);
     expect(currentTime).toEqual(2500);
     expect(currentState).toEqual('paused');
+  });
+
+  [true, false].forEach((useVirtualDom) => {
+    it(`keeps autocomplete off on replayed fields (virtual dom: ${useVirtualDom})`, async () => {
+      await page.evaluate(`
+        events = ${JSON.stringify(autocompleteMutationEvents)};
+        const { Replayer } = rrweb;
+        var replayer = new Replayer(events, { useVirtualDom: ${useVirtualDom} });
+      `);
+      const replayAt = (time: number) =>
+        page.evaluate(`
+          replayer.pause(${time});
+          [...replayer.iframe.contentDocument.querySelectorAll('form, input, textarea')]
+            .map((el) => [el.localName, el.getAttribute('autocomplete'), el.title]);
+        `);
+
+      expect(await replayAt(150)).toEqual([
+        ['form', 'off', ''], // present in fixture
+        ['input', 'off', ''], // artificially set by rebuild.ts
+        ['textarea', 'off', ''], // artificially set by rebuild.ts
+      ]);
+      expect(await replayAt(250)).toEqual([
+        ['form', 'on', ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
+      expect(await replayAt(350)).toEqual([
+        ['form', null, ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
+    });
   });
 
   it('can fast forward past StyleSheetRule changes on virtual elements', async () => {
@@ -582,6 +763,19 @@ describe('replayer', function () {
         (element) => window.getComputedStyle(element).display,
       ),
     ).toEqual('none');
+    expect(
+      await iframeOneDocument!.$eval('style', (style) =>
+        Array.from((style as HTMLStyleElement).sheet!.cssRules)
+          .map((rule) => rule.cssText)
+          .join(' '),
+      ),
+    ).toContain('html { text-size-adjust: 100%; }');
+    expect(
+      await iframeOneDocument!.$eval(
+        'html',
+        (html) => html.firstElementChild?.tagName,
+      ),
+    ).toBe('STYLE');
 
     // add 'iframe two' and 'iframe three' at 1000
     await page.evaluate('replayer.play(0);');
@@ -755,8 +949,8 @@ describe('replayer', function () {
     expect(status).toEqual('live');
   });
 
-  it("shouldn't trigger ReplayerEvents.Finish in live mode", async () => {
-    const status = await page.evaluate((FinishState) => {
+  it("shouldn't finish in live mode", async () => {
+    const { status, timeProgress } = await page.evaluate((FinishState) => {
       return new Promise((resolve) => {
         const win = window as IWindow;
         let triggeredFinish = false;
@@ -770,12 +964,21 @@ describe('replayer', function () {
         replayer.startLive();
         replayer.addEvent(win.events[0]);
         requestAnimationFrame(() => {
-          resolve(triggeredFinish);
+          const afterLastEventTime = replayer.getCurrentTime();
+          requestAnimationFrame(() => {
+            const aff = replayer.getCurrentTime();
+            const timeProgress = aff - afterLastEventTime;
+            resolve({
+              status: triggeredFinish,
+              timeProgress,
+            });
+          });
         });
       });
     }, ReplayerEvents.Finish);
 
     expect(status).toEqual(false);
+    expect(timeProgress).toBeGreaterThan(0);
   });
 
   it('replays same timestamp events in correct order', async () => {
@@ -1064,6 +1267,188 @@ describe('replayer', function () {
     await check600ms();
   });
 
+  it('can clear adopted stylesheets with empty replaceSync', async () => {
+    await page.evaluate(`
+      events = ${JSON.stringify(emptyReplaceSyncEvents)};
+
+      const { Replayer } = rrweb;
+      var replayer = new Replayer(events, { showDebug: true });
+      replayer.pause(0);
+    `);
+
+    const iframe = await page.$('iframe');
+    const contentDocument = await iframe!.contentFrame()!;
+
+    // At 250ms, stylesheet should have rules
+    await page.evaluate('replayer.pause(250);');
+    expect(
+      await contentDocument!.evaluate(
+        () =>
+          document.adoptedStyleSheets.length === 1 &&
+          document.adoptedStyleSheets[0].cssRules.length === 1,
+      ),
+    ).toBeTruthy();
+
+    // At 350ms, stylesheet should be empty after replaceSync('')
+    await page.evaluate('replayer.pause(350);');
+    expect(
+      await contentDocument!.evaluate(
+        () =>
+          document.adoptedStyleSheets.length === 1 &&
+          document.adoptedStyleSheets[0].cssRules.length === 0,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('can clear adopted stylesheets with empty replace', async () => {
+    await page.evaluate(`
+    events = ${JSON.stringify(emptyReplaceEvents)};
+    const { Replayer } = rrweb;
+    var replayer = new Replayer(events, { showDebug: true });
+    replayer.pause(0);
+    `);
+
+    const iframe = await page.$('iframe');
+    const contentDocument = await iframe!.contentFrame()!;
+
+    // At 250ms, stylesheet should have rules
+    await page.evaluate('replayer.pause(250);');
+    expect(
+      await contentDocument!.evaluate(
+        () =>
+          document.adoptedStyleSheets.length === 1 &&
+          document.adoptedStyleSheets[0].cssRules.length === 1,
+      ),
+    ).toBeTruthy();
+
+    // At 350ms, stylesheet should be empty after replace('')
+    await page.evaluate('replayer.pause(350);');
+    await contentDocument!.waitForFunction(
+      () =>
+        document.adoptedStyleSheets.length === 1 &&
+        document.adoptedStyleSheets[0].cssRules.length === 0,
+    );
+  });
+
+  it('can replay StyleDeclaration events on nested CSS rules inside @media', async () => {
+    await page.evaluate(`
+      events = ${JSON.stringify(nestedStyleDeclarationEvents)};
+      const { Replayer } = rrweb;
+      var replayer = new Replayer(events, { showDebug: true });
+      replayer.pause(0);
+    `);
+    // At 250ms, setProperty on [0, 0] should change background-color to red
+    const bgColorAfterSet = await page.evaluate(`
+      replayer.pause(250);
+      const doc1 = replayer.iframe.contentDocument;
+      const styleElement1 = doc1.querySelector('head style');
+      const sheet1 = styleElement1?.sheet;
+      if (!sheet1 || sheet1.cssRules.length === 0) 'no sheet';
+      const mediaRule1 = sheet1.cssRules[0];
+      if (!mediaRule1 || !mediaRule1.cssRules) 'no media rule';
+      const nestedRule1 = mediaRule1.cssRules[0];
+      nestedRule1?.style?.backgroundColor || 'no bg color';
+    `);
+    expect(bgColorAfterSet).toBe('red');
+
+    // At 350ms, setProperty on [0, 1] should add font-weight: bold
+    const fontWeightAfterSet = await page.evaluate(`
+      replayer.pause(350);
+      const doc2 = replayer.iframe.contentDocument;
+      const styleElement2 = doc2.querySelector('head style');
+      const sheet2 = styleElement2?.sheet;
+      if (!sheet2) 'no sheet';
+      const mediaRule2 = sheet2.cssRules[0];
+      const secondRule2 = mediaRule2?.cssRules?.[1];
+      secondRule2?.style?.fontWeight || 'no font weight';
+    `);
+    expect(fontWeightAfterSet).toBe('bold');
+
+    // At 450ms, removeProperty on [0, 0] should remove width
+    const widthAfterRemove = await page.evaluate(`
+      replayer.pause(450);
+      const doc3 = replayer.iframe.contentDocument;
+      const styleElement3 = doc3.querySelector('head style');
+      const sheet3 = styleElement3?.sheet;
+      if (!sheet3) 'has width';
+      const mediaRule3 = sheet3.cssRules[0];
+      const nestedRule3 = mediaRule3?.cssRules?.[0];
+      nestedRule3?.style?.width || '';
+    `);
+    expect(widthAfterRemove).toBe('');
+
+    // At 550ms, setProperty on deeply nested [1, 0, 0] should change background-color to purple
+    const deepBgColorAfterSet = await page.evaluate(`
+      replayer.pause(550);
+      const doc4 = replayer.iframe.contentDocument;
+      const styleElement4 = doc4.querySelector('head style');
+      const sheet4 = styleElement4?.sheet;
+      if (!sheet4 || sheet4.cssRules.length < 2) 'no sheet';
+      const supportsRule4 = sheet4.cssRules[1];
+      const mediaRule4 = supportsRule4?.cssRules?.[0];
+      const deepRule4 = mediaRule4?.cssRules?.[0];
+      deepRule4?.style?.backgroundColor || 'no bg color';
+    `);
+    expect(deepBgColorAfterSet).toBe('purple');
+
+    // At 650ms, removeProperty on [1, 0, 0] should remove background-color
+    const deepBgColorAfterRemove = await page.evaluate(`
+      replayer.pause(650);
+      const doc5 = replayer.iframe.contentDocument;
+      const styleElement5 = doc5.querySelector('head style');
+      const sheet5 = styleElement5?.sheet;
+      if (!sheet5 || sheet5.cssRules.length < 2) 'has bg';
+      const supportsRule5 = sheet5.cssRules[1];
+      const mediaRule5 = supportsRule5?.cssRules?.[0];
+      const deepRule5 = mediaRule5?.cssRules?.[0];
+      deepRule5?.style?.backgroundColor || '';
+    `);
+    expect(deepBgColorAfterRemove).toBe('');
+  });
+
+  it('should not crash when StyleDeclaration references non-existent rules', async () => {
+    /**
+     * This test verifies that the replayer gracefully handles StyleDeclaration
+     * events that reference rules which don't exist in the stylesheet.
+     *
+     * This can happen due to:
+     * - Timing issues where StyleDeclaration arrives before StyleSheetRule
+     * - Dynamic stylesheets that aren't fully synchronized
+     * - Event ordering issues during recording
+     *
+     * The replayer should silently skip these instead of crashing.
+     */
+    await page.evaluate(
+      `events = ${JSON.stringify(styleDeclarationMissingRuleEvents)}`,
+    );
+
+    // Should not throw any errors
+    const result = await page.evaluate(`
+      try {
+        const { Replayer } = rrweb;
+        const replayer = new Replayer(events, { showDebug: true });
+        replayer.pause(500); // After all StyleDeclaration events
+        'success';
+      } catch (e) {
+        'error: ' + e.message;
+      }
+    `);
+    expect(result).toBe('success');
+
+    // Verify the existing rule still works (wasn't corrupted)
+    const existingRuleColor = await page.evaluate(`
+      const { Replayer } = rrweb;
+      const replayer = new Replayer(events);
+      replayer.pause(500);
+      const doc = replayer.iframe.contentDocument;
+      const style = doc.querySelector('head style');
+      const sheet = style?.sheet;
+      const rule = sheet?.cssRules?.[0];
+      rule?.style?.color || 'no color';
+    `);
+    expect(existingRuleColor).toBe('blue');
+  });
+
   it('should replay document replacement events without warnings or errors', async () => {
     await page.evaluate(
       `events = ${JSON.stringify(documentReplacementEvents)}`,
@@ -1194,5 +1579,42 @@ describe('replayer', function () {
 `);
     const newColor = 'rgb(255, 255, 0)'; // yellow
     expect(changedColors).toEqual([newColor, newColor]);
+  });
+
+  it('does not drop removals from mutation events whose node is not in the mirror', async () => {
+    await page.evaluate(`events = ${JSON.stringify(removeNodeEvents)}`);
+
+    const result = await page.evaluate(`
+      const { Replayer } = rrweb;
+      const [meta, fullSnapshot, addEvent, removeEvent] = events;
+      const removesBefore = JSON.stringify(removeEvent.data.removes);
+
+      // apply the removal while its node is not in the mirror
+      const first = new Replayer([meta, fullSnapshot, removeEvent]);
+      first.pause(1000);
+      const removesAfterMiss = JSON.stringify(removeEvent.data.removes);
+      first.destroy();
+
+      // replay the same event objects again, now with the node present,
+      // seeking forward, back and forward again
+      const second = new Replayer(events);
+      second.pause(150);
+      const presentMidway = !!second.iframe.contentDocument.querySelector('#modal');
+      second.pause(1000);
+      second.pause(50);
+      second.pause(1000);
+      ({
+        removesBefore,
+        removesAfterMiss,
+        removesAfterSeeks: JSON.stringify(removeEvent.data.removes),
+        presentMidway,
+        presentAtEnd: !!second.iframe.contentDocument.querySelector('#modal'),
+      });
+    `);
+
+    expect(result.removesAfterMiss).toEqual(result.removesBefore);
+    expect(result.removesAfterSeeks).toEqual(result.removesBefore);
+    expect(result.presentMidway).toBe(true);
+    expect(result.presentAtEnd).toBe(false);
   });
 });
