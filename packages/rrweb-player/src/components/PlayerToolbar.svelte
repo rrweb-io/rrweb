@@ -73,8 +73,15 @@
   // Speeds read as 0.25×, 1× and 1.5×, to two decimals at most.
   const speedText = (value: number) => `${Number(value.toFixed(2))}×`;
   // The slider runs on a log scale, so each doubling of speed gets the same
-  // length and slow speeds keep room beside fast ones.
-  const fromSlider = (position: number) => Number((2 ** position).toFixed(2));
+  // length and slow speeds keep room beside fast ones. A position that rounds
+  // to a preset lands on it exactly, so 0.125× stays 0.125×.
+  function fromSlider(position: number) {
+    const raw = 2 ** position;
+    const nearest = speedOption.reduce((best, value) =>
+      Math.abs(value - raw) < Math.abs(best - raw) ? value : best,
+    );
+    return Math.abs(nearest - raw) < 0.005 ? nearest : Number(raw.toFixed(2));
+  }
   const jumpLabel = (direction: 'Back' | 'Forward', value: number) =>
     `${direction} ${value} ${value === 1 ? 'second' : 'seconds'}`;
 </script>
