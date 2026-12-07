@@ -1,0 +1,76 @@
+name: Add teams to private vulnerability reports
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-advisory-teams
+
+jobs:
+  add-teams:
+    if: github.repository == 'rrweb-io/rrweb' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Add advisory collaborators
+        env:
+          # Fine-grained token for this repository with Repository security advisories write access.
+          GH_TOKEN: ${{ secrets.SECURITY_ADVISORY_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '::error::The SECURITY_ADVISORY_TOKEN repository secret is missing.'
+            exit 1
+          fi
+
+          endpoint="repos/$GITHUB_REPOSITORY/security-advisories"
+          default_teams='["rrweb-cloud", "core-team"]'
+          # A report may already be accepted into draft by the time the scheduled job runs.
+          report_ids() {
+            gh api --paginate --method GET "$endpoint" -f state="$1" -F per_page=100 \
+              --jq '.[] | select(.submission != null) | .ghsa_id'
+          }
+
+          if ! triage_ids=$(report_ids triage 2>/dev/null) || ! draft_ids=$(report_ids draft 2>/dev/null); then
+            echo '::error::Could not list private vulnerability reports.'
+            exit 1
+          fi
+
+          failed=0
+          while IFS= read -r advisory_id; do
+            if [[ -z "$advisory_id" ]]; then
+              continue
+            fi
+
+            # Read the latest team list before replacing it so existing collaborators are preserved.
+            if ! advisory=$(gh api "$endpoint/$advisory_id" 2>/dev/null) ||
+              ! update=$(jq -c --argjson defaults "$default_teams" '
+                select(.submission != null and (.state == "triage" or .state == "draft"))
+                | (.collaborating_teams | map(.slug)) as $current
+                | select(($defaults - $current) | length > 0)
+                | {collaborating_teams: ($current + $defaults | unique)}
+              ' <<< "$advisory" 2>/dev/null); then
+              failed=1
+              continue
+            fi
+
+            if [[ -z "$update" ]]; then
+              continue
+            fi
+
+            if ! updated_teams=$(gh api --method PATCH "$endpoint/$advisory_id" \
+              --input - --jq '.collaborating_teams | map(.slug)' <<< "$update" 2>/dev/null) ||
+              ! jq -e --argjson update "$update" '($update.collaborating_teams - .) == []' \
+                <<< "$updated_teams" >/dev/null 2>&1; then
+              failed=1
+            fi
+          done < <(sort -u <<< "$triage_ids"$'\n'"$draft_ids")
+
+          if (( failed )); then
+            echo '::error::Could not update collaborators on one or more private vulnerability reports.'
+            exit 1
+          fi
