@@ -85,6 +85,11 @@
   function changeSpeed(value: number) {
     dispatch('speed', Math.max(minSpeed, Math.min(maxSpeed, value)));
   }
+  // Speeds read as 0.25×, 1× and 1.5×, to two decimals at most.
+  const speedText = (value: number) => `${Number(value.toFixed(2))}×`;
+  // The slider runs on a log scale, so each doubling of speed gets the same
+  // length and slow speeds keep room beside fast ones.
+  const fromSlider = (position: number) => Number((2 ** position).toFixed(2));
   // The slider's own keys move it. Inside a closed shadow root, page
   // shortcuts cannot see that the key came from a slider, so stop it here.
   function keepSliderKeys(event: KeyboardEvent) {
@@ -189,7 +194,7 @@
     {container}
     bind:active={panel}
   >
-    <p class="rr-control-value" aria-live="polite">{speed.toFixed(2)}×</p>
+    <p class="rr-control-value" aria-live="polite">{speedText(speed)}</p>
     <div class="rr-control-range">
       <button
         type="button"
@@ -199,13 +204,13 @@
       >
       <input
         type="range"
-        min={minSpeed}
-        max={maxSpeed}
+        min={Math.log2(minSpeed)}
+        max={Math.log2(maxSpeed)}
         step="any"
-        value={speed}
+        value={Math.log2(speed)}
         aria-label="Playback speed"
-        aria-valuetext={`${speed.toFixed(2)} times`}
-        on:input={(event) => changeSpeed(Number(event.currentTarget.value))}
+        aria-valuetext={`${Number(speed.toFixed(2))} times`}
+        on:input={(event) => changeSpeed(fromSlider(Number(event.currentTarget.value)))}
         on:keydown={keepSliderKeys}
       />
       <button
@@ -224,7 +229,7 @@
             aria-pressed={speed === value}
             on:click={() => changeSpeed(value)}
             ><span class:normal={value === 1}
-              >{Number.isInteger(value) ? value.toFixed(1) : value}</span
+              >{speedText(value)}</span
             ></button
           >{#if value === 1}<small>Normal</small>{/if}
         </div>
@@ -510,16 +515,14 @@
     border-radius: 50%;
     background: var(--rr-accent);
   }
+  /* One row of equal columns, however many presets the host passes. */
   .rr-speed-presets {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 6px;
     margin-top: 8px;
     text-align: center;
-  }
-  .rr-speed-presets div {
-    flex: 1;
-    min-width: 40px;
   }
   .rr-speed-presets button {
     width: 100%;

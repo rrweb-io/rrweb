@@ -221,12 +221,50 @@ track, pill backgrounds and muted text are mixed from the surface and text
 colors, and the playhead, progress and switches use the accent. A dark surface
 with light text therefore gives a fully dark toolbar.
 
+`--rrweb-player-overlay` sets the background of the toolbar's panels and the
+recording time popup apart from the toolbar itself, and defaults to the
+surface. A translucent color, such as `rgba(255, 255, 255, 0.7)`, shows the
+replay blurred behind them.
+
 ```css
 .customer-replay {
   --rrweb-player-accent: #0b7a75;
   --rrweb-player-focus-ring: #f2a900;
 }
 ```
+
+Six more properties each set one part of the toolbar. Unset, each part keeps
+the color described above.
+
+| Property                          | Sets                                                                        | Unset                                  |
+| --------------------------------- | --------------------------------------------------------------------------- | -------------------------------------- |
+| `--rrweb-player-bar`              | The control bar's background.                                               | The surface color.                     |
+| `--rrweb-player-letterbox`        | The area around the replayed page when its shape differs from the player's. | Clear, so the player background shows. |
+| `--rrweb-player-track`            | The unplayed part of the timeline.                                          | The text color mixed into the surface. |
+| `--rrweb-player-played`           | The played part of the timeline.                                            | The accent mixed into the surface.     |
+| `--rrweb-player-playhead-halo`    | A `box-shadow` around the playhead.                                         | `none`                                 |
+| `--rrweb-player-control-selected` | The background of pressed buttons and the selected speed.                   | The accent mixed into the surface.     |
+
+This example gives a transparent player a translucent bar and dark bands
+around the page. The panels default to the surface color, so a transparent
+surface needs `--rrweb-player-overlay` as well.
+
+```css
+.customer-replay {
+  --rrweb-player-surface: transparent;
+  --rrweb-player-overlay: #0a1325;
+  --rrweb-player-text: #e6ebff;
+  --rrweb-player-accent: #eec202;
+  --rrweb-player-bar: rgb(10 19 37 / 0.92);
+  --rrweb-player-letterbox: #0b1220;
+  --rrweb-player-played: rgb(238 194 2 / 0.4);
+  --rrweb-player-playhead-halo: 0 0 0 4px rgb(238 194 2 / 0.18);
+}
+```
+
+For styles the properties do not cover, select these classes, which keep
+their names across releases: `.rr-player` for the player, `.rr-controller` for
+the control bar and `.rr-progress__handler` for the playhead.
 
 Hovering or focusing the time shows when the recording started in the
 viewer's local time. Set `recordingTimeZone` to the recorded user's IANA time
