@@ -124,7 +124,7 @@ describe('native control popover focus', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it('closes a hover popup as soon as the pointer leaves it, with no delay', async () => {
+  it('closes a hover popup as soon as the pointer leaves it and its tapered path, with no delay', async () => {
     const { trigger, panel } = await mount();
     // The button sits at y 100-130, and its panel ends 8px above it.
     trigger.getBoundingClientRect = () => new DOMRect(100, 100, 30, 30);
@@ -147,10 +147,49 @@ describe('native control popover focus', () => {
     trigger.dispatchEvent(
       new PointerEvent('pointerleave', {
         pointerType: 'mouse',
-        clientX: 140,
-        clientY: 115,
+        clientX: 160,
+        clientY: 125,
       }),
     );
+    await tick();
+    expect(panel()).toBeNull();
+
+    // From the button's right edge, heading up and right toward the panel's
+    // corner stays inside the taper.
+    await hover();
+    trigger.dispatchEvent(
+      new PointerEvent('pointerleave', {
+        pointerType: 'mouse',
+        clientX: 140,
+        clientY: 110,
+      }),
+    );
+    document.dispatchEvent(at(165, 95));
+    await tick();
+    expect(panel()).not.toBeNull();
+    document.dispatchEvent(at(178, 93));
+    await tick();
+    expect(panel()).not.toBeNull();
+    // Outside the taper's left edge.
+    document.dispatchEvent(at(80, 120));
+    await tick();
+    expect(panel()).toBeNull();
+
+    // The same up the left side, and closing below the button.
+    await hover();
+    trigger.dispatchEvent(
+      new PointerEvent('pointerleave', {
+        pointerType: 'mouse',
+        clientX: 90,
+        clientY: 110,
+      }),
+    );
+    await tick();
+    expect(panel()).not.toBeNull();
+    document.dispatchEvent(at(75, 95));
+    await tick();
+    expect(panel()).not.toBeNull();
+    document.dispatchEvent(at(115, 135));
     await tick();
     expect(panel()).toBeNull();
 

@@ -225,7 +225,10 @@
     box-sizing: border-box;
     border: 1px solid var(--rr-line);
     border-radius: 8px;
-    background: var(--rr-surface);
+    background: var(--rr-overlay);
+    /* Shows through a translucent overlay color, as the toolbar's panels do. */
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
     color: var(--rr-text);
     box-shadow: 0 8px 24px #11103e24;
     overflow-wrap: anywhere;

@@ -1412,21 +1412,24 @@
 
 <style>
   .rr-controller.rr-controller--toolbar {
-    background: var(--rr-surface);
+    background: var(--rrweb-player-bar, var(--rr-surface));
     color: var(--rr-text);
   }
+  /* The bar shows through the clear border, so a translucent bar stays even. */
   .rr-controller--toolbar .rr-progress {
-    background: color-mix(in srgb, var(--rr-text) 24%, var(--rr-surface));
-    border-color: var(--rr-surface);
+    background: var(--rrweb-player-track, color-mix(in srgb, var(--rr-text) 24%, var(--rr-surface)));
+    background-clip: padding-box;
+    border-color: transparent;
   }
   .rr-controller--toolbar .rr-inactive-period {
     color: color-mix(in srgb, var(--rr-text) 45%, var(--rr-surface));
   }
   .rr-controller--toolbar .rr-progress__step {
-    background: color-mix(in srgb, var(--rr-accent) 55%, var(--rr-surface));
+    background: var(--rrweb-player-played, color-mix(in srgb, var(--rr-accent) 55%, var(--rr-surface)));
   }
   .rr-controller--toolbar .rr-progress__handler {
     background: var(--rr-accent);
+    box-shadow: var(--rrweb-player-playhead-halo, none);
   }
   .rr-controller--toolbar .rr-progress__slider:focus-visible {
     outline-color: var(--rr-focus);
