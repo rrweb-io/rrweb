@@ -6,7 +6,119 @@ export type PlayerFeatures = {
    * the page.
    */
   jump?: { seconds?: number; keyboard?: 'player' | 'page' };
+  /**
+   * Off unless set. Replaces the classic button row with a compact toolbar:
+   * play, jumps (when `jump` is set), the time, a speed panel, a settings
+   * panel and fullscreen. Hovering or focusing the time shows when the
+   * recording started; `recordingStartTime: false` leaves that popup out and
+   * keeps the time a plain readout. `true` uses the defaults.
+   */
+  toolbar?: boolean | { recordingStartTime?: boolean };
+  /**
+   * Off unless set, and shown in the toolbar. Adds a Download menu. Its
+   * built-in item saves the recording's events as a JSON file; `fileName`
+   * names it (by default it includes the recording's start time) and
+   * `json: false` leaves it out. `links` adds the host's own downloads, such
+   * as a rendered video or a screenshot.
+   */
+  download?:
+    | boolean
+    | { fileName?: string; json?: boolean; links?: DownloadLink[] };
 };
+
+/** A download the host provides, opened from the toolbar's Download menu. */
+export type DownloadLink = {
+  label: string;
+  /** An http, https or blob URL. Others are left out. */
+  href: string;
+  description?: string;
+};
+
+/** Toolbar controls a host can hide with the `controls` prop. */
+export type PlayerControls = Partial<
+  Record<
+    'play' | 'jump' | 'time' | 'speed' | 'settings' | 'download' | 'fullscreen',
+    boolean
+  >
+>;
+export type PlayerIconName =
+  | 'jump-back'
+  | 'jump-forward'
+  | 'play'
+  | 'pause'
+  | 'speed'
+  | 'settings'
+  | 'download'
+  | 'enter-fullscreen'
+  | 'exit-fullscreen';
+export type PlayerIconContext = {
+  name: PlayerIconName;
+  /** The jump length, for icons that show it. */
+  seconds: number;
+  /** The document to create the icon in, which may be the player's frame. */
+  document: Document;
+};
+/** Toolbar icons a host replaces with its own SVG via the `icons` prop. */
+export type PlayerIcons = Partial<
+  Record<PlayerIconName, (context: PlayerIconContext) => SVGElement>
+>;
+
+export type ToolbarSettings =
+  | { kind: 'classic' }
+  | { kind: 'compact'; recordingStartTime: boolean };
+
+export function toolbarSettings(
+  toolbar: PlayerFeatures['toolbar'],
+): ToolbarSettings {
+  if (!toolbar) return { kind: 'classic' };
+  return {
+    kind: 'compact',
+    recordingStartTime:
+      typeof toolbar !== 'object' || toolbar.recordingStartTime !== false,
+  };
+}
+
+export type JsonFileName =
+  | { kind: 'custom'; name: string }
+  | { kind: 'timestamped' };
+
+export type DownloadSettings =
+  | { kind: 'disabled' }
+  | {
+      kind: 'enabled';
+      json: { kind: 'off' } | { kind: 'on'; fileName: JsonFileName };
+      links: DownloadLink[];
+    };
+
+export function downloadSettings(
+  download: PlayerFeatures['download'],
+): DownloadSettings {
+  if (!download) return { kind: 'disabled' };
+  const options = typeof download === 'object' ? download : {};
+  const name = options.fileName?.trim();
+  return {
+    kind: 'enabled',
+    json:
+      options.json === false
+        ? { kind: 'off' }
+        : {
+            kind: 'on',
+            fileName: name ? { kind: 'custom', name } : { kind: 'timestamped' },
+          },
+    // Restrict link protocols because the host supplies the URL.
+    links: (options.links ?? []).filter((link) =>
+      /^(https?|blob):/i.test(link.href.trim()),
+    ),
+  };
+}
+
+export function downloadFileName(fileName: JsonFileName, startTime: number) {
+  if (fileName.kind === 'custom') return fileName.name;
+  const started = new Date(startTime);
+  return Number.isNaN(started.getTime())
+    ? 'rrweb-recording.json'
+    : `rrweb-${started.toISOString().replace(/[:.]/g, '-')}.json`;
+}
 
 export type JumpEvent = {
   fromMs: number;

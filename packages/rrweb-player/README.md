@@ -23,6 +23,21 @@ import rrwebPlayer from 'rrweb-player';
 import 'rrweb-player/dist/style.css';
 ```
 
+Import the compact toolbar from `rrweb-player/toolbar` and pass it in
+`modules` when you enable `features.toolbar` or use the download menu.
+
+```js
+import { toolbar } from 'rrweb-player/toolbar';
+
+new rrwebPlayer({
+  target: document.body,
+  modules: { toolbar },
+  props: { events, features: { toolbar: true } },
+});
+```
+
+The browser builds below include the toolbar.
+
 ### 2) Browser Without Bundler (ESM)
 
 ```html
@@ -121,6 +136,143 @@ unsubscribe();
 replay offsets in milliseconds and name the source: `'button'`,
 `'keyboard'` or `'api'`. Jumps are ignored during live replay. While the
 replay is stalled, a jump moves the position it resumes from.
+
+### Toolbar
+
+`features.toolbar: true` replaces the classic button row with a compact
+toolbar. It is off unless you turn it on.
+
+- Play or pause, the jump buttons when `features.jump` is set, and the
+  current and total time.
+- A speed panel with a slider over the `speedOption` range and a button for
+  each `speedOption` value.
+- A settings panel with Skip inactive and, when the recording has captions
+  or timeline notes, an Annotations switch that shows or hides both together.
+  It starts in the state `showCaptions` gives it.
+- Fullscreen.
+
+The panels open on hover and stay open on click. They keep keyboard focus,
+including inside a shadow root, and close with Escape.
+
+Four CSS custom properties on the mounting element set the toolbar's colors:
+`--rrweb-player-surface`, `--rrweb-player-text`, `--rrweb-player-accent` and
+`--rrweb-player-focus-ring`. The player background, borders, the timeline
+track, pill backgrounds and muted text are mixed from the surface and text
+colors, and the playhead, progress and switches use the accent. A dark surface
+with light text therefore gives a fully dark toolbar.
+
+`--rrweb-player-overlay` sets the background of the toolbar's panels and the
+recording time popup apart from the toolbar itself, and defaults to the
+surface. A translucent color, such as `rgba(255, 255, 255, 0.7)`, shows the
+replay blurred behind them.
+
+```css
+.customer-replay {
+  --rrweb-player-accent: #0b7a75;
+  --rrweb-player-focus-ring: #f2a900;
+}
+```
+
+Six more properties each set one part of the toolbar. Unset, each part keeps
+the color described above.
+
+| Property                          | Sets                                                                        | Unset                                  |
+| --------------------------------- | --------------------------------------------------------------------------- | -------------------------------------- |
+| `--rrweb-player-bar`              | The control bar's background.                                               | The surface color.                     |
+| `--rrweb-player-letterbox`        | The area around the replayed page when its shape differs from the player's. | Clear, so the player background shows. |
+| `--rrweb-player-track`            | The unplayed part of the timeline.                                          | The text color mixed into the surface. |
+| `--rrweb-player-played`           | The played part of the timeline.                                            | The accent mixed into the surface.     |
+| `--rrweb-player-playhead-halo`    | A `box-shadow` around the playhead.                                         | `none`                                 |
+| `--rrweb-player-control-selected` | The background of pressed buttons and the selected speed.                   | The accent mixed into the surface.     |
+
+This example gives a transparent player a translucent bar and dark bands
+around the page. The panels default to the surface color, so a transparent
+surface needs `--rrweb-player-overlay` as well.
+
+```css
+.customer-replay {
+  --rrweb-player-surface: transparent;
+  --rrweb-player-overlay: #0a1325;
+  --rrweb-player-text: #e6ebff;
+  --rrweb-player-accent: #eec202;
+  --rrweb-player-bar: rgb(10 19 37 / 0.92);
+  --rrweb-player-letterbox: #0b1220;
+  --rrweb-player-played: rgb(238 194 2 / 0.4);
+  --rrweb-player-playhead-halo: 0 0 0 4px rgb(238 194 2 / 0.18);
+}
+```
+
+For styles the properties do not cover, select these classes, which keep
+their names across releases: `.rr-player` for the player, `.rr-controller` for
+the control bar and `.rr-progress__handler` for the playhead.
+
+Hovering or focusing the time shows when the recording started in the
+viewer's local time. Set `recordingTimeZone` to the recorded user's IANA time
+zone, such as `'America/New_York'`, to show their local time as well. Pass
+`features: { toolbar: { recordingStartTime: false } }` to leave this popup
+out. The time then stays a plain readout that keyboard focus skips.
+
+`features.download` adds a Download menu to the toolbar. Its rrweb events
+(JSON) item saves the events the player holds, including any appended since it
+loaded, as `rrweb-<start time>.json`. Pass `{ fileName }` to name the file, or
+`{ json: false }` to leave the item out.
+
+Add your own downloads, such as a video or a screenshot your server renders,
+with `links`. Each link has a `label`, an `href` and an optional `description`,
+and opens in a new tab. The menu lists only `http`, `https` and `blob` URLs.
+The Download button appears when the menu has at least one item.
+
+```js
+features: {
+  toolbar: true,
+  download: {
+    links: [
+      { label: 'Video (MP4)', href: 'https://example.com/recording.mp4' },
+    ],
+  },
+},
+```
+
+Two props adjust the toolbar. Neither does anything without it.
+
+- `controls` leaves out the controls set to `false`: `play`, `jump`, `time`,
+  `speed`, `settings`, `download` and `fullscreen`.
+  The toolbar row collapses when all its controls are hidden.
+- `icons` replaces built-in icons. Each entry is a function that receives
+  `{ name, seconds, document }` and returns an SVG element. The names are
+  `play`, `pause`, `jump-back`, `jump-forward`, `speed`, `settings`, `download`,
+  `enter-fullscreen` and `exit-fullscreen`. Create the SVG with `document`,
+  which may be the player's own, and give it a size: the built-in icons are
+  16 pixels.
+
+```js
+new rrwebPlayer({
+  target: document.body,
+  props: {
+    events,
+    features: { toolbar: true, jump: {} },
+    controls: { settings: false },
+    icons: {
+      play: ({ document }) => {
+        const svg = document.createElementNS(
+          'http://www.w3.org/2000/svg',
+          'svg',
+        );
+        svg.setAttribute('width', '16');
+        svg.setAttribute('height', '16');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.innerHTML = '<path d="M8 5v14l11-7z" />';
+        return svg;
+      },
+    },
+  },
+});
+```
+
+Both can be changed later with `player.$set`.
+
+The built-in toolbar icons come from [Lucide](https://lucide.dev) (ISC
+license, see `LICENSE-lucide`).
 
 ## Captions and timeline markers
 

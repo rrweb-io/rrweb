@@ -14,12 +14,23 @@
     type Playback,
   } from './utils';
   import Controller from './Controller.svelte';
+  import defaultModules from './advanced-features';
   import { pauseBars } from './components/pause-icon';
-  import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
+  import type { PlayerModules, RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
-  import type { PlayerFeatures, JumpEvent } from './features';
-  import { jumpSeconds, jumpSettings } from './features';
+  import type {
+    PlayerControls,
+    PlayerFeatures,
+    PlayerIcons,
+    JumpEvent,
+  } from './features';
+  import { jumpSeconds, jumpSettings, toolbarSettings } from './features';
   export let features: PlayerFeatures = {};
+  export let modules: PlayerModules = defaultModules;
+  $: toolbar = toolbarSettings(features?.toolbar);
+  export let controls: PlayerControls = {};
+  export let icons: PlayerIcons = {};
+  export let recordingTimeZone: string | undefined = undefined;
   const jumpListeners = new Set<(event: JumpEvent) => unknown>();
   export const jump: RRwebPlayerExpose['jump'] = (direction) => {
     controller?.jump(
@@ -65,7 +76,7 @@
 
   export const getMirror = () => replayer.getMirror();
 
-  const controllerHeight = 80;
+  let controllerHeight = 80;
   let player: HTMLElement;
   let frame: HTMLElement;
   // A drag or a cancelled press suppresses the click it ends in, once.
@@ -285,7 +296,13 @@
         `);
     }
 
-    const { features: _features, ...replayProps } = $$props;
+    const {
+      features: _features,
+      controls: _controls,
+      icons: _icons,
+      recordingTimeZone: _recordingTimeZone,
+      ...replayProps
+    } = $$props;
     replayer = new Replayer(events, {
       speed,
       root: frame,
@@ -356,6 +373,32 @@
     width: 100vw !important;
     height: 100vh !important;
     border-radius: 0;
+  }
+
+  .rr-player.rr-player--toolbar {
+    container-type: inline-size;
+    --rr-surface: var(--rrweb-player-surface, #fff);
+    /* Panels and popups over the replay, which may be translucent. */
+    --rr-overlay: var(--rrweb-player-overlay, var(--rr-surface));
+    --rr-text: var(--rrweb-player-text, #11103e);
+    --rr-accent: var(--rrweb-player-accent, #4950f6);
+    --rr-focus: var(--rrweb-player-focus-ring, var(--rr-accent));
+    --rr-subtle: color-mix(in srgb, var(--rr-text) 10%, var(--rr-surface));
+    --rr-track: color-mix(in srgb, var(--rr-text) 16%, var(--rr-surface));
+    --rr-line: color-mix(in srgb, var(--rr-text) 22%, var(--rr-surface));
+    --rr-muted: color-mix(in srgb, var(--rr-text) 68%, var(--rr-surface));
+    --rr-accent-soft: var(--rrweb-player-control-selected, color-mix(in srgb, var(--rr-accent) 28%, var(--rr-surface)));
+    background: var(--rr-surface);
+    color: var(--rr-text);
+  }
+  /* A browser paints an unstyled page white, so the replayed page keeps a
+     white canvas; only the letterbox around it takes the surface color. */
+  .rr-player--toolbar :global(.replayer-wrapper) {
+    background: #fff;
+  }
+  /* Unset, the frame stays clear and the player's surface shows through. */
+  .rr-player--toolbar .rr-player__frame {
+    background: var(--rrweb-player-letterbox, transparent);
   }
 
   .rr-player__viewport {
@@ -476,6 +519,7 @@
 <div
   class="rr-player"
   class:rr-player--click-to-play={clickToPlay === true}
+  class:rr-player--toolbar={toolbar.kind === 'compact'}
   tabindex={showController && jumpSettings(features?.jump).keyboard === 'player'
     ? 0
     : showPlayOverlay
@@ -527,15 +571,23 @@
   </div>
   {#if replayer}
     <Controller
+      bind:controllerHeight
       bind:this={controller}
       {features}
+      {modules}
       playerElement={player}
+      {toolbar}
+      controlVisibility={controls}
+      {icons}
+      {recordingTimeZone}
+      fullscreen={display.kind === 'fullscreen'}
       on:ui-jump={({ detail }) => [...jumpListeners].forEach(listener => listener(detail))}
       {replayer}
       bind:captionText
       bind:showCaptions
       {showController}
       {autoPlay}
+      {speed}
       {speedOption}
       {skipInactive}
       {tags}
