@@ -6,7 +6,6 @@
     "@typescript-eslint/eslint-plugin": "^7.0.0",
     "@typescript-eslint/parser": "^7.0.0",
     "eslint-plugin-svelte": "^2.46.1",
-    "playwright": "1.61.1",
     "prettier-plugin-svelte": "^3.1.2",
     "svelte-check": "^4.7.9",
     "svelte-preprocess": "^6.0.5",
@@ -26,7 +25,7 @@
   "scripts": {
     "dev": "concurrently --kill-others-on-fail 'vite build --watch' 'vite build --watch --mode core'",
     "build": "vite build && vite build --mode core",
-    "test": "yarn build && yarn test:types && vitest run",
+    "test": "yarn test:types && vitest run",
     "test:browser": "yarn build && node test/toolbar.browser.mjs && node test/player-modules.browser.mjs && node test/timeline-markers.browser.mjs",
     "test:types": "node test/public-types.mjs",
     "prepublishOnly": "yarn build",
