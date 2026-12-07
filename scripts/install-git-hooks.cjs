@@ -26,7 +26,7 @@ if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&
   exit 1
 fi
 git_config_count=\${GIT_CONFIG_COUNT:-0}
-case $git_config_count in *[!0-9]*) echo 'Invalid GIT_CONFIG_COUNT.' >&2; exit 1 ;; esac
+case $git_config_count in *[!0-9]*|0?*) echo 'Invalid GIT_CONFIG_COUNT.' >&2; exit 1 ;; esac
 eval "export GIT_CONFIG_KEY_$git_config_count=core.quotePath"
 eval "export GIT_CONFIG_VALUE_$git_config_count=false"
 export GIT_CONFIG_COUNT=$((git_config_count + 1))
@@ -36,7 +36,7 @@ exec ./node_modules/.bin/git-format-staged --no-update-working-tree --formatter 
 // Exact generated hooks from earlier revisions of this PR.
 const previousPreCommitHashes = new Set([
   '1340992caa009b9b8af3356d897e3b841fd74613ab5c2d9469e0a4e2df336263',
-  'cd92fa85bcc01b4733638327574bd0a42b168256153cd466acf80a512d310072',
+  '490ce653e664f2fbcca9bcc10f1ca21f4ea290ef9939ef4c6274ba31a4a802bf',
   'da0de7effce686a6c6f4d9afac0ece14e670eacd7e66422691605ca209bbcbb5',
   'b2e3c51cd25499b443f678700ad779d71dd78dc3164acb3985994145683be739',
 ]);
@@ -97,7 +97,7 @@ try {
   if (!existing) {
     writeFileSync(hookPath, preCommit, { flag: 'wx', mode: 0o755 });
   } else if (existing.isFile() && existingContent === preCommit) {
-    if ((existing.mode & 0o111) === 0) {
+    if ((existing.mode & 0o100) === 0) {
       chmodSync(hookPath, 0o755);
     }
   } else if (existing.isFile() && previousPreCommitHashes.has(existingHash)) {
