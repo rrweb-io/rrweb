@@ -89,9 +89,9 @@ The image is based on `mcr.microsoft.com/playwright:v1.61.1-jammy` which has all
 
 ## Coding style
 
-The pre-commit hook automatically formats the staged snapshots of TypeScript
-(`.ts`) and Markdown (`.md`) files without changing working files. Formatting
-can therefore leave the working copy different from the commit.
+The pre-commit hook automatically formats staged TypeScript (`.ts`) and
+Markdown (`.md`) files. Only the staged changes are formatted, so partially
+staged files are safe to commit.
 
 If you installed with `--ignore-scripts`, run `yarn run postinstall` to set up
 the hook. It requires Python 3.8 or newer and supports macOS, Linux, and WSL.

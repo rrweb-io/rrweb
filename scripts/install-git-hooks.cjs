@@ -15,7 +15,7 @@ if [ ! -x ./node_modules/.bin/git-format-staged ]; then
 fi
 # git-format-staged cannot read the quoted form Git uses for non-ASCII paths.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=false
-exec ./node_modules/.bin/git-format-staged --no-update-working-tree --formatter './node_modules/.bin/prettier --stdin-filepath ./{}' '*.ts' '*.md'
+exec ./node_modules/.bin/git-format-staged --formatter './node_modules/.bin/prettier --stdin-filepath ./{}' '*.ts' '*.md'
 `;
 
 if (process.env.CI || process.env.NODE_ENV === 'production') {
