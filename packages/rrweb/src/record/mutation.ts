@@ -7,7 +7,6 @@ import {
   needMaskingText,
   maskInputValue,
   isNativeShadowDom,
-  getInputType,
   toLowerCase,
 } from 'rrweb-snapshot';
 import type { observerParam, MutationBufferParam } from '../types';
@@ -149,6 +148,22 @@ export default class MutationBuffer {
   }
 
   public processMutations = (mutations: mutationRecord[]) => {
+    // Learn names before serializing any value changes in the same batch.
+    if (this.maskInputOptions.password) {
+      for (const { target } of mutations) {
+        const inputTarget = (target as HTMLInputElement);
+        if (
+          (target as Element).tagName === 'INPUT' &&
+          inputTarget.type === 'password' &&
+          inputTarget.name &&
+          !isBlocked(target, this.blockClass, this.blockSelector, true)
+        ) {
+          this.mirror.rememberPasswordInput(
+            inputTarget.name,
+          );
+        }
+      }
+    }
     mutations.forEach(this.processMutation); // adds mutations to the buffer
     this.emit(); // clears buffer if not locked/frozen
   };
@@ -449,7 +464,7 @@ export default class MutationBuffer {
       element: textarea,
       maskInputOptions: this.maskInputOptions,
       tagName: textarea.tagName,
-      type: getInputType(textarea),
+      type: this.mirror.getInputType(textarea, this.maskInputOptions),
       value,
       maskInputFn: this.maskInputFn,
     });
@@ -491,7 +506,7 @@ export default class MutationBuffer {
         let value = (m.target as HTMLElement).getAttribute(attributeName);
 
         if (attributeName === 'value') {
-          const type = getInputType(target);
+          const type = this.mirror.getInputType(target, this.maskInputOptions);
 
           value = maskInputValue({
             element: target,

@@ -193,6 +193,33 @@ export class Mirror implements IMirror<Node> {
   private idNodeMap: idNodeMap = new Map();
   private nodeMetaMap: nodeMetaMap = new WeakMap();
 
+  private passwordInputNames: Set<string> = new Set();
+
+  rememberPasswordInput(name:string) {
+    if (name) {
+      this.passwordInputNames.add(name);
+    }
+  }
+
+  isRememberedPasswordInput(inputElement: HTMLInputElement) {
+    return this.passwordInputNames.has(inputElement.name);
+  }
+
+  /** Wraps getInputType for remembered password input names
+   */
+  getInputType(element: HTMLElement, maskInputOptions: MaskInputOptions): Lowercase<string> | null {
+    if (element?.tagName !== 'INPUT' || !maskInputOptions.password) return getInputType(element)
+
+    const inputElement = element as HTMLInputElement;
+
+    if(this.isRememberedPasswordInput(inputElement)) {
+      return 'password';
+    }
+
+    return getInputType(element);
+
+  }
+
   getId(n: Node | undefined | null): number {
     if (!n) return -1;
 
@@ -395,6 +422,7 @@ export function getInputType(element: HTMLElement): Lowercase<string> | null {
       return 'password';
     }
   }
+
 
   return type ? toLowerCase(type) : null;
 }
