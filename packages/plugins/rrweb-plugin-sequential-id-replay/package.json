@@ -1,6 +1,6 @@
 {
   "name": "@rrweb/rrweb-plugin-sequential-id-replay",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "",
   "type": "module",
   "main": "./dist/rrweb-plugin-sequential-id-replay.umd.cjs",
@@ -27,6 +27,8 @@
   ],
   "scripts": {
     "dev": "vite build --watch",
+    "test": "vitest run",
+    "test:watch": "vitest watch",
     "build": "yarn turbo run prepublish",
     "check-types": "tsc -noEmit",
     "prepublish": "tsc -noEmit && vite build"
@@ -49,11 +51,12 @@
   },
   "homepage": "https://github.com/rrweb-io/rrweb#readme",
   "devDependencies": {
-    "@rrweb/rrweb-plugin-sequential-id-record": "^2.3.1",
-    "rrweb": "^2.3.1",
+    "@rrweb/rrweb-plugin-sequential-id-record": "^2.4.0",
+    "rrweb": "^2.4.0",
     "typescript": "^5.4.5",
     "vite": "^8.3.6",
-    "vite-plugin-dts": "^3.9.1"
+    "vite-plugin-dts": "^3.9.1",
+    "vitest": "^1.6.1"
   },
   "peerDependencies": {
     "rrweb": "^2.1.1"

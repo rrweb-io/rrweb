@@ -19,7 +19,8 @@ const replayer = new Replayer(events, {
   plugins: [
     getReplaySequentialIdPlugin({
       // make sure this is the same as the record side
-      key: '_id', // default value
+      key: '_sid', // default value
+      start: 1, // default value: the highest id the first event may have, so counting from 0 or from 1 both pass
       warnOnMissingId: true, // default value
     }),
   ],

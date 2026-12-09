@@ -774,3 +774,187 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
     expect(init?.keepalive).toBe(false);
   });
 });
+
+describe('@rrweb/browser-client sequence ids across reconnects', () => {
+  /** Each uploaded line that has a number, as [event id or tag, sequenceId]. */
+  function numbered(payloads: string[]): [number | string, number][] {
+    return payloads
+      .flatMap((payload) => payload.split('\n'))
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            sequenceId?: number;
+            data: { id?: number; tag?: string };
+          },
+      )
+      .filter((parsed) => parsed.sequenceId !== undefined)
+      .map((parsed) => [
+        parsed.data.id ?? parsed.data.tag!,
+        parsed.sequenceId!,
+      ]);
+  }
+
+  async function startNumbered() {
+    sessionStorage.clear();
+    const started = await startClient();
+    started.socket.reopen();
+    return started;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('resends a failed POST with the numbers its events first had', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { emit, socket } = await startNumbered();
+    socket.drop();
+
+    emit(event(2));
+    emit(event(3));
+    await vi.advanceTimersByTimeAsync(5000);
+    const first = numbered([String(fetchMock.mock.calls[0][1]?.body)]);
+    expect(first).toEqual([
+      [2, 1],
+      [3, 2],
+    ]);
+
+    // An event recorded between the failure and the retry takes the next
+    // number; the resent ones keep theirs.
+    emit(event(4));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(numbered([String(fetchMock.mock.calls[1][1]?.body)])).toEqual([
+      ...first,
+      [4, 3],
+    ]);
+  });
+
+  it('keeps each number when a requeued event reaches the socket after newer ones', async () => {
+    const post = deferredFetch();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { emit, socket } = await startNumbered();
+    socket.drop();
+
+    emit(event(2));
+    await vi.advanceTimersByTimeAsync(5000);
+    const posted = numbered(post.bodies());
+    expect(posted).toEqual([[2, 1]]);
+
+    socket.reopen();
+    emit(event(3));
+    post.reject(new TypeError('Failed to fetch'));
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    // Arrival order is 1, 3, 2; the numbers still say 1, 2, 3.
+    expect(numbered(socket.sent)).toEqual([
+      [1, 0],
+      [3, 2],
+      [2, 1],
+    ]);
+  });
+
+  it('counts each recording in the tab from 0, and carries on when one comes back', async () => {
+    const recordingIdName = 'rrweb-browser-client-recording-id';
+    const first = await startNumbered();
+    first.emit(event(2));
+    expect(numbered(first.socket.sent)).toEqual([
+      [1, 0],
+      [2, 1],
+    ]);
+    const firstId = sessionStorage.getItem(recordingIdName)!;
+
+    // The recording id changes without stop(true), which would have reset
+    // the count.
+    sessionStorage.setItem(recordingIdName, 'another-recording');
+    const second = await startClient();
+    second.socket.reopen();
+    expect(numbered(second.socket.sent)).toEqual([[1, 0]]);
+
+    sessionStorage.setItem(recordingIdName, firstId);
+    const back = await startClient();
+    back.socket.reopen();
+    expect(numbered(back.socket.sent)).toEqual([[1, 2]]);
+  });
+
+  it('numbers the close event of a replaced recording from its own count', async () => {
+    const recordingIdName = 'rrweb-browser-client-recording-id';
+    const { client, socket } = await startNumbered();
+
+    sessionStorage.setItem(recordingIdName, 'another-recording');
+    client.start({
+      serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+      publicApiKey: 'public_key_rr_test',
+    });
+    mockState.emit!(event(1));
+    const next = mockState.sockets[1];
+    next.reopen();
+
+    expect(numbered(socket.sent)).toEqual([
+      [1, 0],
+      ['close-temporary', 1],
+    ]);
+    expect(numbered(next.sent)).toEqual([[1, 0]]);
+  });
+
+  it("gives the caller's emit the number that is uploaded", async () => {
+    const seen: unknown[] = [];
+    sessionStorage.clear();
+    vi.useFakeTimers();
+    vi.resetModules();
+    mockState.sockets = [];
+    const client = await import('../src/index');
+    client.start({
+      serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+      publicApiKey: 'public_key_rr_test',
+      emit: (emitted) => seen.push(emitted),
+    });
+    mockState.emit!(event(1));
+    mockState.sockets[0].reopen();
+
+    expect(seen).toMatchObject([{ sequenceId: 0 }]);
+    expect(numbered(mockState.sockets[0].sent)).toEqual([[1, 0]]);
+  });
+
+  it('uploads a packed event as the recorder emitted it', async () => {
+    const { emit, socket } = await startNumbered();
+    emit('packed-event' as unknown as ReturnType<typeof event>);
+    expect(socket.sent.at(-1)).toBe(JSON.stringify('packed-event'));
+  });
+
+  it('numbers every event once, with no gap, across a drop, a POST and stop()', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { client, emit, socket } = await startNumbered();
+
+    socket.drop();
+    emit(event(2));
+    await vi.advanceTimersByTimeAsync(5000);
+    emit(event(3));
+    socket.reopen();
+    emit(event(4));
+    socket.drop();
+    emit(event(5));
+    client.stop(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const all = numbered([
+      ...socket.sent,
+      ...fetchMock.mock.calls.map(([, init]) => String(init?.body)),
+    ]).sort(([, a], [, b]) => a - b);
+    expect(all).toEqual([
+      [1, 0],
+      [2, 1],
+      [3, 2],
+      [4, 3],
+      [5, 4],
+      ['close-temporary', 5],
+    ]);
+  });
+});

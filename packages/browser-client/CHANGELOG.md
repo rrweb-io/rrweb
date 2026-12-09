@@ -1,5 +1,18 @@
 # @rrweb/browser-client
 
+## 2.4.0
+
+### Patch Changes
+
+- [#1861](https://github.com/rrweb-io/rrweb/pull/1861) [`046e9fe`](https://github.com/rrweb-io/rrweb/commit/046e9fe9c51adbca234a06682b318bf4ad7de50b) Thanks [@Juice10](https://github.com/Juice10)! - Number each uploaded event with a per-recording `sequenceId`, so the server can order events that share a timestamp or arrive late.
+
+- Updated dependencies [[`b03cd72`](https://github.com/rrweb-io/rrweb/commit/b03cd728d6cd7b46a28ad7ab2ddaf9812598dbab), [`0aed888`](https://github.com/rrweb-io/rrweb/commit/0aed888e9dbcfdce445f3e308ab439cf8824774d), [`d9a4af9`](https://github.com/rrweb-io/rrweb/commit/d9a4af90496ac6f3f80f39068ac7bb41d2581873), [`2c98c6a`](https://github.com/rrweb-io/rrweb/commit/2c98c6ac6257027729b80ed7e268bf29d1ded183), [`046e9fe`](https://github.com/rrweb-io/rrweb/commit/046e9fe9c51adbca234a06682b318bf4ad7de50b), [`cec2643`](https://github.com/rrweb-io/rrweb/commit/cec2643a89b7a319f3c0456f084199e06492ca3b), [`ccaf702`](https://github.com/rrweb-io/rrweb/commit/ccaf7025eb2bfda9dfac6a64e0e429bdc629ddae), [`5acaf52`](https://github.com/rrweb-io/rrweb/commit/5acaf528d454d91019c96fc95284b74463010939), [`15f2a02`](https://github.com/rrweb-io/rrweb/commit/15f2a02c452ad121570e6624d70e983bc21a6155)]:
+  - rrweb@2.4.0
+  - @rrweb/record@2.4.0
+  - @rrweb/rrweb-plugin-sequential-id-record@2.4.0
+  - @rrweb/utils@2.4.0
+  - @rrweb/types@2.4.0
+
 ## 2.3.1
 
 ### Patch Changes
