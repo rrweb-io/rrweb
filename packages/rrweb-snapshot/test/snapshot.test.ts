@@ -420,7 +420,9 @@ describe('form', () => {
       input.autocomplete = autocomplete;
       input.value = 'hunter2';
 
-      const serialized = serializeNode(input, { password: true }) as elementNode;
+      const serialized = serializeNode(input, {
+        password: true,
+      }) as elementNode;
       expect(serialized.attributes.value).toBe('*******');
     },
   );

@@ -195,7 +195,7 @@ export class Mirror implements IMirror<Node> {
 
   private passwordInputNames: Set<string> = new Set();
 
-  rememberPasswordInput(name:string) {
+  rememberPasswordInput(name: string) {
     if (name) {
       this.passwordInputNames.add(name);
     }
@@ -207,17 +207,20 @@ export class Mirror implements IMirror<Node> {
 
   /** Wraps getInputType for remembered password input names
    */
-  getInputType(element: HTMLElement, maskInputOptions: MaskInputOptions): Lowercase<string> | null {
-    if (element?.tagName !== 'INPUT' || !maskInputOptions.password) return getInputType(element)
+  getInputType(
+    element: HTMLElement,
+    maskInputOptions: MaskInputOptions,
+  ): Lowercase<string> | null {
+    if (element?.tagName !== 'INPUT' || !maskInputOptions.password)
+      return getInputType(element);
 
     const inputElement = element as HTMLInputElement;
 
-    if(this.isRememberedPasswordInput(inputElement)) {
+    if (this.isRememberedPasswordInput(inputElement)) {
       return 'password';
     }
 
     return getInputType(element);
-
   }
 
   getId(n: Node | undefined | null): number {
@@ -422,7 +425,6 @@ export function getInputType(element: HTMLElement): Lowercase<string> | null {
       return 'password';
     }
   }
-
 
   return type ? toLowerCase(type) : null;
 }

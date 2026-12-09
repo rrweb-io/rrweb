@@ -649,7 +649,9 @@ describe('record integration tests', function (this: ISuite) {
     await waitForRAF(page);
     await page.type('#password', 'XY');
 
-    const snapshots = (await page.evaluate('window.snapshots')) as eventWithTime[];
+    const snapshots = (await page.evaluate(
+      'window.snapshots',
+    )) as eventWithTime[];
     const addedInputs = snapshots.flatMap((event) =>
       event.type === EventType.IncrementalSnapshot &&
       event.data.source === IncrementalSource.Mutation

@@ -426,7 +426,8 @@ function initInputObserver({
     }
     let text = (target as HTMLInputElement).value;
     let isChecked = false;
-    const type: Lowercase<string> = mirror.getInputType(target, maskInputOptions) || '';
+    const type: Lowercase<string> =
+      mirror.getInputType(target, maskInputOptions) || '';
 
     if (type === 'radio' || type === 'checkbox') {
       isChecked = (target as HTMLInputElement).checked;
