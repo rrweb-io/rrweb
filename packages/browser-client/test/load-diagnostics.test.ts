@@ -532,7 +532,7 @@ describe('@rrweb/browser-client device metadata', () => {
       },
       {
         userAgent: chromeUA,
-        userAgentBrands: 'Not?A_Brand 99, Chromium 130, Google Chrome 130',
+        userAgentBrands: JSON.stringify(chromeBrands),
         maxTouchPoints: 0,
         primaryPointer: 'fine',
       },
@@ -562,7 +562,7 @@ describe('@rrweb/browser-client device metadata', () => {
       },
       {
         userAgent: chromeUA,
-        userAgentBrands: 'Not?A_Brand 99, Chromium 130, Google Chrome 130',
+        userAgentBrands: JSON.stringify(chromeBrands),
         maxTouchPoints: 10,
         primaryPointer: 'fine',
       },
@@ -577,7 +577,7 @@ describe('@rrweb/browser-client device metadata', () => {
       },
       {
         userAgent: androidUA,
-        userAgentBrands: 'Not?A_Brand 99, Chromium 130, Google Chrome 130',
+        userAgentBrands: JSON.stringify(chromeBrands),
         maxTouchPoints: 5,
         primaryPointer: 'coarse',
       },

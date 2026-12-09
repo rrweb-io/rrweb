@@ -524,7 +524,9 @@ export function start(
       initialPayload.language = 'unknown';
     }
     // browser, OS and device type are derived from these server side, so
-    // that the parsing can improve without customers updating this script
+    // that the parsing can improve without customers updating this script.
+    // Chromium freezes the OS version in its user agent (Windows 11 reads
+    // as 10), so only the OS family is reliable
     try {
       initialPayload.userAgent = navigator.userAgent;
     } catch (e) {
@@ -539,9 +541,10 @@ export function start(
         }
       ).userAgentData?.brands;
       if (brands?.length) {
-        initialPayload.userAgentBrands = brands
-          .map(({ brand, version }) => `${brand} ${version}`)
-          .join(', ');
+        // JSON, as brand names can contain any punctuation
+        initialPayload.userAgentBrands = JSON.stringify(
+          brands.map(({ brand, version }) => ({ brand, version })),
+        );
       }
     } catch (e) {
       // not available; userAgent still identifies the browser
@@ -549,14 +552,16 @@ export function start(
     try {
       // 0 without a touchscreen; also tells an iPad from the Mac it claims
       // to be in its user agent
-      if (typeof navigator.maxTouchPoints === 'number') {
-        initialPayload.maxTouchPoints = navigator.maxTouchPoints;
+      const maxTouchPoints = navigator.maxTouchPoints;
+      if (typeof maxTouchPoints === 'number') {
+        initialPayload.maxTouchPoints = maxTouchPoints;
       }
     } catch (e) {
       // leave unset rather than claim there's no touchscreen
     }
     try {
-      // 'fine' alongside maxTouchPoints > 0 is a laptop with a touchscreen
+      // whether the main input is touch-like; a touchscreen laptop has
+      // touch points but a 'fine' primary pointer
       initialPayload.primaryPointer =
         ['coarse', 'fine', 'none'].find(
           (accuracy) => window.matchMedia(`(pointer: ${accuracy})`).matches,
