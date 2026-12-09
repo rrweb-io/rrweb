@@ -618,6 +618,13 @@ function serializeElementNode(
   }
   // form fields
   if (['input', 'textarea', 'select'].includes(tagName)) {
+    if (
+      tagName === 'input' &&
+      (n as HTMLInputElement).type === 'password' &&
+      maskInputOptions.password
+    ) {
+      mirror.rememberPasswordInput((n as HTMLInputElement).name);
+    }
     const value = (n as HTMLInputElement | HTMLTextAreaElement).value;
     const checked = (n as HTMLInputElement).checked;
     const type = mirror.getInputType(n, maskInputOptions);

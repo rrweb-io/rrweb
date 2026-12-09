@@ -16,10 +16,11 @@ import { Mirror, absolutifyURLs } from '../src/utils';
 const serializeNode = (
   node: Node,
   maskInputOptions: MaskInputOptions = {},
+  mirror = new Mirror(),
 ): serializedNodeWithId | null => {
   return serializeNodeWithId(node, {
     doc: document,
-    mirror: new Mirror(),
+    mirror,
     blockClass: 'blockblock',
     blockSelector: null,
     maskTextClass: 'maskmask',
@@ -308,6 +309,37 @@ describe('form', () => {
 
     const serialized = serializeNode(input, { password: true }) as elementNode;
     expect(serialized.attributes.value).toBe('hunter2');
+  });
+
+  it('masks a text input with autocomplete="password"', () => {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.setAttribute('autocomplete', 'password');
+    input.value = 'hunter2';
+
+    const serialized = serializeNode(input, { password: true }) as elementNode;
+    expect(serialized.attributes.value).toBe('*******');
+  });
+
+  it('remembers password names while taking a snapshot', () => {
+    const mirror = new Mirror();
+    const password = document.createElement('input');
+    password.type = 'password';
+    password.name = 'credential';
+    password.value = 'hunter2';
+    expect(
+      (serializeNode(password, { password: true }, mirror) as elementNode)
+        .attributes.value,
+    ).toBe('*******');
+
+    const revealed = document.createElement('input');
+    revealed.type = 'text';
+    revealed.name = 'credential';
+    revealed.value = 'hunter2';
+    expect(
+      (serializeNode(revealed, { password: true }, mirror) as elementNode)
+        .attributes.value,
+    ).toBe('*******');
   });
 });
 

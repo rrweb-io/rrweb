@@ -411,7 +411,7 @@ export function getInputType(element: HTMLElement): Lowercase<string> | null {
   // Autocomplete attribute can signify this is a password field
   if (element.tagName === 'INPUT') {
     const autocomplete = element.getAttribute('autocomplete');
-    const sensitiveTokens = ['current-password', 'new-password'];
+    const sensitiveTokens = ['current-password', 'new-password', 'password'];
     if (
       autocomplete &&
       autocomplete
