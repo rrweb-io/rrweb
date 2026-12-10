@@ -36,6 +36,7 @@ import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
 import removeNodeEvents from './events/remove-node';
 import autocompleteMutationEvents from './events/autocomplete-mutation';
+import focusFieldEvents from './events/focus-field';
 import { ReplayerEvents } from '@rrweb/types';
 
 interface ISuite {
@@ -338,6 +339,217 @@ describe('replayer', function () {
         ['input', 'off', 'updated'],
         ['textarea', 'off', 'updated'],
       ]);
+    });
+  });
+
+  describe('recorded focus and the viewer', () => {
+    // Plays the recording from `start` to its end, which leaves #postcode
+    // focused. Notes whether each field was read-only while it received
+    // focus, each key press in the replay with whether it was cancelled, and
+    // key presses on the host page, which has a button before and after the
+    // replay. `setup` runs in the rebuilt replay document as `doc`, and
+    // `hostSetup` on the host page before the replayer starts.
+    const playToFocus = async ({
+      interact = false,
+      insertStyleRules = [] as string[],
+      setup = '',
+      hostSetup = '',
+      start = 0,
+    } = {}) => {
+      // A page without window focus gets no focus events.
+      const session = await page.target().createCDPSession();
+      await session.send('Emulation.setFocusEmulationEnabled', {
+        enabled: true,
+      });
+      await page.evaluate(`
+        ${hostSetup}
+        events = ${JSON.stringify(focusFieldEvents)};
+        const { Replayer, ReplayerEvents } = rrweb;
+        window.readOnlyOnFocus = {};
+        window.keys = [];
+        window.hostKeys = [];
+        var replayer = new Replayer(events, {
+          insertStyleRules: ${JSON.stringify(insertStyleRules)},
+        });
+        if (${interact}) replayer.enableInteract();
+        const button = (id) =>
+          Object.assign(document.createElement('button'), { id });
+        document.body.prepend(button('before'));
+        document.body.append(button('after'));
+        window.addEventListener('keydown', (e) => hostKeys.push(e.key));
+        replayer.on(ReplayerEvents.FullsnapshotRebuilded, () => {
+          const doc = replayer.iframe.contentDocument;
+          const { EventTarget } = replayer.iframe.contentWindow;
+          const on = EventTarget.prototype.addEventListener.bind(doc);
+          on('focus', (e) => { readOnlyOnFocus[e.target.id] = e.target.hasAttribute('readonly'); }, true);
+          on('keydown', (e) => keys.push(e.key + (e.defaultPrevented ? ' cancelled' : '')));
+          ${setup}
+        });
+        replayer.on(ReplayerEvents.Finish, () => (window.finished = true));
+        replayer.play(${start});
+      `);
+      await page.waitForFunction('window.finished');
+    };
+    const field = (id: string) =>
+      page.evaluate(`
+        (() => {
+          const el = replayer.iframe.contentDocument.getElementById('${id}');
+          return { value: el.value, readOnly: el.readOnly };
+        })()
+      `);
+    const focusInReplay = (script: string) =>
+      page.evaluate(`
+        (() => {
+          const doc = replayer.iframe.contentDocument;
+          ${script}
+        })()
+      `);
+
+    const active = () =>
+      page.evaluate('replayer.iframe.contentDocument.activeElement.id');
+
+    it('keeps a field read-only only while the replay focuses it', async () => {
+      await playToFocus();
+      expect(await page.evaluate('readOnlyOnFocus')).toEqual({
+        locked: true,
+        order: false,
+        postcode: true,
+      });
+      expect(await field('postcode')).toEqual({ value: '', readOnly: false });
+      expect(await field('locked')).toEqual({ value: '', readOnly: true });
+    });
+
+    it.each(['display: none', 'visibility: hidden'])(
+      'still focuses a field that a read-only style hides with %s',
+      async (rule) => {
+        await playToFocus({
+          insertStyleRules: [`#postcode:read-only { ${rule} }`],
+        });
+        expect(await page.evaluate('readOnlyOnFocus')).toMatchObject({
+          postcode: false,
+        });
+        expect(await active()).toBe('postcode');
+      },
+    );
+
+    it('keeps the field read-only where checkVisibility is missing', async () => {
+      await playToFocus({
+        setup:
+          'delete replayer.iframe.contentWindow.Element.prototype.checkVisibility;',
+      });
+      expect(await page.evaluate('readOnlyOnFocus')).toMatchObject({
+        postcode: true,
+      });
+    });
+
+    it('keeps the focus that a focus handler moved elsewhere', async () => {
+      await playToFocus({
+        setup: `doc.getElementById('postcode').addEventListener(
+          'focus', () => doc.getElementById('locked').focus(), { once: true });`,
+      });
+      expect(await active()).toBe('locked');
+    });
+
+    it('keeps the focus that a blur handler moved elsewhere', async () => {
+      await playToFocus({
+        setup: `doc.getElementById('order').addEventListener(
+          'blur', () => doc.getElementById('locked').focus(), { once: true });`,
+      });
+      expect(await active()).toBe('locked');
+    });
+
+    it('keeps key presses from editing a focused field', async () => {
+      await playToFocus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('a');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.press('Escape');
+      expect(await page.evaluate('keys')).toEqual([
+        '  cancelled',
+        'ArrowDown cancelled',
+        'a cancelled',
+        'Backspace cancelled',
+        'Escape',
+      ]);
+      expect(await page.evaluate('hostKeys')).toEqual([]);
+      expect(await field('postcode')).toEqual({ value: '', readOnly: false });
+    });
+
+    it('leaves keys alone where they cannot edit a recorded field', async () => {
+      // The host's own field exists before a forward seek through the
+      // recording, which gives it a mirror id.
+      await playToFocus({
+        setup: `const own = doc.createElement('input');
+          own.id = 'own';
+          doc.body.append(own);`,
+        start: 250,
+      });
+      await page.keyboard.press('ArrowLeft');
+      await focusInReplay(`doc.getElementById('postcode').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }))`);
+      await focusInReplay(`doc.getElementById('locked').focus()`);
+      await page.keyboard.press('a');
+      await focusInReplay(`doc.getElementById('go').focus()`);
+      await page.keyboard.press('Space');
+      await focusInReplay(`doc.getElementById('notes').focus()`);
+      await page.keyboard.press('ArrowDown');
+      await focusInReplay(`doc.getElementById('own').focus()`);
+      await page.keyboard.press('b');
+      expect(await page.evaluate('keys')).toEqual([
+        'ArrowLeft',
+        'x',
+        'a',
+        ' ',
+        'ArrowDown',
+        'b',
+      ]);
+      expect(await field('own')).toEqual({ value: 'b', readOnly: false });
+    });
+
+    it('keeps blocking edits when the host page patches addEventListener', async () => {
+      // Like Zone.js after a rebuild: the host's method skips the replay.
+      await playToFocus({
+        hostSetup: `
+          const add = EventTarget.prototype.addEventListener;
+          EventTarget.prototype.addEventListener = function (...args) {
+            if (this.nodeType === 9 && this !== document) return;
+            return add.apply(this, args);
+          };`,
+      });
+      await page.keyboard.press('a');
+      expect(await page.evaluate('keys')).toEqual(['a cancelled']);
+      expect(await field('postcode')).toEqual({ value: '', readOnly: false });
+    });
+
+    it('leaves browser shortcuts to the browser', async () => {
+      await playToFocus();
+      await page.keyboard.down('Control');
+      await page.keyboard.press('a');
+      await page.keyboard.up('Control');
+      expect(await page.evaluate('keys')).toEqual(['Control', 'a']);
+    });
+
+    it('lets Tab move focus to the host page after the replay', async () => {
+      await playToFocus();
+      // Tab through the replay's remaining fields, then out of it.
+      for (let i = 0; i < 6; i++) await page.keyboard.press('Tab');
+      expect(await page.evaluate('document.activeElement.id')).toBe('after');
+    });
+
+    it('lets Shift+Tab move focus to the host page before the replay', async () => {
+      await playToFocus();
+      await page.keyboard.down('Shift');
+      await page.keyboard.press('Tab');
+      await page.keyboard.up('Shift');
+      expect(await page.evaluate('document.activeElement.id')).toBe('before');
+    });
+
+    it('lets key presses through when the viewer may interact', async () => {
+      await playToFocus({ interact: true });
+      await page.keyboard.press('a');
+      expect(await page.evaluate('keys')).toEqual(['a']);
+      expect(await field('postcode')).toEqual({ value: 'a', readOnly: false });
     });
   });
 

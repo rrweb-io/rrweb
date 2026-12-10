@@ -115,6 +115,32 @@ function indicatesTouchDevice(e: eventWithTime) {
   );
 }
 
+/**
+ * Whether the viewer could type in the field, where browsers offer autofill.
+ * The prototype's method is used, as a control named matches hides a form's.
+ */
+const isEditable = (el: Element) =>
+  Element.prototype.matches.call(el, 'input:read-write, textarea:read-write');
+
+/**
+ * With its accessibility support on, which any assistive tech or app using
+ * accessibility APIs turns on, Chrome treats focus as a click and offers the
+ * viewer's saved addresses, even on autocomplete="off" fields. It offers
+ * nothing on a read-only field, so the field is read-only during the call,
+ * unless a recorded style hides read-only fields, which then refuse focus.
+ */
+function focusWithoutAutofill(el: HTMLElement) {
+  const lock = isEditable(el);
+  if (lock) el.setAttribute('readonly', '');
+  if (lock && el.checkVisibility?.({ checkVisibilityCSS: true }) === false)
+    el.removeAttribute('readonly');
+  try {
+    el.focus({ preventScroll: true });
+  } finally {
+    if (lock) el.removeAttribute('readonly');
+  }
+}
+
 export class Replayer {
   public wrapper: HTMLDivElement;
   public iframe: HTMLIFrameElement;
@@ -735,6 +761,27 @@ export class Replayer {
   }
 
   /**
+   * Unless the viewer may interact, keys that would edit a recorded field or
+   * open the browser's autofill do nothing. Navigation, shortcuts and fields
+   * the host added keep working.
+   */
+  private blockViewerEdits = (event: KeyboardEvent) => {
+    const target = event.composedPath()[0] as HTMLElement;
+    const { key } = event;
+    if (
+      this.iframe.style.pointerEvents === 'none' &&
+      event.isTrusted &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      this.mirror.getId(target) > 0 &&
+      isEditable(target) &&
+      (/^(.|Backspace|Delete|Enter)$/u.test(key) ||
+        (target.tagName === 'INPUT' && /^Arrow(Up|Down)$/.test(key)))
+    )
+      event.preventDefault();
+  };
+
+  /**
    * Empties the replayer's cache and reclaims memory.
    * The replayer will use this cache to speed up the playback.
    */
@@ -978,6 +1025,16 @@ export class Replayer {
     }
     const { documentElement, head } = this.iframe.contentDocument;
     this.insertStyleRules(documentElement, head);
+    // Rebuilding removes listeners. The replay window's own method is used,
+    // as a recorded form named addEventListener hides the document's and the
+    // host page may have patched its own.
+    const { EventTarget } = this.iframe.contentWindow as typeof window;
+    EventTarget.prototype.addEventListener.call(
+      this.iframe.contentDocument,
+      'keydown',
+      this.blockViewerEdits,
+      true,
+    );
     collectedDialogs.forEach((d) => applyDialogToTopLevel(d));
     if (!this.service.state.matches('playing')) {
       this.iframe.contentDocument
@@ -1304,9 +1361,7 @@ export class Replayer {
             break;
           case MouseInteractions.Focus:
             if (triggerFocus && (target as HTMLElement).focus) {
-              (target as HTMLElement).focus({
-                preventScroll: true,
-              });
+              focusWithoutAutofill(target as HTMLElement);
             }
             break;
           case MouseInteractions.Click:
