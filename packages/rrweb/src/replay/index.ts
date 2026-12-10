@@ -29,6 +29,7 @@ import type {
 } from 'rrdom';
 import * as mittProxy from 'mitt';
 import { Timer, addDelay } from './timer';
+import { drawTaperedTrail, SmoothReplay, type CastPhase } from './smooth';
 import {
   createPlayerService,
   createSpeedService,
@@ -104,6 +105,7 @@ const defaultMouseTailConfig = {
   lineCap: 'round',
   lineWidth: 3,
   strokeStyle: 'red',
+  taper: false,
 } as const;
 
 function indicatesTouchDevice(e: eventWithTime) {
@@ -135,6 +137,7 @@ export class Replayer {
   private mouse: HTMLDivElement;
   private mouseTail: HTMLCanvasElement | null = null;
   private tailPositions: Array<{ x: number; y: number }> = [];
+  private smooth: SmoothReplay;
 
   private emitter: Emitter = mitt();
 
@@ -434,6 +437,9 @@ export class Replayer {
         );
       }, 1);
     }
+    this.smooth = new SmoothReplay(this, this.mouse, (p) =>
+      this.drawMouseTail(p),
+    );
   }
 
   public on(event: string, handler: Handler) {
@@ -453,6 +459,7 @@ export class Replayer {
         key as keyof playerConfig
       ] = config[key as keyof playerConfig];
     });
+    this.smooth.configure();
     if (!this.config.skipInactive) {
       this.backToNormal();
     }
@@ -697,6 +704,7 @@ export class Replayer {
         delay: event.delay!,
       });
     }
+    this.smooth.added(event);
     // throttle to protect against rapid calls to addEvent
     cancelAnimationFrame(this.addEventEmitThrottle);
     this.addEventEmitThrottle = requestAnimationFrame(() => {
@@ -802,12 +810,17 @@ export class Replayer {
         default:
           break;
       }
-      const castFn = this.getCastFn(event, true);
+      const castFn = this.castFnFor(event, 'seek');
       castFn();
     }
   };
 
-  private getCastFn = (event: eventWithTime, isSync = false) => {
+  // the player's machine knows only whether a cast is synchronous
+  private getCastFn = (event: eventWithTime, isSync = false) =>
+    this.castFnFor(event, isSync ? 'catch-up' : 'timer');
+
+  private castFnFor = (event: eventWithTime, phase: CastPhase) => {
+    const isSync = phase !== 'timer';
     let castFn: undefined | (() => void);
     switch (event.type) {
       case EventType.DomContentLoaded:
@@ -908,6 +921,7 @@ export class Replayer {
 
       this.service.send({ type: 'CAST_EVENT', payload: { event } });
 
+      this.smooth.cast(event, phase);
       this.emitter.emit(ReplayerEvents.EventCast, event);
     };
     return wrappedCastFn;
@@ -2324,7 +2338,7 @@ export class Replayer {
 
     this.mouse.style.left = `${_x}px`;
     this.mouse.style.top = `${_y}px`;
-    if (!isSync) {
+    if (!isSync && !this.smooth.mode.cursor) {
       this.drawMouseTail({ x: _x, y: _y });
     }
     this.hoverElements(target as Element);
@@ -2335,7 +2349,7 @@ export class Replayer {
       return;
     }
 
-    const { lineCap, lineWidth, strokeStyle, duration } =
+    const { lineCap, lineWidth, strokeStyle, duration, taper } =
       this.config.mouseTail === true
         ? defaultMouseTailConfig
         : Object.assign({}, defaultMouseTailConfig, this.config.mouseTail);
@@ -2349,10 +2363,13 @@ export class Replayer {
         return;
       }
       ctx.clearRect(0, 0, this.mouseTail.width, this.mouseTail.height);
-      ctx.beginPath();
-      ctx.lineWidth = lineWidth;
       ctx.lineCap = lineCap;
       ctx.strokeStyle = strokeStyle;
+      if (taper) {
+        return drawTaperedTrail(ctx, this.tailPositions, lineWidth);
+      }
+      ctx.beginPath();
+      ctx.lineWidth = lineWidth;
       ctx.moveTo(this.tailPositions[0].x, this.tailPositions[0].y);
       this.tailPositions.forEach((p) => ctx.lineTo(p.x, p.y));
       ctx.stroke();
