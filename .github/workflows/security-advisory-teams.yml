@@ -31,10 +31,13 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         shell: bash
         run: |
-          # Run logs are public, so every failure reports the same message and
-          # nothing here reveals whether a report exists.
+          # Run logs are public, so a failure reports only the step and HTTP status, never report details.
+          err="$RUNNER_TEMP/advisory-sync-error"
+          http_status() {
+            grep -oE 'HTTP [0-9]{3}' "$err" | head -n 1 || echo 'no HTTP status'
+          }
           fail() {
-            echo '::error::Could not sync private vulnerability report collaborators.'
+            echo "::error::Could not sync private vulnerability report collaborators ($1)."
             exit 1
           }
 
@@ -46,19 +49,23 @@ jobs:
               --jq '.[] | select(.submission != null) | .ghsa_id'
           }
 
-          if ! triage_ids=$(report_ids triage 2>/dev/null) || ! draft_ids=$(report_ids draft 2>/dev/null); then
-            fail
+          if ! triage_ids=$(report_ids triage 2>"$err") || ! draft_ids=$(report_ids draft 2>"$err"); then
+            fail "list: $(http_status)"
           fi
 
-          failed=0
+          failed=''
           while IFS= read -r advisory_id; do
             if [[ -z "$advisory_id" ]]; then
               continue
             fi
 
             # The update replaces both lists, so send the current users and teams back with the defaults added.
-            if ! advisory=$(gh api "$endpoint/$advisory_id" 2>/dev/null) ||
-              ! update=$(jq -c --argjson defaults "$default_teams" '
+            if ! advisory=$(gh api "$endpoint/$advisory_id" 2>"$err"); then
+              failed="read: $(http_status)"
+              continue
+            fi
+
+            if ! update=$(jq -c --argjson defaults "$default_teams" '
                 select(.submission != null and (.state == "triage" or .state == "draft"))
                 | (.collaborating_teams // [] | map(.slug)) as $current
                 | select(($defaults - $current) | length > 0)
@@ -67,7 +74,7 @@ jobs:
                     collaborating_teams: ($current + $defaults | unique)
                   }
               ' <<< "$advisory" 2>/dev/null); then
-              failed=1
+              failed='read: unexpected response'
               continue
             fi
 
@@ -78,15 +85,16 @@ jobs:
             if ! updated=$(gh api --method PATCH "$endpoint/$advisory_id" --input - --jq '{
                 collaborating_users: (.collaborating_users // [] | map(.login)),
                 collaborating_teams: (.collaborating_teams // [] | map(.slug))
-              }' <<< "$update" 2>/dev/null) ||
-              ! jq -e --argjson update "$update" '
+              }' <<< "$update" 2>"$err"); then
+              failed="update: $(http_status)"
+            elif ! jq -e --argjson update "$update" '
                 ($update.collaborating_users - .collaborating_users) == [] and
                 ($update.collaborating_teams - .collaborating_teams) == []
               ' <<< "$updated" >/dev/null 2>&1; then
-              failed=1
+              failed='update: collaborators missing from response'
             fi
           done < <(sort -u <<< "$triage_ids"$'\n'"$draft_ids")
 
-          if (( failed )); then
-            fail
+          if [[ -n "$failed" ]]; then
+            fail "$failed"
           fi
