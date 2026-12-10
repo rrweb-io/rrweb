@@ -21,7 +21,7 @@ jobs:
       # GitHub App installed on this repository with Repository security advisories write access.
       - name: Create advisory token
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.SECURITY_ADVISORY_APP_ID }}
           private-key: ${{ secrets.SECURITY_ADVISORY_APP_PRIVATE_KEY }}
@@ -60,10 +60,10 @@ jobs:
             if ! advisory=$(gh api "$endpoint/$advisory_id" 2>/dev/null) ||
               ! update=$(jq -c --argjson defaults "$default_teams" '
                 select(.submission != null and (.state == "triage" or .state == "draft"))
-                | (.collaborating_teams | map(.slug)) as $current
+                | (.collaborating_teams // [] | map(.slug)) as $current
                 | select(($defaults - $current) | length > 0)
                 | {
-                    collaborating_users: (.collaborating_users | map(.login)),
+                    collaborating_users: (.collaborating_users // [] | map(.login)),
                     collaborating_teams: ($current + $defaults | unique)
                   }
               ' <<< "$advisory" 2>/dev/null); then
@@ -76,8 +76,8 @@ jobs:
             fi
 
             if ! updated=$(gh api --method PATCH "$endpoint/$advisory_id" --input - --jq '{
-                collaborating_users: (.collaborating_users | map(.login)),
-                collaborating_teams: (.collaborating_teams | map(.slug))
+                collaborating_users: (.collaborating_users // [] | map(.login)),
+                collaborating_teams: (.collaborating_teams // [] | map(.slug))
               }' <<< "$update" 2>/dev/null) ||
               ! jq -e --argjson update "$update" '
                 ($update.collaborating_users - .collaborating_users) == [] and
