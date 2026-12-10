@@ -94,7 +94,11 @@ const REBUILD_TARGET_ERROR =
 const SANDBOXED_IFRAME_ROOT_ERROR =
   'rrweb-snapshot.createSandboxedIframe() requires root to be connected to a document before creating a sandboxed iframe.';
 
-const sandboxedRebuildDocuments = new WeakSet<Document>();
+// Track the iframe element rather than the document it held at creation time:
+// some browsers (e.g. Firefox 140) replace an iframe's initial about:blank
+// document after insertion, and every browser does so when the iframe is
+// re-attached to the DOM. The sandbox policy is still verified on every rebuild.
+const sandboxedRebuildIframes = new WeakSet<Element>();
 
 /**
  * Options used to rebuild a serialized snapshot into a live document.
@@ -180,9 +184,11 @@ function assertRebuildTargetAllowed(options: RebuildOptions): void {
     return;
   }
 
+  const frameElement = win.frameElement;
   if (
-    sandboxedRebuildDocuments.has(options.doc) &&
-    isSupportedSandboxedIframe(win.frameElement)
+    frameElement &&
+    sandboxedRebuildIframes.has(frameElement) &&
+    isSupportedSandboxedIframe(frameElement)
   ) {
     return;
   }
@@ -799,7 +805,7 @@ export function createSandboxedIframe(
     throw new Error(SANDBOXED_IFRAME_ROOT_ERROR);
   }
 
-  sandboxedRebuildDocuments.add(doc);
+  sandboxedRebuildIframes.add(iframe);
 
   return iframe;
 }
