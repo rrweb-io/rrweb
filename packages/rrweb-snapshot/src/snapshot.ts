@@ -25,7 +25,6 @@ import {
   maskInputValue,
   isNativeShadowDom,
   stringifyStylesheet,
-  getInputType,
   toLowerCase,
   extractFileExtension,
   absolutifyURLs,
@@ -452,6 +451,7 @@ function serializeNode(
     case n.ELEMENT_NODE:
       return serializeElementNode(n as HTMLElement, {
         doc,
+        mirror,
         blockClass,
         blockSelector,
         inlineStylesheet,
@@ -542,6 +542,7 @@ function serializeElementNode(
   n: HTMLElement,
   options: {
     doc: Document;
+    mirror: Mirror;
     blockClass: string | RegExp;
     blockSelector: string | null;
     inlineStylesheet: boolean;
@@ -560,6 +561,7 @@ function serializeElementNode(
 ): serializedNode | false {
   const {
     doc,
+    mirror,
     blockClass,
     blockSelector,
     inlineStylesheet,
@@ -616,8 +618,16 @@ function serializeElementNode(
   }
   // form fields
   if (['input', 'textarea', 'select'].includes(tagName)) {
+    if (
+      tagName === 'input' &&
+      (n as HTMLInputElement).type === 'password' &&
+      maskInputOptions.password
+    ) {
+      mirror.rememberPasswordInput((n as HTMLInputElement).name);
+    }
     const value = (n as HTMLInputElement | HTMLTextAreaElement).value;
     const checked = (n as HTMLInputElement).checked;
+    const type = mirror.getInputType(n, maskInputOptions);
     if (
       attributes.type !== 'radio' &&
       attributes.type !== 'checkbox' &&
@@ -627,7 +637,7 @@ function serializeElementNode(
     ) {
       attributes.value = maskInputValue({
         element: n,
-        type: getInputType(n),
+        type,
         tagName,
         value,
         maskInputOptions,

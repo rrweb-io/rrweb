@@ -14,7 +14,12 @@ import {
   ISuite,
 } from './utils';
 import type { recordOptions } from '../src/types';
-import { eventWithTime, NodeType, EventType } from '@rrweb/types';
+import {
+  eventWithTime,
+  NodeType,
+  EventType,
+  IncrementalSource,
+} from '@rrweb/types';
 import { visitSnapshot } from 'rrweb-snapshot';
 
 describe('record integration tests', function (this: ISuite) {
@@ -623,6 +628,56 @@ describe('record integration tests', function (this: ISuite) {
       'window.snapshots',
     )) as eventWithTime[];
     await assertSnapshot(snapshots);
+  });
+
+  it('masks a password field replaced by a text field with the same name', async () => {
+    const page: puppeteer.Page = await browser.newPage();
+    await page.goto('about:blank');
+    await page.setContent(getHtml.call(this, 'password-replacement.html'));
+    await waitForRAF(page);
+
+    await page.type('#password', 'hunter2');
+    await page.evaluate(() => {
+      const password = document.querySelector('#password') as HTMLInputElement;
+      const revealed = document.createElement('input');
+      revealed.id = password.id;
+      revealed.name = password.name;
+      revealed.type = 'text';
+      revealed.value = password.value;
+      password.replaceWith(revealed);
+    });
+    await waitForRAF(page);
+    await page.type('#password', 'XY');
+
+    const snapshots = (await page.evaluate(
+      'window.snapshots',
+    )) as eventWithTime[];
+    const addedInputs = snapshots.flatMap((event) =>
+      event.type === EventType.IncrementalSnapshot &&
+      event.data.source === IncrementalSource.Mutation
+        ? event.data.adds.map(({ node }) => node)
+        : [],
+    );
+    expect(addedInputs).toContainEqual(
+      expect.objectContaining({
+        type: NodeType.Element,
+        tagName: 'input',
+        attributes: expect.objectContaining({
+          name: 'credential',
+          type: 'text',
+          value: '*******',
+        }),
+      }),
+    );
+
+    const inputTexts = snapshots.flatMap((event) =>
+      event.type === EventType.IncrementalSnapshot &&
+      event.data.source === IncrementalSource.Input
+        ? [event.data.text]
+        : [],
+    );
+    expect(inputTexts).toContain('********');
+    expect(JSON.stringify(snapshots)).not.toContain('hunter2');
   });
 
   it('should mask inputs via function call', async () => {
