@@ -1,5 +1,12 @@
 # rrvideo
 
+## 2.4.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - rrweb-player@2.4.1
+
 ## 2.4.0
 
 ### Patch Changes

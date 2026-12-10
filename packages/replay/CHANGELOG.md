@@ -1,5 +1,13 @@
 # @rrweb/replay
 
+## 2.4.1
+
+### Patch Changes
+
+- Updated dependencies [[`ec5822d`](https://github.com/rrweb-io/rrweb/commit/ec5822dada059cef9826c0665e2d0bb46d30de59)]:
+  - rrweb@2.4.1
+  - @rrweb/types@2.4.1
+
 ## 2.4.0
 
 ### Patch Changes
