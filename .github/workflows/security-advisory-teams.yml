@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Fail instead of updating if any report would be changed
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -29,6 +34,7 @@ jobs:
       - name: Add advisory collaborators
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
         shell: bash
         run: |
           # Run logs are public, so a failure reports only the step and HTTP status, never report details.
@@ -49,6 +55,16 @@ jobs:
               --jq '.[] | select(.submission != null) | .ghsa_id'
           }
 
+          # Without team access the app sees no teams on a report, so it would
+          # resend only the defaults and drop any team added by hand.
+          team_slugs=$(jq -r '.[]' <<< "$default_teams")
+          while IFS= read -r team; do
+            if ! gh api "orgs/$GITHUB_REPOSITORY_OWNER/teams/$team" --silent 2>"$err"; then
+              echo "::error::The GitHub App cannot read the $team team ($(http_status)). Check that the team exists and that the app has Organization permissions > Members: Read-only."
+              exit 1
+            fi
+          done <<< "$team_slugs"
+
           if ! triage_ids=$(report_ids triage 2>"$err") || ! draft_ids=$(report_ids draft 2>"$err"); then
             fail "list: $(http_status)"
           fi
@@ -67,18 +83,26 @@ jobs:
 
             if ! update=$(jq -c --argjson defaults "$default_teams" '
                 select(.submission != null and (.state == "triage" or .state == "draft"))
-                | (.collaborating_teams // [] | map(.slug)) as $current
+                | if [.collaborating_users, .collaborating_teams] | all(type == "array") then . else error end
+                | (.collaborating_teams | map(.slug)) as $current
                 | select(($defaults - $current) | length > 0)
                 | {
-                    collaborating_users: (.collaborating_users // [] | map(.login)),
+                    collaborating_users: (.collaborating_users | map(.login)),
                     collaborating_teams: ($current + $defaults | unique)
                   }
               ' <<< "$advisory" 2>/dev/null); then
-              failed='read: unexpected response'
+              failed='read: collaborator lists missing from response'
               continue
             fi
 
             if [[ -z "$update" ]]; then
+              continue
+            fi
+
+            # When every report already has the default teams, a passing dry run
+            # shows the app can see the teams on a report without writing anything.
+            if [[ "$DRY_RUN" == true ]]; then
+              failed='dry run: a report would be updated'
               continue
             fi
 
@@ -88,10 +112,13 @@ jobs:
               }' <<< "$update" 2>"$err"); then
               failed="update: $(http_status)"
             elif ! jq -e --argjson update "$update" '
-                ($update.collaborating_users - .collaborating_users) == [] and
+                ($update.collaborating_users - .collaborating_users) == []
+              ' <<< "$updated" >/dev/null 2>&1; then
+              failed='update: users missing from response'
+            elif ! jq -e --argjson update "$update" '
                 ($update.collaborating_teams - .collaborating_teams) == []
               ' <<< "$updated" >/dev/null 2>&1; then
-              failed='update: collaborators missing from response'
+              failed='update: teams missing from response'
             fi
           done < <(sort -u <<< "$triage_ids"$'\n'"$draft_ids")
 
