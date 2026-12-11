@@ -1,0 +1,99 @@
+{
+  "name": "@rrweb/cli",
+  "version": "0.1.0",
+  "description": "Authenticate with rrweb Cloud and publish replay links to GitHub pull requests",
+  "homepage": "https://github.com/rrweb-io/rrweb/tree/main/packages/cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rrweb-io/rrweb.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "rrweb": "./dist/bin/rrweb.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "VERIFICATION.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "bun": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./auth": {
+      "types": "./src/auth/index.ts",
+      "bun": "./src/auth/index.ts",
+      "import": "./dist/auth/index.js"
+    },
+    "./auth/keyring": {
+      "types": "./src/auth/adapters/keyring.ts",
+      "bun": "./src/auth/adapters/keyring.ts",
+      "import": "./dist/auth/adapters/keyring.js"
+    },
+    "./auth/secure-file": {
+      "types": "./src/auth/adapters/secure-file.ts",
+      "bun": "./src/auth/adapters/secure-file.ts",
+      "import": "./dist/auth/adapters/secure-file.js"
+    },
+    "./auth/file-lock": {
+      "types": "./src/auth/adapters/file-lock.ts",
+      "bun": "./src/auth/adapters/file-lock.ts",
+      "import": "./dist/auth/adapters/file-lock.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "scripts": {
+    "build": "vp pack src/index.ts src/bin/rrweb.ts src/auth/index.ts src/auth/adapters/keyring.ts src/auth/adapters/secure-file.ts src/auth/adapters/file-lock.ts --root src --out-dir dist --format esm --platform node --target node22 --dts --sourcemap --clean --deps.never-bundle @github/keytar --deps.never-bundle @openclaw/fs-safe --deps.never-bundle commander --deps.never-bundle env-paths --deps.never-bundle open --deps.never-bundle openid-client --deps.never-bundle zod",
+    "test": "vp test run",
+    "test:contracts": "vp test run src/dependency-contracts",
+    "test:auth": "vp test run src/auth",
+    "lint": "vp lint --import-plugin --tsconfig ./tsconfig.json",
+    "typecheck": "vp lint --import-plugin --tsconfig ./tsconfig.json --type-aware --type-check",
+    "check:release-config": "vp test run scripts/check-release-config.test.ts",
+    "prepack": "npm run check:release-config 1>&2 && npm run build 1>&2",
+    "check-types": "npm run typecheck",
+    "prepublish": "npm run build"
+  },
+  "dependencies": {
+    "@openclaw/fs-safe": "^0.29.0",
+    "commander": "^14.0.3",
+    "env-paths": "^4.0.0",
+    "open": "^11.0.2",
+    "openid-client": "^6.8.7",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "playwright": "^1.57.0",
+    "typescript": "^5.9.3",
+    "vite-plus": "1.9.0",
+    "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "playwright": "^1.57.0"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
+  },
+  "optionalDependencies": {
+    "@github/keytar": "7.10.6"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/rrweb-io/rrweb/issues"
+  }
+}
