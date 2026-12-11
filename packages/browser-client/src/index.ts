@@ -523,7 +523,52 @@ export function start(
     } catch (e) {
       initialPayload.language = 'unknown';
     }
-    // initialPayload.userAgent = navigator.userAgent;  // we should be able to get this server side
+    // browser, OS and device type are derived from these server side, so
+    // that the parsing can improve without customers updating this script.
+    // Chromium freezes the OS version in its user agent (Windows 11 reads
+    // as 10), so only the OS family is reliable
+    try {
+      initialPayload.userAgent = navigator.userAgent;
+    } catch (e) {
+      initialPayload.userAgent = 'unknown';
+    }
+    try {
+      // Chromium only: the real brand (the user agent can't tell e.g. Brave
+      // from Chrome), and unlike the user agent it is rarely spoofed
+      const brands = (
+        navigator as Navigator & {
+          userAgentData?: { brands?: { brand: string; version: string }[] };
+        }
+      ).userAgentData?.brands;
+      if (brands?.length) {
+        // JSON, as brand names can contain any punctuation
+        initialPayload.userAgentBrands = JSON.stringify(
+          brands.map(({ brand, version }) => ({ brand, version })),
+        );
+      }
+    } catch (e) {
+      // not available; userAgent still identifies the browser
+    }
+    try {
+      // 0 without a touchscreen; also tells an iPad from the Mac it claims
+      // to be in its user agent
+      const maxTouchPoints = navigator.maxTouchPoints;
+      if (typeof maxTouchPoints === 'number') {
+        initialPayload.maxTouchPoints = maxTouchPoints;
+      }
+    } catch (e) {
+      // leave unset rather than claim there's no touchscreen
+    }
+    try {
+      // whether the main input is touch-like; a touchscreen laptop has
+      // touch points but a 'fine' primary pointer
+      initialPayload.primaryPointer =
+        ['coarse', 'fine', 'none'].find(
+          (accuracy) => window.matchMedia(`(pointer: ${accuracy})`).matches,
+        ) ?? 'unknown';
+    } catch (e) {
+      initialPayload.primaryPointer = 'unknown';
+    }
     // the following is different to EventType.Meta width/height
     // which is used in replay; it's more about what size screen
     // the visitor has for analytics

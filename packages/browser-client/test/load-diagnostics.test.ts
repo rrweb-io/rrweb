@@ -444,6 +444,207 @@ describe('@rrweb/browser-client load diagnostics', () => {
   });
 });
 
+describe('@rrweb/browser-client device metadata', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const chromeUA =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+  const firefoxUA =
+    'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0';
+  // what Safari on iPadOS sends by default, identical to Safari on a Mac
+  const macSafariUA =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15';
+  const androidUA =
+    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+  const chromeBrands = [
+    { brand: 'Not?A_Brand', version: '99' },
+    { brand: 'Chromium', version: '130' },
+    { brand: 'Google Chrome', version: '130' },
+  ];
+  const throws = () => {
+    throw new Error('blocked');
+  };
+
+  type Device = {
+    userAgent?: unknown;
+    userAgentData?: unknown;
+    maxTouchPoints?: unknown;
+    // the value of the `pointer` media feature, or a matchMedia replacement
+    pointer?: 'coarse' | 'fine' | 'none' | (() => never) | null;
+  };
+
+  function stubDevice({ pointer, ...navigatorProps }: Device) {
+    const stub = Object.create(navigator) as Navigator;
+    for (const name of ['userAgent', 'userAgentData', 'maxTouchPoints']) {
+      const value = navigatorProps[name as keyof typeof navigatorProps];
+      Object.defineProperty(
+        stub,
+        name,
+        typeof value === 'function'
+          ? { get: value as () => unknown }
+          : { value },
+      );
+    }
+    vi.stubGlobal('navigator', stub);
+    vi.stubGlobal(
+      'matchMedia',
+      typeof pointer === 'string'
+        ? (query: string) => ({ matches: query === `(pointer: ${pointer})` })
+        : pointer ?? undefined,
+    );
+  }
+
+  async function startedPayload(config: Record<string, unknown> = {}) {
+    const client = await importFreshClient();
+    client.start({
+      serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+      publicApiKey: 'public_key_rr_test',
+      includePii: true,
+      emit: () => undefined,
+      ...config,
+    });
+    return latestRecordingMetaPayload();
+  }
+
+  const deviceKeys = [
+    'userAgent',
+    'userAgentBrands',
+    'maxTouchPoints',
+    'primaryPointer',
+  ];
+
+  function devicePayload(payload: Record<string, unknown>) {
+    return Object.fromEntries(
+      Object.entries(payload).filter(([key]) => deviceKeys.includes(key)),
+    );
+  }
+
+  it.each<[string, Device, Record<string, unknown>]>([
+    [
+      'Chromium with userAgentData, mouse only',
+      {
+        userAgent: chromeUA,
+        userAgentData: { brands: chromeBrands, mobile: false },
+        maxTouchPoints: 0,
+        pointer: 'fine',
+      },
+      {
+        userAgent: chromeUA,
+        userAgentBrands: JSON.stringify(chromeBrands),
+        maxTouchPoints: 0,
+        primaryPointer: 'fine',
+      },
+    ],
+    [
+      'Firefox, which has no userAgentData',
+      { userAgent: firefoxUA, maxTouchPoints: 0, pointer: 'fine' },
+      { userAgent: firefoxUA, maxTouchPoints: 0, primaryPointer: 'fine' },
+    ],
+    [
+      'a Mac running Safari',
+      { userAgent: macSafariUA, maxTouchPoints: 0, pointer: 'fine' },
+      { userAgent: macSafariUA, maxTouchPoints: 0, primaryPointer: 'fine' },
+    ],
+    [
+      'an iPad reporting as a Mac, told apart by its touch points',
+      { userAgent: macSafariUA, maxTouchPoints: 5, pointer: 'coarse' },
+      { userAgent: macSafariUA, maxTouchPoints: 5, primaryPointer: 'coarse' },
+    ],
+    [
+      'a touchscreen laptop, whose primary pointer is still fine',
+      {
+        userAgent: chromeUA,
+        userAgentData: { brands: chromeBrands, mobile: false },
+        maxTouchPoints: 10,
+        pointer: 'fine',
+      },
+      {
+        userAgent: chromeUA,
+        userAgentBrands: JSON.stringify(chromeBrands),
+        maxTouchPoints: 10,
+        primaryPointer: 'fine',
+      },
+    ],
+    [
+      'an Android phone',
+      {
+        userAgent: androidUA,
+        userAgentData: { brands: chromeBrands, mobile: true },
+        maxTouchPoints: 5,
+        pointer: 'coarse',
+      },
+      {
+        userAgent: androidUA,
+        userAgentBrands: JSON.stringify(chromeBrands),
+        maxTouchPoints: 5,
+        primaryPointer: 'coarse',
+      },
+    ],
+    [
+      'a device with no pointer',
+      { userAgent: chromeUA, maxTouchPoints: 0, pointer: 'none' },
+      { userAgent: chromeUA, maxTouchPoints: 0, primaryPointer: 'none' },
+    ],
+    [
+      'userAgentData without brands',
+      {
+        userAgent: chromeUA,
+        userAgentData: { brands: [] },
+        maxTouchPoints: 0,
+        pointer: 'fine',
+      },
+      { userAgent: chromeUA, maxTouchPoints: 0, primaryPointer: 'fine' },
+    ],
+    [
+      'every API missing',
+      {},
+      // undefined is dropped from the JSON that is sent
+      { primaryPointer: 'unknown' },
+    ],
+    [
+      'every API throwing',
+      {
+        userAgent: throws,
+        userAgentData: throws,
+        maxTouchPoints: throws,
+        pointer: throws,
+      },
+      { userAgent: 'unknown', primaryPointer: 'unknown' },
+    ],
+  ])('describes %s', async (_, device, expected) => {
+    stubDevice(device);
+
+    const payload = await startedPayload();
+
+    expect(devicePayload(payload)).toEqual(expected);
+    // the rest of the metadata is unaffected and recording has started
+    expect(payload).toMatchObject({ screenWidth: screen.width });
+    expect(mockState.lastRecordOptions).toBeDefined();
+  });
+
+  it('lets options.meta override the device metadata', async () => {
+    stubDevice({ userAgent: firefoxUA, maxTouchPoints: 0, pointer: 'fine' });
+    const meta = { userAgent: 'custom', maxTouchPoints: 2 };
+
+    expect(await startedPayload({ meta })).toMatchObject(meta);
+  });
+
+  it('sends no device metadata without includePii', async () => {
+    stubDevice({
+      userAgent: chromeUA,
+      userAgentData: { brands: chromeBrands },
+      maxTouchPoints: 10,
+      pointer: 'fine',
+    });
+
+    const payload = await startedPayload({ includePii: false });
+
+    expect(devicePayload(payload)).toEqual({});
+  });
+});
+
 describe('@rrweb/browser-client HTTP fallback batching', () => {
   afterEach(() => {
     vi.useRealTimers();
