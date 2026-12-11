@@ -431,8 +431,21 @@ export function absolutifyURLs(cssText: string | null, href: string): string {
       path2: string,
       path3: string,
     ) => {
-      const filePath = path1 || path2 || path3;
-      const maybeQuote = quote1 || quote2 || '';
+      let filePath = path1 || path2 || path3;
+      let maybeQuote = quote1 || quote2 || '';
+      if (path3) {
+        // whitespace is allowed around the url, e.g. `url( 'a.png' )`
+        filePath = path3.trim();
+        const quote = filePath[0];
+        if (
+          (quote === '"' || quote === "'") &&
+          filePath.length > 1 &&
+          filePath[filePath.length - 1] === quote
+        ) {
+          maybeQuote = quote;
+          filePath = filePath.slice(1, -1);
+        }
+      }
       if (!filePath) {
         return origin;
       }

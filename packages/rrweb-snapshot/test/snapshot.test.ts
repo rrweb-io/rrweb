@@ -135,6 +135,26 @@ describe('absolute url to stylesheet', () => {
       'url("data:image/svg+xml;utf8,<svg width="28" height="32" viewBox="0 0 28 32" xmlns="http://www.w3.org/2000/svg"><path d="M27 14C28" fill="white"/></svg>")',
     );
   });
+  it('can handle whitespace around the url', () => {
+    expect(absolutifyURLs(`url( 'a.jpg' )`, href)).toEqual(
+      `url('http://localhost/css/a.jpg')`,
+    );
+    expect(absolutifyURLs('url(  "../a.jpg"  )', href)).toEqual(
+      `url("http://localhost/a.jpg")`,
+    );
+    expect(absolutifyURLs('url( ./a.jpg )', href)).toEqual(
+      `url(http://localhost/css/a.jpg)`,
+    );
+    expect(absolutifyURLs(`url(\n  '/a.jpg'\n)`, href)).toEqual(
+      `url('http://localhost/a.jpg')`,
+    );
+    expect(absolutifyURLs(`url( 'http://example.com/a.jpg' )`, href)).toEqual(
+      `url('http://example.com/a.jpg')`,
+    );
+    expect(absolutifyURLs(`url( '' )`, href)).toEqual(`url( '' )`);
+    expect(absolutifyURLs('url( )', href)).toEqual('url( )');
+  });
+
   it('can handle empty path', () => {
     expect(absolutifyURLs(`url('')`, href)).toEqual(`url('')`);
   });
@@ -323,6 +343,21 @@ describe('ignoreAttribute()', () => {
   it('does not ignore other attributes or other elements', () => {
     expect(ignoreAttribute('video', 'src', '')).toEqual(false);
     expect(ignoreAttribute('div', 'autoplay', '')).toEqual(false);
+  });
+});
+
+describe('style attributes', () => {
+  it('absolutifies urls with whitespace inside url()', () => {
+    const el = document.createElement('div');
+    el.setAttribute('style', "background-image: url( 'img/a.png' );");
+    expect(serializeNode(el)).toMatchObject({
+      attributes: {
+        style: `background-image: url('${new URL(
+          'img/a.png',
+          document.baseURI,
+        )}');`,
+      },
+    });
   });
 });
 
