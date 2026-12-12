@@ -99,7 +99,7 @@ export const listenForOAuthCallback = async (
     }
   };
 
-  const settleWithErrorAndClose = (error: AuthError = loginError()): void => {
+  const settleWithErrorAndClose = (error: AuthError): void => {
     if (settled) return;
     settled = true;
     settledError = error;
@@ -107,6 +107,9 @@ export const listenForOAuthCallback = async (
     cleanup = closeServer(server).catch(() => undefined);
     void cleanup.then(() => resolveWaiter?.());
   };
+  // Event and write callbacks pass their own argument (null or an Error),
+  // so they must not call settleWithErrorAndClose directly.
+  const failAndClose = (): void => settleWithErrorAndClose(loginError());
 
   const server = createServer((request, response) => {
     const address = server.address();
@@ -123,7 +126,7 @@ export const listenForOAuthCallback = async (
         connection: 'close',
         'content-type': 'text/plain; charset=utf-8',
       });
-      response.end('Invalid OAuth callback.', settleWithErrorAndClose);
+      response.end('Invalid OAuth callback.', failAndClose);
       return;
     }
     if (
@@ -147,7 +150,7 @@ export const listenForOAuthCallback = async (
     if (!callbackIsWellFormed(url)) {
       url.search = '';
       response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
-      response.end('Invalid OAuth callback.', settleWithErrorAndClose);
+      response.end('Invalid OAuth callback.', failAndClose);
       return;
     }
     settled = true;
@@ -169,7 +172,7 @@ export const listenForOAuthCallback = async (
   } catch {
     throw loginError();
   }
-  server.on('error', settleWithErrorAndClose);
+  server.on('error', failAndClose);
 
   const address = server.address();
   if (!address || typeof address === 'string') {
