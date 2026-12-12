@@ -40,7 +40,7 @@ clear and has sufficient instructions to be able to reproduce the issue.
 
 ## Run locally
 
-- Install dependencies: `yarn`
+- Install dependencies and set up the Prettier pre-commit hook: `yarn install`
 - Build all packages: (in `/`) `yarn build:all` or `yarn dev`
 - Run recorder on a website: (in `/packages/rrweb`) `yarn repl`
 - Run a cobrowsing/mirroring session locally: (in `/packages/rrweb`) `yarn live-stream`
@@ -88,6 +88,15 @@ The image is based on `mcr.microsoft.com/playwright:v1.61.1-jammy` which has all
 - Rewrite files with prettier: `yarn format` or `yarn format:head`
 
 ## Coding style
+
+The pre-commit hook automatically formats staged TypeScript (`.ts`) and
+Markdown (`.md`) files. Only the staged changes are formatted, so partially
+staged files are safe to commit.
+
+If you installed with `--ignore-scripts`, run `yarn run postinstall` to set up
+the hook. It requires Python 3.8 or newer and supports macOS, Linux, and WSL.
+Existing custom hooks are left in place. To add formatting to one, copy the
+`git-format-staged` command from `scripts/install-git-hooks.cjs`.
 
 See [documentation](docs/development/coding-style.md)
 

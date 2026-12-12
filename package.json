@@ -39,6 +39,7 @@
     "eslint-plugin-jest": "^27.6.0",
     "eslint-plugin-tsdoc": "^0.2.17",
     "happy-dom": "^14.12.0",
+    "git-format-staged": "4.0.2",
     "markdownlint": "^0.25.1",
     "markdownlint-cli": "^0.31.1",
     "mri": "^1.2.0",
@@ -50,6 +51,7 @@
     "typescript": "^5.4.5"
   },
   "scripts": {
+    "postinstall": "node scripts/install-git-hooks.cjs",
     "changeset": "node .github/scripts/changeset.cjs",
     "changeset:sync": "node .github/scripts/sync-rrweb-changesets.cjs",
     "build:all": "NODE_OPTIONS='--max-old-space-size=4096' yarn turbo run prepublish",
