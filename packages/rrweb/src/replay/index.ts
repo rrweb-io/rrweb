@@ -870,6 +870,9 @@ export class Replayer {
         castFn();
       }
       if (!isSync && this.isUserInteraction(event)) {
+        if (this.speedService.state.matches('skipping')) {
+          this.timer.timeOffset = event.delay!;
+        }
         this.checkSkipping(getEarliestTimestamp(event));
       }
       for (const plugin of this.config.plugins || []) {
