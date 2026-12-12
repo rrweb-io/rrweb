@@ -716,6 +716,8 @@ export function start(
             console.error('Error POSTing events on page hide:', error);
           });
         }
+      } else {
+        record.unfreezePage();
       }
     } catch (e) {
       // ignore, recording may not be active yet
