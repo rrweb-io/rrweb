@@ -21,6 +21,7 @@ import {
 import {
   PullRequestReplayCleanupError,
   PullRequestReplayOperationCleanupError,
+  PullRequestReplayUpdateUnconfirmedError,
 } from '../replay/github.js';
 import { type TrustedCliOAuthConfig } from '../config/rrweb.js';
 import type { CliRuntimeFactory } from './runtime-config.js';
@@ -153,6 +154,13 @@ export function registerReplayPublishCommand(
             error.temporaryPullRequestBodyCleanupUnconfirmed
               ? 'Replay publication failed; share revocation and temporary PR-body cleanup could not be confirmed.\n'
               : 'Replay publication failed; share revocation could not be confirmed.\n',
+          );
+          context.setExitCode(1);
+          return;
+        }
+        if (error instanceof PullRequestReplayUpdateUnconfirmedError) {
+          context.writeStderr(
+            'Replay publication could not be confirmed, so its share was kept. Check the PR description, and revoke the share if the link is missing.\n',
           );
           context.setExitCode(1);
           return;

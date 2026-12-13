@@ -462,6 +462,29 @@ describe('createReplayArtifact readiness', () => {
     expect(message).toMatch(/deadline|timed out/i);
   }, 500);
 
+  it('aborts the request when its response body stalls past the deadline', async () => {
+    let signal: AbortSignal | undefined;
+    const response = recordingResponse(readyEvents());
+    Object.defineProperty(response, 'json', {
+      value: async () => await new Promise<unknown>(() => {}),
+    });
+
+    const message = await errorMessage(
+      createReplayArtifact(
+        workflowInput(
+          async (_url, init) => {
+            signal = init?.signal ?? undefined;
+            return response;
+          },
+          { deadlineMs: 20, now: Date.now },
+        ),
+      ),
+    );
+
+    expect(message).toMatch(/deadline|timed out/i);
+    expect(signal?.aborted).toBe(true);
+  }, 500);
+
   it('times out when an injected polling sleep never settles', async () => {
     const message = await errorMessage(
       createReplayArtifact(

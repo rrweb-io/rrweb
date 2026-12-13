@@ -101,6 +101,26 @@ async function raceWithDeadline<T>(
   }
 }
 
+// Body reads happen after fetch resolves, so the request's abort controller is
+// kept with its response to cancel a stalled body at the deadline.
+const responseAborters = new WeakMap<Response, AbortController>();
+
+function abortResponse(response: Response): void {
+  responseAborters.get(response)?.abort();
+}
+
+async function readBodyWithDeadline<T>(
+  response: Response,
+  operation: Promise<T>,
+  input: ValidationInput,
+  deadline: number,
+  stage: Stage,
+): Promise<T> {
+  return raceWithDeadline(operation, input, deadline, stage, () =>
+    abortResponse(response),
+  );
+}
+
 async function fetchWithDeadline(
   input: ValidationInput,
   deadline: number,
@@ -121,6 +141,7 @@ async function fetchWithDeadline(
       stage,
       () => abortController.abort(),
     );
+    responseAborters.set(response, abortController);
     return { ok: true, value: response };
   } catch (error) {
     if (error instanceof WorkflowDeadlineError) {
@@ -139,7 +160,13 @@ async function parseJson(
   try {
     return {
       ok: true,
-      value: await raceWithDeadline(response.json(), input, deadline, stage),
+      value: await readBodyWithDeadline(
+        response,
+        response.json(),
+        input,
+        deadline,
+        stage,
+      ),
     };
   } catch (error) {
     if (error instanceof WorkflowDeadlineError) {
@@ -214,11 +241,13 @@ async function waitUntilReplayable(
     const response = fetched.value;
 
     if (isTransientStatus(response.status)) {
+      abortResponse(response);
       await waitForNextPoll(input, deadline);
       continue;
     }
 
     if (response.status !== 200) {
+      abortResponse(response);
       throw stageError(
         'readiness',
         'recording request failed',
@@ -273,6 +302,7 @@ async function createShare(
   const response = fetched.value;
 
   if (response.status !== 201) {
+    abortResponse(response);
     throw stageError(
       'sharing',
       'share creation request failed',
@@ -437,10 +467,12 @@ async function validateEventResponse(
   deadline: number,
 ): Promise<Pick<VerifiedShareData, 'events' | 'eventsSha256'>> {
   if (response.status !== 200) {
+    abortResponse(response);
     throw stageError('validation', 'event access failed', response.status);
   }
   try {
-    const text = await raceWithDeadline(
+    const text = await readBodyWithDeadline(
+      response,
       input.eventLimits
         ? readBoundedText(response, input.eventLimits.maxBytes)
         : response.text(),

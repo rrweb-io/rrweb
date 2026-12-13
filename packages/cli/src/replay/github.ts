@@ -49,6 +49,37 @@ export class PullRequestReplayCleanupError extends Error {
   }
 }
 
+// The edit failed, and reading the PR back could not show whether GitHub saved
+// the new body. The share may already be on the PR, so it must not be revoked.
+export class PullRequestReplayUpdateUnconfirmedError extends Error {
+  constructor() {
+    super('github: pull request update could not be confirmed');
+    this.name = 'PullRequestReplayUpdateUnconfirmedError';
+  }
+}
+
+const READ_BACK_TIMEOUT_MS = 15_000;
+
+async function pullRequestShowsArtifact(
+  runner: ProcessRunner,
+  pullRequestUrl: string,
+  artifactUrl: string,
+  now: () => number,
+): Promise<boolean | undefined> {
+  try {
+    const stdout = await runGh(
+      runner,
+      ['pr', 'view', pullRequestUrl, '--json', 'body'],
+      { expiresAtMs: now() + READ_BACK_TIMEOUT_MS, now },
+    );
+    const value: unknown = JSON.parse(stdout);
+    if (!isRecord(value) || typeof value.body !== 'string') return undefined;
+    return value.body.includes(artifactUrl);
+  } catch {
+    return undefined;
+  }
+}
+
 export type PullRequestReplayFailedOperation =
   | 'github'
   | 'temporaryBody'
@@ -455,11 +486,25 @@ async function updatePreflightedPullRequestReplay(
 
     const bodyFile = join(temporaryDirectory, 'body.md');
     await writePullRequestBody(bodyFile, body);
-    await runGh(
-      runner,
-      ['pr', 'edit', pullRequest.url, '--body-file', bodyFile],
-      dependencies.deadline,
-    );
+    try {
+      await runGh(
+        runner,
+        ['pr', 'edit', pullRequest.url, '--body-file', bodyFile],
+        dependencies.deadline,
+      );
+    } catch (editError) {
+      // gh can fail after GitHub saved the body, so check before reporting.
+      const attached = await pullRequestShowsArtifact(
+        runner,
+        pullRequest.url,
+        artifact.url,
+        dependencies.deadline?.now ?? Date.now,
+      );
+      if (attached === undefined) {
+        throw new PullRequestReplayUpdateUnconfirmedError();
+      }
+      if (!attached) throw editError;
+    }
   } catch (error) {
     operationFailed = true;
     operationError = error;
@@ -475,7 +520,11 @@ async function updatePreflightedPullRequestReplay(
     }
   }
 
-  if (operationFailed && cleanupError !== undefined) {
+  if (
+    operationFailed &&
+    cleanupError !== undefined &&
+    !(operationError instanceof PullRequestReplayUpdateUnconfirmedError)
+  ) {
     throw new PullRequestReplayOperationCleanupError(
       failedOperationState(operationError),
     );

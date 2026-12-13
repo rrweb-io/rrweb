@@ -70,7 +70,7 @@ export async function resolvePublicCaptureKey(options = {}) {
   } catch (error) {
     if (explicitFile) throw error;
     throw new Error(
-      `Missing RRWEB_PUBLIC_API_KEY; unable to use default public credential file ${defaultPath}. Run \`npx @rrweb/cli replay public-key --skill-protocol 1\` to save it.`,
+      `Missing RRWEB_PUBLIC_API_KEY; unable to use default public credential file ${defaultPath}. Run \`npx --yes @rrweb/cli replay public-key --skill-protocol 1\` to save it.`,
     );
   }
 }

@@ -20,6 +20,7 @@ import {
 import {
   PullRequestReplayCleanupError,
   PullRequestReplayOperationCleanupError,
+  PullRequestReplayUpdateUnconfirmedError,
   preflightPullRequestReplay,
   updatePullRequestReplayArtifact,
   type UpdatePullRequestReplayDependencies,
@@ -131,7 +132,10 @@ export async function publishReplayArtifact(
       updaterDependencies,
     );
   } catch (publicationError) {
-    if (publicationError instanceof PullRequestReplayCleanupError) {
+    if (
+      publicationError instanceof PullRequestReplayCleanupError ||
+      publicationError instanceof PullRequestReplayUpdateUnconfirmedError
+    ) {
       throw publicationError;
     }
     if (issuedArtifact === undefined) {

@@ -67,7 +67,21 @@ export async function revokeReplayArtifact(
       }),
       timeout,
     ]);
-    if (response.status !== 204 && response.status !== 404) {
+    void response.body?.cancel().catch(() => undefined);
+    if (response.status === 404) {
+      // The API also answers 404 for another organization's share, so a 404
+      // only counts as revoked once the link itself no longer resolves.
+      const check = await Promise.race([
+        input.fetch(artifact.url, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: abortController.signal,
+        }),
+        timeout,
+      ]);
+      void check.body?.cancel().catch(() => undefined);
+      if (check.status !== 404) throw fixedRevocationError();
+    } else if (response.status !== 204) {
       throw fixedRevocationError();
     }
   } catch {

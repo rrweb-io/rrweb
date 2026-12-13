@@ -316,6 +316,57 @@ describe('secure file credential store', () => {
     },
   );
 
+  it('does not replace or delete a file that is not an rrweb login', async () => {
+    const filePath = await temporaryFilePath();
+    const deletePath = join(dirname(filePath), 'id_ed25519');
+    await mkdir(dirname(filePath), { mode: 0o700 });
+    for (const path of [filePath, deletePath]) {
+      await writeFile(path, 'unrelated private key', { mode: 0o600 });
+    }
+
+    await expect(store(filePath).replace(storedGrant)).rejects.toMatchObject({
+      code: 'AUTH_CREDENTIAL_STORE_WRITE_FAILED',
+    });
+    await expect(store(deletePath).delete()).rejects.toMatchObject({
+      code: 'AUTH_CREDENTIAL_STORE_DELETE_FAILED',
+    });
+    expect(await readFile(filePath, 'utf8')).toBe('unrelated private key');
+    expect(await readFile(deletePath, 'utf8')).toBe('unrelated private key');
+  });
+
+  it('does not replace JSON that lacks rrweb login fields', async () => {
+    const filePath = await temporaryFilePath();
+    await mkdir(dirname(filePath), { mode: 0o700 });
+    const unrelated = JSON.stringify({ name: 'app', version: '1.0.0' });
+    await writeFile(filePath, unrelated, { mode: 0o600 });
+
+    await expect(store(filePath).replace(storedGrant)).rejects.toMatchObject({
+      code: 'AUTH_CREDENTIAL_STORE_WRITE_FAILED',
+    });
+    expect(await readFile(filePath, 'utf8')).toBe(unrelated);
+  });
+
+  it('replaces an empty file or a stale rrweb login', async () => {
+    const filePath = await temporaryFilePath();
+    const stalePath = join(dirname(filePath), 'stale.json');
+    await mkdir(dirname(filePath), { mode: 0o700 });
+    await writeFile(filePath, '', { mode: 0o600 });
+    await writeFile(
+      stalePath,
+      JSON.stringify({ version: 0, clientId: 'old', refreshToken: 'old' }),
+      { mode: 0o600 },
+    );
+
+    for (const path of [filePath, stalePath]) {
+      await store(path).replace(storedGrant);
+      await expect(store(path).read()).resolves.toEqual({
+        status: 'present',
+        grant: storedGrant,
+      });
+    }
+    await expect(store(stalePath).delete()).resolves.toBe('deleted');
+  });
+
   it('does not replace or delete a directory destination', async () => {
     const filePath = await temporaryFilePath();
     const deletePath = join(dirname(filePath), 'oauth-delete.json');

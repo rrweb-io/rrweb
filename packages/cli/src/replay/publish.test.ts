@@ -1,7 +1,10 @@
 import { lstat, readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { resolveRrwebCredential } from './credentials.js';
-import { PullRequestReplayOperationCleanupError } from './github.js';
+import {
+  PullRequestReplayOperationCleanupError,
+  PullRequestReplayUpdateUnconfirmedError,
+} from './github.js';
 import type { ProcessRunner } from './process.js';
 import {
   publishReplayArtifact,
@@ -83,6 +86,7 @@ function githubRunner(
     number?: number;
     url?: string;
     editError?: Error;
+    readBack?: 'attached' | 'error';
     order?: string[];
     onEdit?: (bodyFile: string) => Promise<void>;
   } = {},
@@ -91,8 +95,18 @@ function githubRunner(
   runner: ProcessRunner;
 } {
   const calls: Array<{ command: string; args: readonly string[] }> = [];
+  let edited = false;
   const runner: ProcessRunner = async (command, args) => {
     calls.push({ command, args: [...args] });
+    if (edited && args[0] === 'pr' && args[1] === 'view') {
+      if (options.readBack === 'error') throw new Error('gh unavailable');
+      if (options.readBack === 'attached') {
+        return {
+          stdout: JSON.stringify({ body: `# Summary\n${shareUrl}\n` }),
+          stderr: '',
+        };
+      }
+    }
     if (args[0] === 'repo') {
       options.order?.push('visibility');
       const repositoryUrl =
@@ -121,6 +135,7 @@ function githubRunner(
     }
     if (args[0] === 'pr' && args[1] === 'edit') {
       options.order?.push('pr-edit');
+      edited = true;
       const bodyFile = args[args.indexOf('--body-file') + 1];
       if (bodyFile === undefined) {
         throw new Error('missing test body file');
@@ -493,6 +508,54 @@ describe('publishReplayArtifact', () => {
     expect(revokes).toBe(0);
   });
 
+  it('keeps the share when the PR shows it despite a failed edit', async () => {
+    const { calls, runner } = githubRunner({
+      editError: new Error('gh lost the response'),
+      readBack: 'attached',
+    });
+    let revokes = 0;
+
+    await publishReplayArtifact(input(), {
+      runner,
+      resolveAuthorization: async () => authorization,
+      createArtifact: async () => artifact,
+      revokeArtifact: async () => {
+        revokes += 1;
+      },
+    });
+
+    expect(revokes).toBe(0);
+    expect(calls.at(-1)?.args).toEqual([
+      'pr',
+      'view',
+      'https://github.com/rrweb-cloud/backend/pull/186',
+      '--json',
+      'body',
+    ]);
+  });
+
+  it('keeps the share when a failed edit cannot be checked', async () => {
+    const { runner } = githubRunner({
+      editError: new Error('gh timed out'),
+      readBack: 'error',
+    });
+    let revokes = 0;
+
+    const promise = publishReplayArtifact(input(), {
+      runner,
+      resolveAuthorization: async () => authorization,
+      createArtifact: async () => artifact,
+      revokeArtifact: async () => {
+        revokes += 1;
+      },
+    });
+
+    await expect(promise).rejects.toBeInstanceOf(
+      PullRequestReplayUpdateUnconfirmedError,
+    );
+    expect(revokes).toBe(0);
+  });
+
   it('revokes once while preserving combined PR-operation and temp-cleanup state', async () => {
     const { runner } = githubRunner({
       editError: new Error(`gh leaked ${shareUrl} private PR body`),
@@ -704,7 +767,7 @@ describe('publishReplayArtifact', () => {
     },
   );
 
-  it.each([204, 404])(
+  it.each([204])(
     'preserves the sanitized PR error after revoke status %s',
     async (status) => {
       const { runner } = githubRunner({
@@ -803,29 +866,62 @@ describe('publishReplayArtifact', () => {
 });
 
 describe('revokeReplayArtifact', () => {
-  it.each([204, 404])(
-    'accepts status %s without reading the body',
-    async (status) => {
-      let requested: Request | undefined;
-      const hangingBody = new ReadableStream({ start: () => undefined });
+  it('accepts status 204', async () => {
+    let requested: Request | undefined;
 
-      await revokeReplayArtifact({
-        artifact,
-        apiBaseUrl: 'https://api.rrweb.com',
-        authorization,
-        timeoutMs: 100,
-        fetch: async (requestInput, init) => {
-          requested = new Request(requestInput, init);
-          return new Response(status === 404 ? hangingBody : null, { status });
-        },
-      });
+    await revokeReplayArtifact({
+      artifact,
+      apiBaseUrl: 'https://api.rrweb.com',
+      authorization,
+      timeoutMs: 100,
+      fetch: async (requestInput, init) => {
+        requested = new Request(requestInput, init);
+        return new Response(null, { status: 204 });
+      },
+    });
 
-      expect(requested?.url).toBe(shareUrl);
-      expect(requested?.method).toBe('DELETE');
-      expect(requested?.redirect).toBe('manual');
-      expect(requested?.signal.aborted).toBe(true);
-    },
-  );
+    expect(requested?.url).toBe(shareUrl);
+    expect(requested?.method).toBe('DELETE');
+    expect(requested?.redirect).toBe('manual');
+    expect(requested?.signal.aborted).toBe(true);
+  });
+
+  it('accepts a 404 only after the link stops resolving anonymously', async () => {
+    const requests: Request[] = [];
+
+    await revokeReplayArtifact({
+      artifact,
+      apiBaseUrl: 'https://api.rrweb.com',
+      authorization,
+      timeoutMs: 100,
+      fetch: async (requestInput, init) => {
+        requests.push(new Request(requestInput, init));
+        const hangingBody = new ReadableStream({ start: () => undefined });
+        return new Response(hangingBody, { status: 404 });
+      },
+    });
+
+    expect(requests.map((request) => request.method)).toEqual([
+      'DELETE',
+      'GET',
+    ]);
+    expect(requests[1]?.url).toBe(shareUrl);
+    expect(requests[1]?.headers.get('authorization')).toBeNull();
+    expect(requests[1]?.redirect).toBe('manual');
+  });
+
+  it('reports a 404 as unconfirmed when the link still resolves', async () => {
+    const promise = revokeReplayArtifact({
+      artifact,
+      apiBaseUrl: 'https://api.rrweb.com',
+      authorization,
+      timeoutMs: 100,
+      fetch: async (_requestInput, init) =>
+        new Response(null, { status: init?.method === 'DELETE' ? 404 : 200 }),
+    });
+
+    await expect(promise).rejects.toThrow(/^cleanup: share revocation failed$/);
+  });
 
   it.each([301, 401, 500])(
     'rejects status %s with a fixed error',

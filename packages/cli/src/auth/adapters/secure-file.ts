@@ -112,6 +112,35 @@ function hasSameIdentity(first: OpenResult, second: OpenResult): boolean {
   );
 }
 
+// Only an empty file or an rrweb login (even a stale one) may be replaced or
+// deleted, so a mistyped --credential-file cannot destroy an unrelated file.
+async function assertReplaceableCredentialFile(
+  opened: OpenResult | undefined,
+  maxBytes: number,
+): Promise<void> {
+  if (opened === undefined || opened.stat.size === 0) return;
+  if (!opened.stat.isFile() || opened.stat.size > maxBytes) {
+    throw new Error('credential destination is not an rrweb login');
+  }
+  const buffer = Buffer.alloc(opened.stat.size);
+  const { bytesRead } = await opened.handle.read(buffer, 0, buffer.length, 0);
+  let value: unknown;
+  try {
+    value = JSON.parse(buffer.subarray(0, bytesRead).toString('utf8'));
+  } catch {
+    throw new Error('credential destination is not an rrweb login');
+  }
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value) ||
+    !Object.hasOwn(value, 'clientId') ||
+    !Object.hasOwn(value, 'refreshToken')
+  ) {
+    throw new Error('credential destination is not an rrweb login');
+  }
+}
+
 async function assertDestinationUnchanged(
   privateRoot: Root,
   relativePath: string,
@@ -215,6 +244,7 @@ export function createSecureFileCredentialStore(input: {
         });
         const initial = await openExistingFile(privateRoot, relativePath);
         try {
+          await assertReplaceableCredentialFile(initial, maxBytes);
           await replaceFileAtomic({
             filePath,
             content,
@@ -257,6 +287,7 @@ export function createSecureFileCredentialStore(input: {
         const existing = await openExistingFile(privateRoot, relativePath);
         if (existing === undefined) return 'absent';
         try {
+          await assertReplaceableCredentialFile(existing, maxBytes);
           await privateRoot.remove(relativePath);
           return 'deleted';
         } catch (error) {

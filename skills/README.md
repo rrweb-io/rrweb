@@ -18,10 +18,10 @@ Install Node.js 22 or later. The skill runs the rrweb CLI with `npx`, so you do 
 npx --yes @rrweb/cli replay share --check --skill-protocol 1
 ```
 
-Create or sign in to an rrweb Cloud account. The CLI opens a browser so you can choose an organization and approve access. Use `npx @rrweb/cli auth login --device` when signing in from a different machine. Create a public API key in your organization if it has none. [Create an account](https://app.rrweb.com/signup) · [Manage API keys](https://app.rrweb.com/api-keys)
+Create or sign in to an rrweb Cloud account, then sign in the CLI. It prints a URL and a code; open the URL in any browser, enter the code, choose an organization and approve access. This works even when the agent runs on another machine. Create a public API key in your organization if it has none. [Create an account](https://app.rrweb.com/signup) · [Manage API keys](https://app.rrweb.com/api-keys)
 
 ```sh
-npx @rrweb/cli auth login
+npx --yes @rrweb/cli auth login --device
 ```
 
 The agent needs access to a local or test build, browser automation, and permission to update the PR description.
