@@ -42,6 +42,7 @@ const [dist, events] = [process.argv[1], JSON.parse(process.argv[2])];
 const browser = await puppeteer.launch({
   headless: 'new',
   executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
+  args: ['--no-sandbox', '--disable-setuid-sandbox'],
 });
 try {
   const page = await browser.newPage();
