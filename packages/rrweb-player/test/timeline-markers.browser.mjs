@@ -129,6 +129,8 @@ const server = createServer(async (request, response) => {
       ? chaptersAboveHtml
       : request.url === '/chapters-many'
       ? chaptersManyHtml
+      : request.url === '/chapters-narrow'
+      ? chaptersHtml.replace('width:800,height:400,autoPlay', 'width:260,height:200,autoPlay')
       : request.url === '/chapters-dark'
       ? chaptersHtml.replace('<div id="player">', '<div id="player" style="--rrweb-player-surface: #111; --rrweb-player-text: #eee">')
       : html,
@@ -144,6 +146,7 @@ try {
       await markers(browser, name);
       await ranges(browser);
       await chapters(browser);
+      await foldedChapters(browser);
       console.log(`${name}: passed`);
     } finally {
       await browser.close();
@@ -959,4 +962,32 @@ async function chapters(browser) {
   await placements(browser, '/placements-dark');
   console.log('  previews fit their content; list rows match single previews, on light and dark.');
   await page.close();
+}
+
+// On a toolbar too narrow for its controls, chapters and timeline tracks
+// reach the More menu, and a chapter picked there still seeks.
+async function foldedChapters(browser) {
+  const page = await browser.newPage({ viewport: { width: 600, height: 500 } });
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/chapters-narrow`);
+    await page.waitForFunction(() => !!window.player);
+    const more = page.locator('button[data-rr-panel="more"]');
+    await more.waitFor();
+    await more.click();
+    await page.locator('[data-rr-overflow-panel="tracks"]').waitFor();
+    await page.locator('[data-rr-overflow-panel="chapters"]').click();
+    const panel = page.locator('.rr-control-panel[data-rr-panel="chapters"]');
+    await panel.waitFor();
+    await panel.getByRole('button', { name: /Checkout/ }).click();
+    await page.waitForFunction(
+      () => window.player.getReplayer().getCurrentTime() === 5000,
+    );
+    const focused = await page.evaluate(() =>
+      document.activeElement?.getAttribute('data-rr-panel'),
+    );
+    if (focused !== 'more')
+      throw new Error(`picking a folded chapter focused ${focused}`);
+  } finally {
+    await page.close();
+  }
 }

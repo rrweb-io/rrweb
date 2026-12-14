@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { anchorPosition, observeAnchor } from './popover-position';
-  import { flushSync, onMount } from 'svelte';
+  import { popupPosition, observeAnchor } from './popover-position';
+  import { flushSync, onDestroy, onMount } from 'svelte';
   import ControlIcon from './ControlIcon.svelte';
   import { replayTookFocus } from './replay-focus';
 
@@ -20,40 +20,49 @@
     active = { kind, panel: icon };
   }
   function close() {
-    if (open) active = { kind: 'closed' };
+    if (active.kind !== 'closed' && active.panel === icon)
+      active = { kind: 'closed' };
   }
   export let container: HTMLElement;
-  let trigger: HTMLButtonElement;
+  export let trigger: HTMLButtonElement | undefined = undefined;
+  /**
+   * The overflow menu's button, set while this control is folded into it.
+   * The panel then opens from that button and returns focus to it.
+   */
+  export let overflowTrigger: HTMLButtonElement | undefined = undefined;
+  $: anchor = overflowTrigger ?? trigger;
   let panel: HTMLDivElement;
-  let left = 16;
-  let bottom = 48;
-  let width = 256;
-  let maxHeight = 240;
+  let placement: ReturnType<typeof popupPosition> | undefined;
 
   export function focus() {
-    trigger?.focus();
+    anchor?.focus();
   }
   function getActiveElement() {
-    return (trigger?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement;
+    return (anchor?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement;
   }
   function openOnHover(event: PointerEvent) {
-    if (event.pointerType !== 'mouse' || active.kind === 'pinned') return;
+    if (icon === 'more' || event.pointerType !== 'mouse' || active.kind === 'pinned')
+      return;
     openAs('hover');
   }
   // Use pointer coordinates to recognise a crossing between the trigger and
-  // panel. The path between them tapers from the button's bottom corners to the
-  // panel's, so the pointer can head diagonally up from the button's edge.
+  // panel. The path between them tapers from the button's far corners to the
+  // panel's near ones, so the pointer can head diagonally from the button's edge.
   function overPopover(event: PointerEvent) {
+    if (!anchor) return false;
     const { clientX: x, clientY: y } = event;
     const within = (box: DOMRect) =>
       x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
-    const button = trigger.getBoundingClientRect();
+    const button = anchor.getBoundingClientRect();
     if (within(button)) return true;
     if (!panel) return false;
     const box = panel.getBoundingClientRect();
     if (within(box)) return true;
-    if (y < box.bottom || y > button.bottom) return false;
-    const share = (y - box.bottom) / (button.bottom - box.bottom);
+    const below = box.top >= button.bottom;
+    const near = below ? box.top : box.bottom;
+    const far = below ? button.top : button.bottom;
+    if (y < Math.min(near, far) || y > Math.max(near, far)) return false;
+    const share = (y - near) / (far - near);
     return (
       x >= box.left + share * (button.left - box.left) &&
       x <= box.right + share * (button.right - box.right)
@@ -72,28 +81,37 @@
     if (open && !pinned) openAs('pinned');
   }
   function position() {
-    if (!container || !trigger) return;
-    const anchor = anchorPosition(container, trigger);
-    width = Math.max(0, Math.min(256, container.clientWidth - 32));
-    const center = anchor.center;
-    left = Math.max(
-      16,
-      Math.min(center - width / 2, container.clientWidth - 16 - width),
-    );
-    bottom = container.clientHeight - anchor.top + 8;
-    maxHeight = Math.max(0, container.clientHeight - bottom - 16);
+    if (container && anchor)
+      placement = popupPosition(container, anchor, 256);
   }
-  function observe(_node: HTMLElement) {
-    return observeAnchor(container, trigger, position);
+  function observe(_node: HTMLElement, current: HTMLButtonElement | undefined) {
+    let observation = current && observeAnchor(container, current, position);
+    return {
+      update(next: HTMLButtonElement | undefined) {
+        observation?.destroy();
+        observation = next && observeAnchor(container, next, position);
+      },
+      destroy() {
+        observation?.destroy();
+      },
+    };
   }
   function click() {
     if (pinned) {
-      if (panel?.contains(getActiveElement() ?? null)) trigger.focus();
+      // The press kept focus where it was, which may be the replay.
+      anchor?.focus();
       close();
       return;
     }
     flushSync(() => openAs('pinned'));
-    panel?.focus();
+    panel?.focus({ preventScroll: true });
+  }
+  function backToMore() {
+    const toolbar = overflowTrigger?.parentElement;
+    flushSync(() => (active = { kind: 'pinned', panel: 'more' }));
+    toolbar
+      ?.querySelector<HTMLButtonElement>(`[data-rr-overflow-panel="${icon}"]`)
+      ?.focus();
   }
   // Set by presses on the trigger or panel. Inside a closed shadow root the
   // document cannot see where a press landed, so it checks this instead.
@@ -104,7 +122,7 @@
   function outside(event: PointerEvent) {
     if (!open || event === insidePress) return;
     const path = event.composedPath();
-    if (!path.includes(trigger) && !path.includes(panel)) close();
+    if ((!anchor || !path.includes(anchor)) && !path.includes(panel)) close();
   }
   const fromReplay = replayTookFocus();
   function closeOnBlur(event: FocusEvent) {
@@ -112,22 +130,33 @@
     const next = event.relatedTarget;
     if (
       !(next instanceof Node) ||
-      (!panel?.contains(next) && !trigger.contains(next))
+      (!panel?.contains(next) && !anchor?.contains(next))
     )
       close();
   }
+  // A folded panel opens from the overflow menu's button, so focus leaving
+  // that button closes it as focus leaving its own trigger would.
+  let watched: HTMLElement | undefined;
+  function watchAnchor(next: HTMLElement | undefined) {
+    if (next === watched) return;
+    watched?.removeEventListener('focusout', closeOnBlur);
+    watched = next;
+    watched?.addEventListener('focusout', closeOnBlur);
+  }
+  $: watchAnchor(open && overflowTrigger ? overflowTrigger : undefined);
+  onDestroy(() => watchAnchor(undefined));
   function escape(event: KeyboardEvent) {
     if (!open || event.key !== 'Escape' || event.defaultPrevented) return;
     const activeElement = getActiveElement();
     const focusInPanel = panel?.contains(activeElement ?? null);
-    if (focusInPanel || activeElement === trigger) event.preventDefault();
-    if (focusInPanel) trigger.focus();
+    if (focusInPanel || activeElement === anchor) event.preventDefault();
+    if (focusInPanel) anchor?.focus();
     close();
   }
   // Listen on the document the player is in, which is not this bundle's own
   // document when a page mounts the player into a same-origin iframe.
   onMount(() => {
-    const doc = trigger.ownerDocument;
+    const doc = container.ownerDocument;
     doc.addEventListener('pointerdown', outside);
     doc.addEventListener('keydown', escape);
     doc.addEventListener('pointermove', closeAfterHover);
@@ -142,38 +171,64 @@
 <button
   type="button"
   class="rr-toolbar__control"
-  class:rr-toolbar__control--text={$$slots.trigger}
+  class:rr-toolbar__control--text={$$slots.trigger && icon !== 'more'}
   bind:this={trigger}
+  data-rr-overflowed={overflowTrigger ? '' : undefined}
+  aria-hidden={overflowTrigger ? 'true' : undefined}
+  tabindex={overflowTrigger ? -1 : undefined}
   on:pointerdown={markInside}
   aria-label={accessibleName}
+  data-rr-panel={icon}
   aria-haspopup="dialog"
   aria-expanded={open}
   class:active={open}
   on:pointerenter={openOnHover}
   on:pointerleave={closeAfterHover}
+  on:mousedown={(event) => {
+    if (pinned) event.preventDefault();
+  }}
   on:click={click}
   on:focusout={closeOnBlur}
 >
-  {#if $$slots.trigger || icon === 'chapters'}<slot name="trigger" />{:else}<ControlIcon {icons} name={icon} />{/if}
+  {#if $$slots.trigger || icon === 'chapters' || icon === 'more'}<slot name="trigger" />{:else}<ControlIcon {icons} name={icon} />{/if}
 </button>
 {#if open}
   <div
     class="rr-control-panel"
     bind:this={panel}
     on:pointerdown={markInside}
-    use:observe
+    use:observe={anchor}
     role="dialog"
     aria-label={label}
+    data-rr-panel={icon}
     tabindex="-1"
-    style:left={`${left}px`}
-    style:bottom={`${bottom}px`}
-    style:width={`${width}px`}
-    style:max-height={`${maxHeight}px`}
+    style:left={placement && `${placement.left}px`}
+    style:bottom={placement?.bottom === undefined ? undefined : `${placement.bottom}px`}
+    style:top={placement?.top === undefined ? undefined : `${placement.top}px`}
+    style:width={placement && `${placement.width}px`}
+    style:max-height={placement && `${placement.maxHeight}px`}
     on:pointerleave={closeAfterHover}
     on:focusin={pinOnFocus}
     on:focusout={closeOnBlur}
   >
-    <h3>{label}</h3>
+    <div class="rr-control-panel__header">
+      {#if overflowTrigger}
+        <button
+          type="button"
+          class="rr-toolbar__control rr-control-panel__back"
+          aria-label="Back to replay controls"
+          on:mousedown|preventDefault
+          on:click={backToMore}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"
+            stroke="currentColor" stroke-width="1.75" stroke-linecap="round"
+            stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 4 6 8l4 4" />
+          </svg>
+        </button>
+      {/if}
+      <h3>{label}</h3>
+    </div>
     <div class="rr-control-panel__body"><slot /></div>
   </div>
 {/if}
@@ -193,11 +248,24 @@
     box-shadow: 0 8px 24px #11103e24;
     font: 12px/1.5 system-ui, sans-serif;
     text-align: left;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+  }
+  .rr-control-panel__header {
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--rr-line);
+  }
+  .rr-control-panel__back {
+    margin-inline: 2px;
+  }
+  .rr-control-panel__back + h3 {
+    padding-left: 0;
   }
   h3 {
     margin: 0;
     padding: 8px 12px;
-    border-bottom: 1px solid var(--rr-line);
     font-size: 12px;
     font-weight: 600;
   }

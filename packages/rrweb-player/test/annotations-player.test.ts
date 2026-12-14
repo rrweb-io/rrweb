@@ -199,6 +199,49 @@ describe('player customization', () => {
     expect(target.querySelector('[aria-label="Back 10 seconds"]')).toBeNull();
   });
 
+  it('jumps half the interval with comma and period, leaving typed commas alone', async () => {
+    const player = await mount({
+      features: { jump: { seconds: 2, keyboard: 'player' } },
+    });
+    const onJump = vi.fn();
+    player.addEventListener('ui-jump', onJump);
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+    const input = document.createElement('input');
+    root.append(input);
+
+    player.goto(4000, false);
+    expect(arrow(root, '.')).toBe(false);
+    expect(arrow(root, ',')).toBe(false);
+    expect(arrow(root, ',')).toBe(false);
+    expect(arrow(input, ',')).toBe(true);
+
+    expect(onJump.mock.calls.flat()).toEqual([
+      { fromMs: 4000, toMs: 5000, source: 'keyboard' },
+      { fromMs: 5000, toMs: 4000, source: 'keyboard' },
+      { fromMs: 4000, toMs: 3000, source: 'keyboard' },
+    ]);
+    expect(player.getReplayer().getCurrentTime()).toBe(3000);
+  });
+
+  it('takes comma and period from the page and on the timeline', async () => {
+    const player = await mount({
+      features: { jump: { seconds: 2, keyboard: 'page' } },
+    });
+    onScreen();
+    player.goto(4000, false);
+    expect(arrow(document.body, '.')).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(5000);
+    const slider = target.querySelector<HTMLElement>('[role="slider"].rr-progress__slider')!;
+    expect(arrow(slider, ',')).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(4000);
+    expect(
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: '.', ctrlKey: true, bubbles: true, cancelable: true }),
+      ),
+    ).toBe(true);
+    expect(player.getReplayer().getCurrentTime()).toBe(4000);
+  });
+
   it('describes configured jumps with their source and supports unsubscribing', async () => {
     const player = await mount({
       features: { jump: { seconds: 2, keyboard: 'player' } },

@@ -4,7 +4,8 @@
 
 <script lang="ts">
   const switchId = `rrweb-switch-${++nextToolbar}`;
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, flushSync, tick } from 'svelte';
+  import type { Action } from 'svelte/action';
   import TimePill from './TimePill.svelte';
   import ToolbarSwitch from './ToolbarSwitch.svelte';
   import ControlIcon from './ControlIcon.svelte';
@@ -15,7 +16,7 @@
     PlayerControls,
     PlayerIcons,
   } from '../features';
-  import type { PanelState } from './control-panel';
+  import type { Panel, PanelState } from './control-panel';
   export let recordingStartTime: boolean;
   export let jumpButtons: 'off' | 'on';
   export let jumpShortcuts = false;
@@ -55,22 +56,122 @@
   const isCurrent = (key: string, at: typeof currentChapter) => at.kind === 'in-chapter' && at.key === key;
   const dispatch = createEventDispatcher();
   let panel: PanelState = { kind: 'closed' };
+  let toolbarElement: HTMLDivElement;
+  let moreTrigger: HTMLButtonElement | undefined;
+  // When the controls no longer fit, these fold into one menu. Play, jumps,
+  // time and fullscreen stay in the row, and the replay switches move onto
+  // the menu itself.
+  const overflowPanels = [
+    { icon: 'chapters', label: 'Chapters' },
+    { icon: 'speed', label: 'Playback speed' },
+    { icon: 'tracks', label: 'Timeline tracks' },
+    { icon: 'download', label: 'Download' },
+  ] as const;
+  let collapsed = false;
+  $: overflowTrigger = collapsed ? moreTrigger : undefined;
+  $: timeDigits = formatTime(Math.max(0, currentTime)).length;
+
+  // Measure the inline layout even while the menu is in use, without
+  // unmounting a control or its popover during the measurement.
+  const measureToolbar: Action<HTMLDivElement, unknown> = (toolbar) => {
+    const view = toolbar.ownerDocument.defaultView;
+    if (!view) return;
+    let pending: number | undefined;
+    function measure() {
+      pending = undefined;
+      if (!toolbar.clientWidth) return;
+      toolbar.classList.add('measuring');
+      const overflows = toolbar.scrollWidth > toolbar.clientWidth;
+      toolbar.classList.remove('measuring');
+      resizeToolbar(overflows);
+    }
+    const schedule = () => {
+      if (pending === undefined) pending = view.requestAnimationFrame(measure);
+    };
+    schedule();
+    let resize: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      // eslint-disable-next-line compat/compat -- ResizeObserver is optional.
+      resize = new ResizeObserver(schedule);
+      resize.observe(toolbar);
+    }
+    return {
+      update: schedule,
+      destroy() {
+        resize?.disconnect();
+        if (pending !== undefined) view.cancelAnimationFrame(pending);
+      },
+    };
+  };
+
+  function resizeToolbar(next: boolean) {
+    if (collapsed === next) return;
+    // Capture focus while the controls from the old layout are still mounted.
+    const toolbar = toolbarElement;
+    const root = toolbar?.getRootNode() as Document | ShadowRoot | undefined;
+    const focused = root?.activeElement;
+    let handoff: string | undefined;
+    if (focused && toolbar.contains(focused)) {
+      const current = focused
+        .closest('[data-rr-panel]')
+        ?.getAttribute('data-rr-panel');
+      if (
+        next &&
+        (current === 'settings' ||
+          (focused.matches('button[data-rr-panel]') &&
+            overflowItems.some(({ icon }) => icon === current)))
+      ) {
+        handoff = 'more';
+      } else if (!next && current === 'more') {
+        handoff =
+          focused.getAttribute('data-rr-overflow-panel') ??
+          (showReplaySwitches ? 'settings' : overflowItems[0]?.icon);
+      } else if (!next && current && focused.matches('.rr-control-panel__back')) {
+        panel = { kind: 'closed' };
+        handoff = current;
+      }
+    }
+    collapsed = next;
+    if (handoff)
+      void tick().then(() => {
+        if (collapsed !== next) return;
+        const active = root?.activeElement;
+        if (!active || active === focused || active === toolbar.ownerDocument.body)
+          toolbar
+            .querySelector<HTMLButtonElement>(`button[data-rr-panel="${handoff}"]`)
+            ?.focus({ preventScroll: true });
+      });
+  }
+
+  function openFromMore(icon: Panel) {
+    flushSync(() => (panel = { kind: 'pinned', panel: icon }));
+    toolbarElement
+      .querySelector<HTMLElement>(`.rr-control-panel[data-rr-panel="${icon}"]`)
+      ?.focus({ preventScroll: true });
+  }
   $: downloadJson = download.kind === 'enabled' && download.json.kind === 'on';
   $: downloadLinks = download.kind === 'enabled' ? download.links : [];
   export let visible = true;
+  $: showReplaySwitches = controls.settings !== false;
   $: show = {
     play: controls.play !== false,
     jump: jumpButtons === 'on' && controls.jump !== false,
     time: controls.time !== false,
     chapters: controls.time !== false && chapters.length > 0,
     speed: controls.speed !== false,
-    settings: controls.settings !== false,
+    settings: showReplaySwitches,
     tracks: controls.tracks !== false && markerKinds.length > 0,
     download: controls.download !== false && (downloadJson || downloadLinks.length > 0),
     fullscreen: controls.fullscreen !== false,
   };
-  $: visible = Object.values(show).some(Boolean);
-  $: if (panel.kind !== 'closed' && !show[panel.panel])
+  $: overflowItems = overflowPanels.filter(({ icon }) => show[icon]);
+  $: showMore = collapsed && (showReplaySwitches || overflowItems.length > 0);
+  $: visible = showMore || Object.values(show).some(Boolean);
+  $: if (
+    panel.kind !== 'closed' &&
+    (!(panel.panel === 'more' ? showMore : show[panel.panel]) ||
+      (panel.panel === 'settings' && collapsed))
+  )
     panel = { kind: 'closed' };
   $: minSpeed = Math.min(...speedOption);
   $: maxSpeed = Math.max(...speedOption);
@@ -105,7 +206,10 @@
   $: current = chapters.find((chapter) => isCurrent(chapter.key, currentChapter));
   function pickChapter(key: string, event: Event) {
     const panelElement = (event.currentTarget as HTMLElement).closest('.rr-control-panel');
-    (panelElement?.previousElementSibling as HTMLElement | null)?.focus();
+    (
+      overflowTrigger ??
+      (panelElement?.previousElementSibling as HTMLElement | null)
+    )?.focus();
     panel = { kind: 'closed' };
     dispatch('chapter', key);
   }
@@ -113,8 +217,35 @@
     `${direction} ${value} ${value === 1 ? 'second' : 'seconds'}`;
 </script>
 
+{#snippet replaySwitches()}
+    {#if hasCaptions}
+      <label for={switchId + '-captions'} class="rr-setting"
+        ><span>Captions</span><ToolbarSwitch
+          id={switchId + '-captions'}
+          label="Captions"
+          checked={captions}
+          on:change={(event) => change('captions', event)}
+        /></label
+      >
+    {/if}
+    <label for={switchId + '-skip-inactive'} class="rr-setting"
+      ><span>Skip inactive</span><ToolbarSwitch
+        id={switchId + '-skip-inactive'}
+        label="Skip inactive"
+        bind:checked={skipInactive}
+      /></label
+    >
+{/snippet}
+
 {#if visible}
-<div class="rr-toolbar" role="group" aria-label="Replay controls">
+<div
+  class="rr-toolbar"
+  class:collapsed
+  bind:this={toolbarElement}
+  use:measureToolbar={{ show, chapter: current?.text, timeDigits, totalTime }}
+  role="group"
+  aria-label="Replay controls"
+>
   {#if show.play}
     <button
       type="button"
@@ -168,6 +299,7 @@
       triggerLabel={current ? `Chapters, current: ${current.text}` : 'Chapters'}
       icon="chapters"
       {container}
+      {overflowTrigger}
       bind:active={panel}
     >
       <span slot="trigger" class="rr-chapter-current"
@@ -193,12 +325,58 @@
     </ControlPopover>
   {/if}
   <div class="rr-control-spacer" />
+  {#if showMore}
+    <ControlPopover
+      {icons}
+      label="More replay controls"
+      icon="more"
+      {container}
+      bind:trigger={moreTrigger}
+      bind:active={panel}
+    >
+      <svg slot="trigger" width="18" height="18" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+      {#if overflowItems.length}
+        <ul class="rr-more-controls">
+          {#each overflowItems as { icon, label } (icon)}
+            <li>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                data-rr-overflow-panel={icon}
+                on:mousedown|preventDefault
+                on:click={() => openFromMore(icon)}
+              >
+                {#if icon === 'chapters'}
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                    <path d="M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10" />
+                  </svg>
+                {:else}
+                  <ControlIcon {icons} name={icon} />
+                {/if}
+                {label}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if showReplaySwitches}
+        <div class="rr-more-switches">
+          {@render replaySwitches()}
+        </div>
+      {/if}
+    </ControlPopover>
+  {/if}
   {#if show.speed}
   <ControlPopover
     {icons}
     label="Playback speed"
     icon="speed"
     {container}
+    {overflowTrigger}
     bind:active={panel}
   >
     <p class="rr-control-value" aria-live="polite">{speedText(speed)}</p>
@@ -250,25 +428,12 @@
     label="Replay settings"
     icon="settings"
     {container}
+    {overflowTrigger}
     bind:active={panel}
   >
-    {#if hasCaptions}
-      <label for={switchId + '-captions'} class="rr-setting"
-        ><span>Captions</span><ToolbarSwitch
-          id={switchId + '-captions'}
-          label="Captions"
-          checked={captions}
-          on:change={(event) => change('captions', event)}
-        /></label
-      >
-    {/if}
-    <label for={switchId + '-skip-inactive'} class="rr-setting"
-      ><span>Skip inactive</span><ToolbarSwitch
-        id={switchId + '-skip-inactive'}
-        label="Skip inactive"
-        bind:checked={skipInactive}
-      /></label
-    >
+    <div class="rr-replay-settings">
+      {@render replaySwitches()}
+    </div>
   </ControlPopover>
   {/if}
   {#if show.tracks}
@@ -277,6 +442,7 @@
       label="Timeline tracks"
       icon="tracks"
       {container}
+      {overflowTrigger}
       bind:active={panel}
     >
       <label for={switchId + '-markers'} class="rr-setting rr-track-toggle"
@@ -315,6 +481,7 @@
     label="Download"
     icon="download"
     {container}
+    {overflowTrigger}
     bind:active={panel}
   >
     <ul class="rr-downloads">
@@ -354,6 +521,53 @@
 {/if}
 
 <style>
+  .rr-toolbar.collapsed:not(:global(.measuring)) {
+    gap: 0;
+    padding-inline: 8px;
+  }
+  .rr-toolbar.collapsed:not(:global(.measuring)) :global(.rr-time-pill) {
+    display: block;
+    min-width: 0;
+    flex-shrink: 1;
+    padding: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rr-toolbar:not(:global(.measuring)) :global(button[data-rr-overflowed]) {
+    display: none;
+  }
+  .rr-toolbar:global(.measuring) :global(button[data-rr-overflowed]) {
+    visibility: hidden;
+  }
+  .rr-toolbar:global(.measuring) :global(button[data-rr-panel='more']) {
+    position: absolute;
+    inset-inline-start: 0;
+  }
+  .rr-more-controls {
+    list-style: none;
+    padding: 0;
+    margin: -4px;
+  }
+  .rr-more-controls button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px;
+    border-radius: 6px;
+    text-align: left;
+  }
+  .rr-more-controls + .rr-more-switches {
+    margin-top: 8px;
+    border-top: 1px solid var(--rr-line);
+  }
+  .rr-more-switches :global(.rr-setting) {
+    min-height: 34px;
+    padding-inline: 4px;
+  }
+  .rr-more-controls :global(svg) {
+    flex: none;
+  }
   .rr-track-toggle { padding-block: 8px; gap: 16px; }
   .rr-track-toggle strong { font-weight: 500; }
   .rr-layer-list { padding-left: 12px; border-left: 1px solid var(--rr-line); }
@@ -586,7 +800,7 @@
     outline: 2px solid var(--rr-focus);
     outline-offset: -2px;
   }
-  .rr-setting + .rr-setting {
+  .rr-replay-settings .rr-setting + .rr-setting {
     margin-top: 12px;
     padding-top: 12px;
     border-top: 1px solid var(--rr-line);
