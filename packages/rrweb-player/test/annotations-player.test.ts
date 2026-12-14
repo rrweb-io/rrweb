@@ -231,12 +231,19 @@ describe('player customization', () => {
     player.goto(4000, false);
     expect(arrow(document.body, '.')).toBe(false);
     expect(player.getReplayer().getCurrentTime()).toBe(5000);
-    const slider = target.querySelector<HTMLElement>('[role="slider"].rr-progress__slider')!;
+    const slider = target.querySelector<HTMLElement>(
+      '[role="slider"].rr-progress__slider',
+    )!;
     expect(arrow(slider, ',')).toBe(false);
     expect(player.getReplayer().getCurrentTime()).toBe(4000);
     expect(
       document.body.dispatchEvent(
-        new KeyboardEvent('keydown', { key: '.', ctrlKey: true, bubbles: true, cancelable: true }),
+        new KeyboardEvent('keydown', {
+          key: '.',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
       ),
     ).toBe(true);
     expect(player.getReplayer().getCurrentTime()).toBe(4000);
