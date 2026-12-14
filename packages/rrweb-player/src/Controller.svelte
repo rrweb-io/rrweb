@@ -544,6 +544,17 @@
     highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
   }
 
+  // Comma and period jump half the interval, for finer steps.
+  const isHalfJumpKey = (key: string) => key === ',' || key === '.';
+
+  function jumpWithKey(key: string) {
+    const direction = key === 'ArrowLeft' || key === ',' ? -1 : 1;
+    jump(direction, 'keyboard', isHalfJumpKey(key) ? seconds / 2 : seconds);
+    highlightShortcut(
+      controls?.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`),
+    );
+  }
+
   function handlePageKeydown(event: KeyboardEvent) {
     dismissTimelineMarkersOnEscape(event);
     if (
@@ -561,7 +572,8 @@
       event.shiftKey ||
       (event.key !== 'ArrowLeft' &&
         event.key !== 'ArrowRight' &&
-        event.key !== ' ')
+        event.key !== ' ' &&
+        !isHalfJumpKey(event.key))
     ) {
       return;
     }
@@ -617,9 +629,7 @@
       return;
     }
     event.preventDefault();
-    const direction = event.key === 'ArrowLeft' ? -1 : 1;
-    jump(direction, 'keyboard');
-    highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
+    jumpWithKey(event.key);
   }
 
   const handleProgressClick = (event: MouseEvent) => {
@@ -642,10 +652,16 @@
   const handleProgressKeydown = (event: KeyboardEvent) => { 
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
-    if (event.key === ' ') {
-      if (jumpOptions.keyboard !== 'off' && !isLive() && !event.defaultPrevented &&
-        !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+    if (event.key === ' ' || isHalfJumpKey(event.key)) {
+      if (jumpOptions.keyboard === 'off' || isLive() || event.defaultPrevented ||
+        event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+      if (event.key === ' ') {
         toggleWithSpace(event);
+      } else {
+        event.preventDefault();
+        jumpWithKey(event.key);
+      }
       return;
     }
     if (speedState === 'skipping') {
