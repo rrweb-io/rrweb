@@ -73,7 +73,7 @@ it('recomputes inactivity on play, seek and tempo changes and holds it through a
   expect(player.speedService.state.value).toBe('skipping');
 });
 
-it('keeps an active skip when appended events leave its boundary intact', () => {
+it('keeps an active skip when appended events leave its boundary intact', async () => {
   player = new Replayer([click(10000), click(130000)], { skipInactive: true });
   const onSkipStart = vi.fn();
   const onSkipEnd = vi.fn();
@@ -81,12 +81,12 @@ it('keeps an active skip when appended events leave its boundary intact', () => 
   player.on(ReplayerEvents.SkipEnd, onSkipEnd);
   player.play(20000);
 
-  player.addEvent(custom(60000));
+  await player.addEvent(custom(60000));
 
   expect(onSkipStart).toHaveBeenCalledTimes(1);
   expect(onSkipEnd).not.toHaveBeenCalled();
 
-  player.addEvent(click(60000));
+  await player.addEvent(click(60000));
 
   // The skip retargets without returning to normal speed in between.
   expect(onSkipStart).toHaveBeenCalledTimes(2);
@@ -188,12 +188,12 @@ it('resumes skipping once playback passes a resolved stall marker', async () => 
   expect(player.speedService.state.value).toBe('skipping');
 });
 
-it('skips toward an interaction appended right after a skip lands', () => {
+it('skips toward an interaction appended right after a skip lands', async () => {
   player = new Replayer([click(10000), click(130103)], { skipInactive: true });
   player.play(120000);
   vi.advanceTimersByTime(64);
   expect(player.getCurrentTime()).toBeGreaterThanOrEqual(120103);
-  player.addEvent(click(250000));
+  await player.addEvent(click(250000));
   expect(player.speedService.state.value).toBe('skipping');
 });
 
@@ -299,7 +299,7 @@ it('keeps a seek playing when an earlier skip reaches the recording end', () => 
   expect(onFinish).not.toHaveBeenCalled();
 });
 
-it('finishes after a late append that does not change the recording end', () => {
+it('finishes after a late append that does not change the recording end', async () => {
   player = new Replayer([click(10000), click(130103)], {
     skipInactive: true,
     speed: 4,
@@ -309,7 +309,7 @@ it('finishes after a late append that does not change the recording end', () => 
   player.play(120000);
   vi.advanceTimersByTime(16);
 
-  player.addEvent(custom(130102));
+  await player.addEvent(custom(130102));
   vi.advanceTimersByTime(51);
 
   expect(player.service.state.value).toBe('paused');
@@ -361,7 +361,7 @@ it('keeps normal speed after a scroll that follows the final mouse batch cast', 
   expect(onFinish).toHaveBeenCalledTimes(1);
 });
 
-it('stops on a stall marker even when an event is appended after it', () => {
+it('stops on a stall marker even when an event is appended after it', async () => {
   const marker = custom(11000);
   player = new Replayer([custom(10000), marker, click(3_610_000)], {
     skipInactive: true,
@@ -373,16 +373,16 @@ it('stops on a stall marker even when an event is appended after it', () => {
     stallOnPause: () => false,
   });
   player.play(0);
-  player.addEvent(custom(20000));
+  await player.addEvent(custom(20000));
   vi.advanceTimersByTime(16);
   expect(player.isStalled()).toBe(true);
   expect(player.getCurrentTime()).toBe(1000);
 });
 
-it('measures the gap from a late interaction applied behind the playhead', () => {
+it('measures the gap from a late interaction applied behind the playhead', async () => {
   player = new Replayer([click(10000), click(35000)], { skipInactive: false });
   player.play(20000);
-  player.addEvent(click(29000));
+  await player.addEvent(click(29000));
   // From 29 s to 35 s is too short to skip; from 10 s it would not be.
   player.setConfig({ skipInactive: true });
   expect(player.speedService.state.value).toBe('normal');
@@ -488,11 +488,11 @@ it('keeps an interaction after an early mouse batch as the skip boundary', () =>
   expect(castAt).toBeLessThanOrEqual(120016);
 });
 
-it('rechecks the skip when a late interaction shrinks the gap', () => {
+it('rechecks the skip when a late interaction shrinks the gap', async () => {
   player = new Replayer([click(10000), click(35000)], { skipInactive: true });
   player.play(20000);
   expect(player.speedService.state.value).toBe('skipping');
-  player.addEvent(click(29000));
+  await player.addEvent(click(29000));
   // Six seconds to the click at 35 s is below the threshold.
   expect(player.speedService.state.value).toBe('normal');
 });
