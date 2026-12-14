@@ -19,7 +19,7 @@ const credentialModule = new URL(
 const { resolvePublicCaptureKey } = await import(credentialModule);
 ```
 
-Inside the test-side capture code, call `resolvePublicCaptureKey({ env: { RRWEB_PUBLIC_API_KEY_FILE: captureKeyPath } })`. Use the path returned by `npx --yes @rrweb/cli replay public-key --skill-protocol 1`. Pass only the public key to the browser. Keep the key out of logs and command arguments.
+Inside the test-side capture code, call `resolvePublicCaptureKey({ env: { RRWEB_PUBLIC_API_KEY_FILE: captureKeyPath } })`. Use the path returned by `rrweb replay public-key --skill-protocol 1`. Pass only the public key to the browser. Keep the key out of logs and command arguments.
 
 ## Official fallback
 

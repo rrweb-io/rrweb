@@ -19,7 +19,7 @@ We actively welcome your pull requests (PRs)!
 5. If you've changed APIs, update the documentation.
 6. Make sure your code lints and typechecks.
 
-See the [rrweb replay skill](skills/README.md) for recording and attaching
+See the [rrweb replay skill](https://github.com/rrweb-io/rrweb/tree/main/skills) for recording and attaching
 browser proof with a coding agent.
 
 Create changesets with `yarn changeset`. When a changeset releases `rrweb`, this

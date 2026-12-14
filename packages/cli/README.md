@@ -99,7 +99,7 @@ Public repositories still require explicit approval and
 `--public-repository-approved`. CLI success does not verify playback. For CI,
 inject `RRWEB_PRIVATE_API_KEY` as a masked secret instead of an interactive login.
 
-See [Verify replay evidence](VERIFICATION.md) for signed-out playback checks.
+See [Verify replay evidence](https://github.com/rrweb-io/rrweb/blob/main/packages/cli/VERIFICATION.md) for signed-out playback checks.
 
 ## Build and test locally
 
