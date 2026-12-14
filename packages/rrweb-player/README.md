@@ -152,7 +152,12 @@ toolbar. It is off unless you turn it on.
 - Fullscreen.
 
 The panels open on hover and stay open on click. They keep keyboard focus,
-including inside a shadow root, and close with Escape.
+including inside a shadow root, and close with Escape. A panel opens below
+its button when the page leaves too little room above it.
+
+When the player is too narrow for every control, the panels fold into a
+More replay controls menu. Play, the jump buttons, the time and Fullscreen
+stay in the row, and the settings switches move onto the menu.
 
 Four CSS custom properties on the mounting element set the toolbar's colors:
 `--rrweb-player-surface`, `--rrweb-player-text`, `--rrweb-player-accent` and
