@@ -104,10 +104,10 @@ These features are off unless you turn them on, so upgrading changes nothing
 for an existing player.
 
 - `features.jump` adds back and forward buttons that jump by `seconds`
-  (default 10). Its `keyboard` option lets the left and right arrows jump and
-  Space play or pause: `'player'` while focus is in the player, or `'page'`
+  (default 10). Its `keyboard` option lets the left and right arrows jump,
+  comma and period jump half as far, and Space play or pause: `'player'` while focus is in the player, or `'page'`
   from anywhere on the page when this is the only visible player with page
-  shortcuts. Inputs, sliders, dialogs and other players keep their arrow keys,
+  shortcuts. Inputs, sliders, dialogs and other players keep these keys,
   and buttons, links and other controls keep Space. These keys need the
   controller.
 - The `clickToPlay` prop lets a click on the replay play or pause it, with or
@@ -186,7 +186,12 @@ toolbar. It is off unless you turn it on.
 - Fullscreen.
 
 The panels open on hover and stay open on click. They keep keyboard focus,
-including inside a shadow root, and close with Escape.
+including inside a shadow root, and close with Escape. A panel opens below
+its button when the page leaves too little room above it.
+
+When the player is too narrow for every control, the panels fold into a
+More replay controls menu. Play, the jump buttons, the time and Fullscreen
+stay in the row, and the settings switches move onto the menu.
 
 Four CSS custom properties on the mounting element set the toolbar's colors:
 `--rrweb-player-surface`, `--rrweb-player-text`, `--rrweb-player-accent` and
