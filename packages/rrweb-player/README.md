@@ -104,10 +104,10 @@ These features are off unless you turn them on, so upgrading changes nothing
 for an existing player.
 
 - `features.jump` adds back and forward buttons that jump by `seconds`
-  (default 10). Its `keyboard` option lets the left and right arrows jump and
-  Space play or pause: `'player'` while focus is in the player, or `'page'`
+  (default 10). Its `keyboard` option lets the left and right arrows jump,
+  comma and period jump half as far, and Space play or pause: `'player'` while focus is in the player, or `'page'`
   from anywhere on the page when this is the only visible player with page
-  shortcuts. Inputs, sliders, dialogs and other players keep their arrow keys,
+  shortcuts. Inputs, sliders, dialogs and other players keep these keys,
   and buttons, links and other controls keep Space. These keys need the
   controller.
 - The `clickToPlay` prop lets a click on the replay play or pause it, with or
