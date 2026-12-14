@@ -835,16 +835,16 @@ export class Replayer {
         break;
       case EventType.FullSnapshot:
         castFn = () => {
-          if (this.firstFullSnapshot) {
-            if (this.firstFullSnapshot === event) {
-              // we've already built this exact FullSnapshot when the player was mounted, and haven't built any other FullSnapshot since
-              this.firstFullSnapshot = true; // forget as we might need to re-execute this FullSnapshot later e.g. to rebuild after scrubbing
-              return;
-            }
-          } else {
-            // Timer (requestAnimationFrame) can be faster than setTimeout(..., 1)
-            this.firstFullSnapshot = true;
+          if (this.firstFullSnapshot === event) {
+            // we've already built this exact FullSnapshot when the player was mounted, and haven't built any other FullSnapshot since
+            this.firstFullSnapshot = true; // forget as we might need to re-execute this FullSnapshot later e.g. to rebuild after scrubbing
+            return;
           }
+          // Building any other FullSnapshot replaces the poster, so forget it;
+          // otherwise a later seek back to the poster's FullSnapshot that emits
+          // no PlayBack would skip rebuilding it.
+          // Also covers the Timer (requestAnimationFrame) being faster than setTimeout(..., 1)
+          this.firstFullSnapshot = true;
           this.mediaManager.reset();
           this.styleSheetMap.clear();
           this.rebuildFullSnapshot(event, isSync);
