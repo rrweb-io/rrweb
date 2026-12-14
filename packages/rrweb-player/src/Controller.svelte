@@ -726,9 +726,6 @@
     highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
   }
 
-  // Keep the seek preview consistent with the position the track accepts.
-  $: trackDisabled = speedState === 'skipping';
-
   // Store the pointer position so changing the time mapping updates a stationary preview.
   type TrackPointer =
     | { kind: 'outside' | 'awaiting-move' }
@@ -738,17 +735,15 @@
   type Preview =
     | {
         kind: 'hidden';
-        reason: 'off' | 'track-disabled' | 'outside' | 'on-marker' | 'awaiting-move';
+        reason: 'off' | 'outside' | 'on-marker' | 'awaiting-move';
       }
     | { kind: 'visible'; position: number };
-  const previewOf = (on: boolean, disabled: boolean, at: TrackPointer): Preview =>
+  const previewOf = (on: boolean, at: TrackPointer): Preview =>
     !on
       ? { kind: 'hidden', reason: 'off' }
-      : disabled
-        ? { kind: 'hidden', reason: 'track-disabled' }
-        : at.kind === 'on-track'
-          ? { kind: 'visible', position: at.position }
-          : { kind: 'hidden', reason: at.kind };
+      : at.kind === 'on-track'
+        ? { kind: 'visible', position: at.position }
+        : { kind: 'hidden', reason: at.kind };
   // A change of mapping moves the markers under a still pointer: once they
   // are drawn, look again at what is under it.
   let mapping = compression.kind === 'on' ? compression.maxIdleShare : 'linear';
@@ -773,7 +768,7 @@
     }
   }
   $: mappingChanged(compression);
-  $: preview = previewOf(seekPreview, trackDisabled, pointer);
+  $: preview = previewOf(seekPreview, pointer);
   function previewSeek(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
     const x = event.clientX;
@@ -844,9 +839,6 @@
   }
 
   const handleProgressClick = (event: MouseEvent) => {
-    if (trackDisabled) {
-      return;
-    }
     progressSlider.focus();
     const progressRect = progress.getBoundingClientRect();
     const x = event.clientX - progressRect.left;
@@ -867,9 +859,6 @@
       if (jumpOptions.keyboard !== 'off' && !isLive() && !event.defaultPrevented &&
         !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
         toggleWithSpace(event);
-      return;
-    }
-    if (trackDisabled) {
       return;
     }
     let timeOffset: number;
@@ -1115,10 +1104,6 @@
     outline: 2px solid rgb(73, 80, 246);
     outline-offset: 2px;
   }
-  .rr-progress.disabled {
-    cursor: not-allowed;
-  }
-
   /* With the seek preview, a taller invisible band around the thin track takes
      hover and clicks, so the preview is easy to bring up. */
   .rr-progress--preview::before {
@@ -1194,7 +1179,6 @@
       {/if}
       <div
         class="rr-progress"
-        class:disabled={trackDisabled}
         bind:this={progress}
         on:click={handleProgressClick}
         on:keydown={handleProgressKeydown}
@@ -1212,7 +1196,6 @@
           aria-valuemax={Math.floor(meta.totalTime / 1000) * 1000}
           aria-valuenow={accessibleTime}
           aria-valuetext={`${formatTime(accessibleTime)} of ${formatTime(meta.totalTime)}`}
-          aria-disabled={trackDisabled}
           on:keydown={handleProgressKeydown}
         />
         <div

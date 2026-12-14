@@ -567,7 +567,7 @@ it('drops the seek preview when the track resizes and keeps its box on the track
   }
 });
 
-it('shows the seek preview exactly while a click on the track seeks', async () => {
+it('shows the seek preview exactly while a click on the track seeks, also while skipping', async () => {
   target = document.body.appendChild(document.createElement('div'));
   player = new Player({
     target,
@@ -601,10 +601,10 @@ it('shows the seek preview exactly while a click on the track seeks', async () =
   replayer.speedService.send({ type: 'FAST_FORWARD', payload: { speed: 5 } });
   await tick();
   expect(replayer.speedService.state.value).toBe('skipping');
-  expect(await previewThenClick()).toEqual({ previewed: false, seeked: false });
+  expect(await previewThenClick()).toEqual({ previewed: true, seeked: true });
 });
 
-it('shows the seek preview again when skipping ends under a still pointer', async () => {
+it('keeps the seek preview under a still pointer while skipping', async () => {
   target = document.body.appendChild(document.createElement('div'));
   player = new Player({
     target,
@@ -627,7 +627,7 @@ it('shows the seek preview again when skipping ends under a still pointer', asyn
   await tick();
   replayer.speedService.send({ type: 'FAST_FORWARD', payload: { speed: 5 } });
   await tick();
-  expect(target.querySelector('.rr-seek-preview')).toBeNull();
+  expect(target.querySelector('.rr-seek-preview')).not.toBeNull();
   replayer.speedService.send({ type: 'BACK_TO_NORMAL' });
   await tick();
   expect(target.querySelector('.rr-seek-preview')).not.toBeNull();
