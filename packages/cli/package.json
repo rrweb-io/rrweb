@@ -25,6 +25,11 @@
       "bun": "./src/index.ts",
       "import": "./dist/index.js"
     },
+    "./verification": {
+      "types": "./src/verification.ts",
+      "bun": "./src/verification.ts",
+      "default": "./dist/verification.js"
+    },
     "./auth": {
       "types": "./src/auth/index.ts",
       "bun": "./src/auth/index.ts",
@@ -52,7 +57,7 @@
     "registry": "https://registry.npmjs.org"
   },
   "scripts": {
-    "build": "vp pack src/index.ts src/bin/rrweb.ts src/auth/index.ts src/auth/adapters/keyring.ts src/auth/adapters/secure-file.ts src/auth/adapters/file-lock.ts --root src --out-dir dist --format esm --platform node --target node22 --dts --sourcemap --clean --deps.never-bundle @github/keytar --deps.never-bundle @openclaw/fs-safe --deps.never-bundle commander --deps.never-bundle env-paths --deps.never-bundle open --deps.never-bundle openid-client --deps.never-bundle zod",
+    "build": "vp pack src/index.ts src/verification.ts src/bin/rrweb.ts src/auth/index.ts src/auth/adapters/keyring.ts src/auth/adapters/secure-file.ts src/auth/adapters/file-lock.ts --root src --out-dir dist --format esm --platform node --target node22 --dts --sourcemap --clean --deps.never-bundle @github/keytar --deps.never-bundle @openclaw/fs-safe --deps.never-bundle commander --deps.never-bundle env-paths --deps.never-bundle open --deps.never-bundle openid-client --deps.never-bundle zod",
     "test": "vp test run",
     "test:contracts": "vp test run src/dependency-contracts",
     "test:auth": "vp test run src/auth",

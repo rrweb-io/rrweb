@@ -24,6 +24,8 @@ Create or sign in to an rrweb Cloud account, then sign in the CLI. It prints a U
 npx --yes @rrweb/cli auth login --device
 ```
 
+Anyone with the replay link can watch. For a public PR, the recording owner must explicitly approve public access before the agent posts the link.
+
 The agent needs access to a local or test build, browser automation, and permission to update the PR description.
 
 Ask your agent to use `rrweb-pr-replay` for a browser-visible PR. For example, "Use the rrweb-pr-replay skill to show the new captions toggle and attach the replay to my PR."
@@ -35,5 +37,6 @@ Skill discovery helps agents find the workflow. To require it on applicable chan
 ```markdown
 If a change affects what people see or do in the browser, including admin
 tools, use the rrweb-pr-replay skill. Attach a verified replay under Proof in
-the PR description. If replay proof is blocked, report the blocker there.
+the PR description. Get the recording owner's explicit approval before
+posting a link publicly. If replay proof is blocked, report the blocker there.
 ```

@@ -1,5 +1,11 @@
 # Verify replay evidence
 
+Test runners can import `captureTest`, `verifyCapture` and `verifyReplay` from
+`@rrweb/cli/verification`. Use `captureReceiptSchema`, `eventsResponseSchema`,
+`replayShareCreationResponseSchema` and `verificationExpectationsSchema` from
+the same module to validate inputs before checking evidence. Keep share
+artifacts private. A capture receipt alone does not prove browser playback.
+
 The shipped verifier accepts shares only from the CLI's trusted rrweb Cloud API
 origins (`https://api.rrweb.com` and `https://api.rrwebcloud.com`). Unknown origins
 fail with `API_ORIGIN_UNTRUSTED` before any network request or browser launch.
