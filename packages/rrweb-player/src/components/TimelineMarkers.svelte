@@ -84,12 +84,23 @@
     const shown = ticksShown(list.length);
     return Math.max(20, stackWidth(stackTicks(list, shown, id), list.length - shown, id));
   };
+  // A stack at the very start or end lies wholly inside the track, toward its
+  // neighbour, so it takes at most half the gap, as a centered stack does on
+  // each side. Its 9px minimum gives way to that half, so the neighbour keeps
+  // its own hit area.
+  const atEdge = (position: number) => position === 0 || position === 100;
   const hitWidthsOf = (list: typeof groups, at: TrackWidth, id: ActiveMarker) =>
-    list.map((group, index) => at.kind === 'no-layout' ? preferredWidth(group.markers, id) : Math.max(9, Math.min(
-      preferredWidth(group.markers, id),
-      sameLine(list[index - 1], group) ? (group.position - list[index - 1].position) * at.pixels / 100 : Infinity,
-      sameLine(list[index + 1], group) ? (list[index + 1].position - group.position) * at.pixels / 100 : Infinity,
-    )));
+    list.map((group, index) => {
+      if (at.kind === 'no-layout') return preferredWidth(group.markers, id);
+      const gap = Math.min(
+        sameLine(list[index - 1], group) ? (group.position - list[index - 1].position) * at.pixels / 100 : Infinity,
+        sameLine(list[index + 1], group) ? (list[index + 1].position - group.position) * at.pixels / 100 : Infinity,
+      );
+      const edge = atEdge(group.position);
+      const room = edge ? gap / 2 : gap;
+      const floor = edge ? Math.min(9, room) : 9;
+      return Math.max(floor, Math.min(preferredWidth(group.markers, id), room));
+    });
   $: hitWidths = hitWidthsOf(groups, track, active);
   const MIN_BAR_PX = 8;
   // A stretch of a row, in percent of the timeline.
@@ -125,8 +136,10 @@
   const pointSlots = (list: typeof groups, widths: readonly number[], at: TrackWidth): Slot[] =>
     list.flatMap((group, index) => {
       if (placementOf(group.markers[0]) !== 'ranges') return [];
-      const half = at.kind === 'measured' ? (widths[index] / 2 / at.pixels) * 100 : 0;
-      return [{ start: group.position - half, end: group.position + half }];
+      const width = at.kind === 'measured' ? (widths[index] / at.pixels) * 100 : 0;
+      if (group.position === 0) return [{ start: 0, end: width }];
+      if (group.position === 100) return [{ start: 100 - width, end: 100 }];
+      return [{ start: group.position - width / 2, end: group.position + width / 2 }];
     });
   // Rows below the point markers hold the ranges, each in the first row it
   // fits, and the point markers placed with them in the first row.

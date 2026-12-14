@@ -310,9 +310,66 @@ async function markers(browser, name) {
     await page.locator('.rr-custom-event__more').first().evaluate((count) => getComputedStyle(count).color),
     'rgb(17, 16, 62)',
   );
+  // Stacks at the start and end stay inside the track and leave a neighbour
+  // its own hit area.
+  await page.evaluate(() =>
+    player.setTimelineMarkers([
+      { id: 'edge:start', timeOffset: 0, text: 'Start' },
+      { id: 'edge:close', timeOffset: 250, text: 'Close to start' },
+      { id: 'edge:near', timeOffset: 9500, text: 'Near end' },
+      { id: 'edge:end', timeOffset: 10000, text: 'End' },
+    ]),
+  );
+  await page.locator('.rr-custom-event--start').waitFor();
+  const edges = await page.evaluate(() => {
+    const track = document.querySelector('.rr-progress').getBoundingClientRect();
+    const box = (start) =>
+      document.querySelector(`.rr-custom-event[data-marker-start="${start}"]`).getBoundingClientRect();
+    const tick = (start) => {
+      const t = document
+        .querySelector(`.rr-custom-event[data-marker-start="${start}"] .rr-custom-event__tick`)
+        .getBoundingClientRect();
+      return t.left + t.width / 2;
+    };
+    return {
+      trackLeft: track.left,
+      start: box(0).left,
+      startTick: tick(0),
+      startRight: box(0).right,
+      closeLeft: box(250).left,
+      nearRight: box(9500).right,
+      endLeft: box(10000).left,
+    };
+  });
+  assert.ok(Math.abs(edges.start - edges.trackLeft) <= 0.5, JSON.stringify(edges));
+  assert.ok(Math.abs(edges.startTick - edges.trackLeft) <= 0.5, JSON.stringify(edges));
+  assert.ok(edges.nearRight <= edges.endLeft + 0.5, JSON.stringify(edges));
+  // Too close for the usual minimum, the edge stack gives way to its neighbour.
+  assert.ok(edges.startRight <= edges.closeLeft + 0.5, JSON.stringify(edges));
+  await page.evaluate(() => {
+    player.setTimelineMarkers(dense);
+    player.setActiveTimelineMarker('step:55');
+  });
+  await page.locator('.rr-custom-event--end').waitFor();
   const wideCount = await page.locator('.rr-custom-event').count();
+  // A stack at the end keeps its hit area inside the track and centers its
+  // tick on the track's end.
+  const trackEnd = await page
+    .locator('.rr-progress')
+    .evaluate((track) => track.getBoundingClientRect().right);
+  const endStack = await page
+    .locator('.rr-custom-event--end')
+    .evaluate((button) => {
+      const tick = button.querySelector('.rr-custom-event__tick').getBoundingClientRect();
+      return {
+        right: button.getBoundingClientRect().right,
+        tickCenter: tick.left + tick.width / 2,
+      };
+    });
+  assert.ok(Math.abs(endStack.right - trackEnd) <= 0.5, JSON.stringify({ endStack, trackEnd }));
+  assert.ok(Math.abs(endStack.tickCenter - trackEnd) <= 0.5, JSON.stringify({ endStack, trackEnd }));
   assert.equal(
-    await page.locator('.rr-custom-event').evaluateAll((buttons) =>
+    await page.locator('.rr-custom-event:not(.rr-custom-event--start, .rr-custom-event--end)').evaluateAll((buttons) =>
       buttons.every((button) => {
         const box = button.getBoundingClientRect();
         return [...button.children].every((child) => {

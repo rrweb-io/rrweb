@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { groupLabel, isActive, markerAccessibleName, markerKey, markerTimeDescription, stackTicks, stackWidth, ticksShown } from '../timeline-markers';
+  import { groupLabel, isActive, markerAccessibleName, markerKey, markerTimeDescription, stackTicks, stackWidth, tickWidth, ticksShown } from '../timeline-markers';
   import type { ActiveMarker, TimelineMarkerGroup } from '../timeline-markers';
 
   export let group: TimelineMarkerGroup;
@@ -33,16 +33,26 @@
   $: layout = fit(group.markers, hitWidth, active);
   $: ticks = stackTicks(group.markers, layout.tickCount, active);
   $: more = layout.counted ? group.markers.length - ticks.length : 0;
+  // A stack at the very start or end keeps its hit area inside the track and
+  // still draws its first tick centered on its time.
+  $: edge = group.position === 0 ? 'start' : group.position === 100 ? 'end' : 'inside';
+  $: edgeMargin =
+    edge === 'inside' ? undefined : `${-tickWidth(ticks[0], ticks[0] === activeMarker) / 2}px`;
 </script>
 
 <div
   class="rr-custom-event-container rr-custom-event-container--{placement}"
-  style:left={`${group.position}%`}
+  style:left={edge === 'start' ? '0' : edge === 'end' ? undefined : `${group.position}%`}
+  style:right={edge === 'end' ? '0' : undefined}
   style:width={`${hitWidth}px`}
+  style:--rr-marker-align={edge === 'inside' ? undefined : '0px'}
 >
   <button
     type="button"
     class="rr-custom-event"
+    class:rr-custom-event--start={edge === 'start'}
+    class:rr-custom-event--end={edge === 'end'}
+    style:--rr-edge-marker-margin={edgeMargin}
     aria-label={accessibleName}
     title=""
     aria-current={activeMarker ? 'true' : undefined}
@@ -76,13 +86,13 @@
     position: absolute;
     top: calc(100% + var(--rr-marker-gap));
     height: var(--rr-marker-lane);
-    transform: translateX(-50%);
+    transform: translateX(var(--rr-marker-align, -50%));
     z-index: 1;
   }
   .rr-custom-event-container--track {
     top: 50%;
     height: 18px;
-    transform: translate(-50%, -50%);
+    transform: translate(var(--rr-marker-align, -50%), -50%);
     z-index: 2;
   }
   .rr-custom-event-container--track .rr-custom-event { align-items: center; }
@@ -115,6 +125,16 @@
     cursor: pointer;
     font: inherit;
   }
+  .rr-custom-event--start,
+  .rr-custom-event--end { justify-content: flex-start; }
+  .rr-custom-event--end { flex-direction: row-reverse; }
+  .rr-custom-event--start .rr-custom-event__tick:first-child {
+    margin-left: var(--rr-edge-marker-margin);
+  }
+  .rr-custom-event--end .rr-custom-event__tick:first-child {
+    margin-right: var(--rr-edge-marker-margin);
+  }
+  .rr-custom-event--end .rr-custom-event__more { margin: 0 1px 0 0; }
   .rr-custom-event:focus-visible {
     outline: 2px solid var(--rr-focus, rgb(73, 80, 246));
     outline-offset: 2px;
