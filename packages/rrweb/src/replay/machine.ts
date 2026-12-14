@@ -129,6 +129,7 @@ export function createPlayerService(
 
   const stallMarkerReached = (marker: eventWithTime) => {
     const ctx = service.state.context;
+    ctx.timer.timeOffset = Math.max(marker.delay!, 0);
     const markerIndex = ctx.events.indexOf(marker);
     if (
       !isStallMarker(marker) || // controller no longer considers event a stall
