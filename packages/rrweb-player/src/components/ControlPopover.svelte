@@ -4,6 +4,14 @@
       root.querySelectorAll<HTMLElement>(
         `.rr-toolbar__control[data-rr-panel="${panel}"]`,
       ),
+    ).map((trigger) =>
+      // A control folded into the overflow menu is reached through it.
+      trigger.hasAttribute('data-rr-overflowed')
+        ? (trigger
+            .closest('.rr-toolbar')
+            ?.querySelector<HTMLElement>('button[data-rr-panel="more"]') ??
+          trigger)
+        : trigger,
     );
   }
   export function inPopover(element: Element, panel: string): boolean {

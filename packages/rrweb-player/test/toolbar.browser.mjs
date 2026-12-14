@@ -110,6 +110,7 @@ const routes = new Map([
   ],
   ['/classic', page('', styleOf(dashboard))],
   ['/narrow', page('features:{toolbar:true,jump:{}},width:260,height:200')],
+  ['/narrow-zoom', page('features:{toolbar:true,jump:{},zoom:{}},width:260,height:200')],
   ['/tiny', page('features:{toolbar:true,jump:{}},width:160,height:120')],
   // The toolbar sits about 100px from the top of the viewport.
   ['/mid', page('features:{toolbar:true}', 'position:absolute;top:-330px;left:0')],
@@ -144,6 +145,7 @@ try {
       await themeTokens(browser);
       await speedPresets(browser);
       await overflowMenu(browser);
+      await foldedZoom(browser);
       await popupPlacement(browser);
       console.log(`${name}: passed`);
     } finally {
@@ -439,3 +441,20 @@ async function popupPlacement(browser) {
   await tab.close();
 }
 
+// Folded into the More menu, zoom opens from it, and its keyboard shortcut
+// lights the More button since the zoom button is hidden.
+async function foldedZoom(browser) {
+  const tab = await open(browser, '/narrow-zoom');
+  const more = tab.locator('button[data-rr-panel="more"]');
+  await more.waitFor();
+  await tab.locator('.rr-player').focus();
+  await tab.keyboard.press('=');
+  assert.ok(
+    await more.evaluate((button) => button.getAnimations().length > 0),
+    'the zoom shortcut did not light the More button',
+  );
+  await more.click();
+  await tab.getByRole('dialog', { name: 'More replay controls' }).getByRole('button', { name: 'Zoom' }).click();
+  await tab.getByRole('dialog', { name: 'Zoom' }).waitFor();
+  await tab.close();
+}

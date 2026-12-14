@@ -7,6 +7,8 @@
 
   export let icons: PlayerIcons;
   export let container: HTMLElement;
+  /** The overflow menu's button while zoom is folded into it. */
+  export let overflowTrigger: HTMLButtonElement | undefined = undefined;
   export let switchId: string;
   export let panel: PanelState;
   const dispatch = createEventDispatcher<{ zoom: ZoomSelection }>();
@@ -80,6 +82,7 @@
   keyShortcuts="Plus = -"
   icon="zoom"
   {container}
+  {overflowTrigger}
   bind:active={panel}
 >
   <p class="rr-control-value" aria-live="polite">

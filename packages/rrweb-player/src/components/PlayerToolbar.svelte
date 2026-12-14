@@ -54,6 +54,7 @@
   // the menu itself.
   const overflowPanels = [
     { icon: 'speed', label: 'Playback speed' },
+    { icon: 'zoom', label: 'Zoom' },
     { icon: 'download', label: 'Download' },
   ] as const;
   let collapsed = false;
@@ -363,6 +364,7 @@
       {trueZoom}
       {trueSize}
       {trueSizeMark}
+      {overflowTrigger}
       bind:followCursor
       bind:panel
       on:zoom
