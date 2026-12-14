@@ -122,7 +122,7 @@ it('keeps the playhead on its moment when earlier events arrive before playback 
   const slider = () =>
     target.querySelector('[aria-label="Playback position"]')!;
   expect(slider().getAttribute('aria-valuenow')).toBe('0');
-  player.addEvent(custom(-2000, 'Earlier'));
+  await player.addEvent(custom(-2000, 'Earlier'));
   await new Promise((resolve) => requestAnimationFrame(resolve));
   await tick();
   expect(slider().getAttribute('aria-valuenow')).toBe('2000');
@@ -145,7 +145,7 @@ it('jumps and plays from the playhead moment right after earlier events arrive',
       },
     });
     await tick();
-    player.addEvent(custom(-2000, 'Earlier'));
+    await player.addEvent(custom(-2000, 'Earlier'));
   };
   await mountPrepended();
   player.jump('forward');
@@ -167,7 +167,7 @@ it('steps the timeline with arrow keys from the playhead moment right after earl
     },
   });
   await tick();
-  player.addEvent(custom(-2000, 'Earlier'));
+  await player.addEvent(custom(-2000, 'Earlier'));
   target
     .querySelector('[aria-label="Playback position"]')!
     .dispatchEvent(
@@ -190,7 +190,7 @@ it('steps to the new end with arrow keys near the end right after earlier events
   await tick();
   player.goto(58_000, false);
   await tick();
-  player.addEvent(custom(-5000, 'Earlier'));
+  await player.addEvent(custom(-5000, 'Earlier'));
   target
     .querySelector('[aria-label="Playback position"]')!
     .dispatchEvent(
@@ -278,7 +278,7 @@ it('keeps the caption of the playhead moment when earlier events arrive', async 
     },
   });
   await tick();
-  player.addEvent(caption(-2000, 'Earlier caption'));
+  await player.addEvent(caption(-2000, 'Earlier caption'));
   await new Promise((resolve) => requestAnimationFrame(resolve));
   await tick();
   expect(target.querySelector('.rr-player__caption')?.textContent).toBe(
@@ -298,7 +298,7 @@ it('keeps a seek made before the timeline catches up with earlier events', async
     },
   });
   await tick();
-  player.addEvent(custom(-2000, 'Earlier'));
+  await player.addEvent(custom(-2000, 'Earlier'));
   player.goto(5000, false);
   await new Promise((resolve) => requestAnimationFrame(resolve));
   await tick();

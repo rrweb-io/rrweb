@@ -241,7 +241,7 @@
   }
 
   export const addEvent: RRwebPlayerExpose['addEvent'] = (event: eventWithTime) => {
-    replayer.addEvent(event); // emits 'events-updated' triggering (private) controller.updateMeta
+    return replayer.addEvent(event); // emits 'events-updated' triggering (private) controller.updateMeta
   };
   export const getMetaData: RRwebPlayerExpose['getMetaData'] = () => replayer.getMetaData();
   export const getReplayer: RRwebPlayerExpose['getReplayer'] = () => replayer;
