@@ -1,3 +1,7 @@
+<script context="module" lang="ts">
+  let nextPopover = 0;
+</script>
+
 <script lang="ts">
   import { popupPosition, observeAnchor } from './popover-position';
   import { flushSync, onDestroy, onMount } from 'svelte';
@@ -9,6 +13,12 @@
   export let icons: PlayerIcons = {};
   export let label: string;
   export let icon: Panel;
+  /**
+   * The control's value while it differs from the default, such as a speed
+   * other than 1×. The button then stands out and describes the value.
+   */
+  export let changed: string | undefined = undefined;
+  const changedId = `rr-control-changed-${++nextPopover}`;
   export let active: PanelState = { kind: 'closed' };
   $: open = active.kind !== 'closed' && active.panel === icon;
   $: pinned = open && active.kind === 'pinned';
@@ -173,7 +183,9 @@
   tabindex={overflowTrigger ? -1 : undefined}
   on:pointerdown={markInside}
   aria-label={label}
+  aria-describedby={changed ? changedId : undefined}
   data-rr-panel={icon}
+  data-rr-changed={changed ? '' : undefined}
   aria-haspopup="dialog"
   aria-expanded={open}
   class:active={open}
@@ -187,6 +199,7 @@
 >
   {#if icon === 'more'}<slot name="trigger" />{:else}<ControlIcon {icons} name={icon} />{/if}
 </button>
+{#if changed}<span id={changedId} hidden>{changed}</span>{/if}
 {#if open}
   <div
     class="rr-control-panel"
