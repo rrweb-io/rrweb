@@ -623,6 +623,7 @@
       {showController}
       {autoPlay}
       {speed}
+      defaultSpeed={speed}
       {speedOption}
       {skipInactive}
       {tags}
