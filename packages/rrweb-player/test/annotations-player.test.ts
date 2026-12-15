@@ -2529,6 +2529,33 @@ describe('player annotations', () => {
     expect(await slideTo([0.996, 1, 3], 'min')).toBe(0.996);
   });
 
+  it('marks the speed button while the speed is not 1×', async () => {
+    const player = await mountToolbar({ speedOption: [0.5, 0.996, 1, 2] });
+    const button = () =>
+      target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="speed"]')!;
+    const description = () => {
+      const id = button().getAttribute('aria-describedby');
+      return id ? target.querySelector(`#${id}`)?.textContent : null;
+    };
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    expect(description()).toBeNull();
+    player.setSpeed(2);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(true);
+    expect(description()).toBe('2×');
+    player.setSpeed(0.5);
+    await tick();
+    expect(description()).toBe('0.5×');
+    // A preset that rounds to 1× still reads as changed.
+    player.setSpeed(0.996);
+    await tick();
+    expect(description()).toBe('0.996×');
+    player.setSpeed(1);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    expect(description()).toBeNull();
+  });
+
   it('changes the replay speed and skip setting from the toolbar panels', async () => {
     const player = await mountToolbar({ speedOption: [0.25, 1, 4] });
     const replayer = player.getReplayer();
