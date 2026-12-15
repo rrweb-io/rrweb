@@ -32,7 +32,7 @@
 </script>
 
 <script lang="ts">
-  import { anchorPosition, observeAnchor } from './popover-position';
+  import { popupPosition, observeAnchor } from './popover-position';
   import { onMount } from 'svelte';
   import { replayTookFocus } from './replay-focus';
   import { formatTime } from '../utils';
@@ -70,22 +70,12 @@
   // Remember the initiating pointer through focus so a tap can keep the popup open.
   let press: 'none' | 'hover-pointer' | 'direct-pointer' = 'none';
   let tooltip: HTMLElement | undefined;
-  let left = 0;
-  let bottom = 0;
-  let width = 0;
+  let placement: ReturnType<typeof popupPosition> | undefined;
 
   function position() {
-    if (!trigger || !container) return;
-    const anchor = anchorPosition(container, trigger);
-    width = Math.max(0, Math.min(236, container.clientWidth - 16));
-    left = Math.max(
-      8,
-      Math.min(
-        anchor.center - width / 2,
-        container.clientWidth - width - 8,
-      ),
-    );
-    bottom = anchor.fromBottom + 8;
+    if (trigger && container)
+      // The popup is not capped, so it needs its whole height above.
+      placement = popupPosition(container, trigger, 236, tooltip?.offsetHeight);
   }
   function show(until: 'pointer-leaves' | 'blur') {
     if (!hasStart) return;
@@ -182,12 +172,14 @@
     {id}
     role="tooltip"
     class="rr-start-tooltip"
+    class:below={placement?.top !== undefined}
     bind:this={tooltip}
     on:pointerdown={(event) => (insidePress = event)}
     use:observe
-    style:left={`${left}px`}
-    style:bottom={`${bottom}px`}
-    style:width={`${width}px`}
+    style:left={placement && `${placement.left}px`}
+    style:bottom={placement?.bottom === undefined ? undefined : `${placement.bottom}px`}
+    style:top={placement?.top === undefined ? undefined : `${placement.top}px`}
+    style:width={placement && `${placement.width}px`}
     on:pointerleave={leave}
   >
     <strong class="tooltip-title">Recording started</strong>
@@ -239,6 +231,9 @@
     content: '';
     position: absolute;
     inset: 100% 0 -9px;
+  }
+  .rr-start-tooltip.below::after {
+    inset: -9px 0 100%;
   }
   .tooltip-title {
     display: block;

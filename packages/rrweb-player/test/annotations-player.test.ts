@@ -5,7 +5,12 @@ import { fileURLToPath, URL as NodeURL } from 'node:url';
 import { pack } from '@rrweb/packer';
 import { tick } from 'svelte';
 import { retargetClosedRoot } from './closed-root';
-import { EventType, IncrementalSource, NodeType } from '@rrweb/types';
+import {
+  EventType,
+  IncrementalSource,
+  MouseInteractions,
+  NodeType,
+} from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/Player.svelte';
 import PublicPlayer from '../src/main';
@@ -27,6 +32,17 @@ const clear = (offset: number): eventWithTime => ({
   type: EventType.Annotation,
   timestamp: start + offset,
   data: { type: 'caption', text: null },
+});
+const replayClick = (offset: number): eventWithTime => ({
+  type: EventType.IncrementalSnapshot,
+  timestamp: start + offset,
+  data: {
+    source: IncrementalSource.MouseInteraction,
+    type: MouseInteractions.Click,
+    id: 1,
+    x: 20,
+    y: 20,
+  },
 });
 const recording = (): eventWithTime[] => [
   {
@@ -77,6 +93,19 @@ async function mount(props = {}) {
   });
   await tick();
   return player;
+}
+async function toolbarSwitch(label: 'Captions' | 'Timeline markers') {
+  const panel = label === 'Captions' ? 'Replay settings' : 'Timeline tracks';
+  const trigger = target.querySelector<HTMLButtonElement>(
+    `button[aria-label="${panel}"]`,
+  );
+  if (trigger && trigger.getAttribute('aria-expanded') !== 'true') {
+    trigger.click();
+    await tick();
+  }
+  return target.querySelector<HTMLInputElement>(
+    `[role="switch"][aria-label="${label}"]`,
+  );
 }
 function click(selector: string) {
   const element = target.querySelector(selector);
@@ -168,6 +197,56 @@ describe('player customization', () => {
       /00:00\s*\/\s*00:10/,
     );
     expect(target.querySelector('[aria-label="Back 10 seconds"]')).toBeNull();
+  });
+
+  it('jumps half the interval with comma and period, leaving typed commas alone', async () => {
+    const player = await mount({
+      features: { jump: { seconds: 2, keyboard: 'player' } },
+    });
+    const onJump = vi.fn();
+    player.addEventListener('ui-jump', onJump);
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+    const input = document.createElement('input');
+    root.append(input);
+
+    player.goto(4000, false);
+    expect(arrow(root, '.')).toBe(false);
+    expect(arrow(root, ',')).toBe(false);
+    expect(arrow(root, ',')).toBe(false);
+    expect(arrow(input, ',')).toBe(true);
+
+    expect(onJump.mock.calls.flat()).toEqual([
+      { fromMs: 4000, toMs: 5000, source: 'keyboard' },
+      { fromMs: 5000, toMs: 4000, source: 'keyboard' },
+      { fromMs: 4000, toMs: 3000, source: 'keyboard' },
+    ]);
+    expect(player.getReplayer().getCurrentTime()).toBe(3000);
+  });
+
+  it('takes comma and period from the page and on the timeline', async () => {
+    const player = await mount({
+      features: { jump: { seconds: 2, keyboard: 'page' } },
+    });
+    onScreen();
+    player.goto(4000, false);
+    expect(arrow(document.body, '.')).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(5000);
+    const slider = target.querySelector<HTMLElement>(
+      '[role="slider"].rr-progress__slider',
+    )!;
+    expect(arrow(slider, ',')).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(4000);
+    expect(
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: '.',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    ).toBe(true);
+    expect(player.getReplayer().getCurrentTime()).toBe(4000);
   });
 
   it('describes configured jumps with their source and supports unsubscribing', async () => {
@@ -643,7 +722,7 @@ describe('player customization', () => {
       .querySelector('.rr-custom-event')
       ?.dispatchEvent(new Event('mouseenter'));
     await tick();
-    expect(panelTarget.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(panelTarget.querySelector('[role="tooltip"]')).not.toBeNull();
     const host = document.createElement('div');
     document.body.append(host);
     const root = host.attachShadow({ mode: 'open' });
@@ -665,7 +744,7 @@ describe('player customization', () => {
         }),
       );
       await tick();
-      expect(panelTarget.querySelector('[role="dialog"]')).toBeNull();
+      expect(panelTarget.querySelector('[role="tooltip"]')).toBeNull();
     } finally {
       other.$destroy();
       host.remove();
@@ -1060,7 +1139,7 @@ describe('player transport', () => {
     expect(replayer.getCurrentTime()).toBeGreaterThan(2000);
   });
 
-  it('keeps the overlay usable without a controller when enabled', async () => {
+  it('keeps the opt-in Play and Pause overlay usable without a controller', async () => {
     let player = await mount();
     expect(target.querySelector('.rr-player__play-overlay')).toBeNull();
     player.$destroy();
@@ -1069,35 +1148,26 @@ describe('player transport', () => {
     player = await mount({ showPlayOverlay: true, showController: false });
     const button = () =>
       target.querySelector<HTMLButtonElement>(
-        '.rr-player__play-overlay button[aria-label="Play"]',
+        '.rr-player__play-overlay button',
       );
-    expect(button()).not.toBeNull();
-    button()!.click();
+    const play = button()!;
+    expect(play.getAttribute('aria-label')).toBe('Play');
+    play.focus();
+    play.click();
     await tick();
     expect(player.getReplayer().service.state.value).toBe('playing');
-    expect(button()).toBeNull();
-    player.pause();
-    await tick();
-    expect(button()).not.toBeNull();
+    expect(button()).toBe(play);
+    expect(play.getAttribute('aria-label')).toBe('Pause');
+    expect(play.querySelector('svg[aria-hidden="true"] path')).not.toBeNull();
+    expect(document.activeElement).toBe(play);
 
-    player.pause();
+    play.click();
     await tick();
-    button()!.focus();
-    button()!.click();
-    await tick();
-    const pause = target.querySelector<HTMLButtonElement>(
-      '.rr-player__play-overlay [aria-label="Pause"]',
-    );
-    expect(pause).not.toBeNull();
-    expect(document.activeElement).toBe(pause);
-    pause!.click();
     expect(player.getReplayer().service.state.value).toBe('paused');
-    player.pause();
-    await tick();
-    expect(button()).not.toBeNull();
+    expect(play.getAttribute('aria-label')).toBe('Play');
+    expect(document.activeElement).toBe(play);
     player.getReplayer().startLive();
     await tick();
-    expect(player.getReplayer().service.state.value).toBe('live');
     expect(button()).toBeNull();
 
     player.$destroy();
@@ -1106,8 +1176,47 @@ describe('player transport', () => {
     player.play();
     player.$set({ showPlayOverlay: true });
     await tick();
-    expect(button()).toBeNull();
+    expect(button()?.getAttribute('aria-label')).toBe('Pause');
   });
+
+  it.each([
+    {
+      name: 'classic',
+      props: { controls: { play: false } },
+      expectsPause: false,
+    },
+    {
+      name: 'compact',
+      props: { features: { toolbar: true } },
+      expectsPause: false,
+    },
+    {
+      name: 'compact with Play hidden',
+      props: { features: { toolbar: true }, controls: { play: false } },
+      expectsPause: true,
+    },
+    {
+      name: 'classic fallback without the toolbar module',
+      props: {
+        features: { toolbar: true },
+        modules: {},
+        controls: { play: false },
+      },
+      expectsPause: false,
+    },
+  ])(
+    'uses the centered Pause control only when needed ($name)',
+    async ({ props, expectsPause }) => {
+      const player = await mount({ showPlayOverlay: true, ...props });
+      player.play();
+      await tick();
+      expect(
+        !!target.querySelector(
+          '.rr-player__play-overlay button[aria-label="Pause"]',
+        ),
+      ).toBe(expectsPause);
+    },
+  );
 
   it('offers click-to-play without the controller', async () => {
     const player = await mount({
@@ -1286,17 +1395,28 @@ describe('player transport', () => {
 
   it('clears every feature when the host sets features to undefined', async () => {
     const player = await mount({
+      events: [...recording(), replayClick(4000)],
       features: {
         jump: { keyboard: 'player' },
         toolbar: true,
         download: true,
-        timeline: { compressInactive: true, seekPreview: true },
+        timeline: {
+          compressInactive: true,
+          seekPreview: true,
+          markers: {
+            items: [{ id: 'host', timeOffset: 1000, text: 'Host note' }],
+          },
+        },
       },
     });
     expect(
       target.querySelector('[aria-label="Forward 10 seconds"]'),
     ).not.toBeNull();
     expect(target.querySelector('[aria-label="Download"]')).not.toBeNull();
+    expect(target.querySelector('.rr-progress--preview')).not.toBeNull();
+    expect(
+      target.querySelector('[aria-label^="Timeline marker: Host note. "]'),
+    ).not.toBeNull();
     player.$set({ features: undefined });
     await tick();
     expect(
@@ -1653,15 +1773,19 @@ describe('player annotations', () => {
         (event) => event.type !== EventType.Annotation,
       ),
     });
+    const toggle = () => target.querySelector('[aria-label="Captions"]');
     click('[aria-label="Replay settings"]');
     await tick();
-    const toggle = () => target.querySelector('[aria-label="Annotations"]');
     expect(toggle()).toBeNull();
+    click('[aria-label="Replay settings"]');
+    await tick();
 
     // Emit the engine notification without adding the annotation to its public list.
     player
       .getReplayer()
       ['emitter'].emit('event-cast', annotation(1000, 'Order placed'));
+    await tick();
+    click('[aria-label="Replay settings"]');
     await tick();
     expect(toggle()).not.toBeNull();
     player.addEvent({
@@ -1674,18 +1798,13 @@ describe('player annotations', () => {
     expect(toggle()).not.toBeNull();
   });
 
-  it('keeps annotations hidden across caption prop changes and appended events', async () => {
+  it('keeps markers hidden across caption prop changes and appended events', async () => {
     const initialEvents = recording().filter(
       (event) => event.type !== EventType.Annotation,
     );
     const player = await mountToolbar({ events: initialEvents });
-    click('[aria-label="Replay settings"]');
-    await tick();
-    const switchControl = () =>
-      target.querySelector<HTMLInputElement>(
-        '[role="switch"][aria-label="Annotations"]',
-      );
-    expect(switchControl()).toBeNull();
+    expect(await toolbarSwitch('Captions')).toBeNull();
+    expect(await toolbarSwitch('Timeline markers')).toBeNull();
 
     player.addEvent(annotation(11000, 'Appended caption'));
     player.addEvent(timelineMarker(11000, 'Appended note'));
@@ -1693,38 +1812,39 @@ describe('player annotations', () => {
     await tick();
     player.goto(11000, false);
     await tick();
-    expect(switchControl()?.checked).toBe(true);
-    expect(target.querySelector('.rr-player__caption')?.textContent).toBe(
-      'Appended caption',
-    );
+    expect((await toolbarSwitch('Captions'))?.checked).toBe(true);
+    expect((await toolbarSwitch('Timeline markers'))?.checked).toBe(true);
 
-    switchControl()?.click();
+    (await toolbarSwitch('Timeline markers'))?.click();
     player.$set({ showCaptions: false });
     await tick();
     player.$set({ showCaptions: true });
     player.addEvent(timelineMarker(12000, 'Another note'));
     await new Promise((resolve) => requestAnimationFrame(resolve));
     await tick();
-    expect(switchControl()?.checked).toBe(false);
-    expect(target.querySelector('.rr-player__caption')).toBeNull();
+    expect((await toolbarSwitch('Timeline markers'))?.checked).toBe(false);
     expect(target.querySelector('.rr-custom-event')).toBeNull();
     expect(target.querySelector('[title="ordinary"]')).not.toBeNull();
-
-    switchControl()?.click();
-    await tick();
     expect(target.querySelector('.rr-player__caption')?.textContent).toBe(
       'Appended caption',
     );
+
+    (await toolbarSwitch('Timeline markers'))?.click();
+    await tick();
     expect(target.querySelectorAll('.rr-custom-event')).toHaveLength(2);
   });
 
-  it('keeps scrollable timeline marker panels outside the seek button and prevents timeline marker panel clicks from seeking', async () => {
+  it('keeps timeline marker panels outside the seek button and their clicks from seeking', async () => {
     const player = await mount();
     player.goto(3000, false);
     await tick();
-    const tooltip = target.querySelector('[role="dialog"]');
+    target
+      .querySelector('.rr-custom-event')!
+      .dispatchEvent(new MouseEvent('mouseenter'));
+    await tick();
+    const tooltip = target.querySelector('[role="tooltip"]');
+    expect(tooltip).not.toBeNull();
     expect(tooltip?.closest('button')).toBeNull();
-    expect(tooltip?.getAttribute('tabindex')).toBe('0');
     tooltip?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     tooltip?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
@@ -1791,9 +1911,9 @@ describe('player annotations', () => {
     player.goto(2500, false);
     await tick();
     expect(target.querySelector('.rr-player__caption')).toBeNull();
-    expect(target.querySelector('[role="dialog"]')?.textContent).toContain(
-      'Click Save',
-    );
+    expect(
+      target.querySelector('.rr-custom-event')?.getAttribute('aria-label'),
+    ).toContain('Click Save');
     expect(target.querySelector('[title="ordinary"]')).not.toBeNull();
     player.$set({ showCaptions: true });
     await tick();
@@ -1801,59 +1921,58 @@ describe('player annotations', () => {
     player.$set({ showCaptions: false });
     await tick();
     expect(target.querySelector('.rr-player__caption')).toBeNull();
-    expect(target.querySelector('[role="dialog"]')?.textContent).toContain(
-      'Click Save',
-    );
+    expect(
+      target.querySelector('.rr-custom-event')?.getAttribute('aria-label'),
+    ).toContain('Click Save');
   });
 
   it.each([true, false])(
-    'toggles all annotations from settings with showCaptions initially %s',
+    'toggles captions and markers separately with showCaptions initially %s',
     async (showCaptions) => {
       const player = await mountToolbar({ showCaptions });
       player.goto(2500, false);
       await tick();
       expect(!!target.querySelector('.rr-player__caption')).toBe(showCaptions);
-      expect(!!target.querySelector('.rr-custom-event')).toBe(showCaptions);
-      click('[aria-label="Replay settings"]');
-      await tick();
-      const toggle = target.querySelector<HTMLInputElement>(
-        '[role="switch"][aria-label="Annotations"]',
-      )!;
-      expect(toggle.checked).toBe(showCaptions);
+      expect(target.querySelector('.rr-custom-event')).not.toBeNull();
+      expect((await toolbarSwitch('Captions'))!.checked).toBe(showCaptions);
+      expect((await toolbarSwitch('Timeline markers'))!.checked).toBe(true);
       if (!showCaptions) {
-        toggle.click();
+        (await toolbarSwitch('Captions'))!.click();
         await tick();
         expect(target.querySelector('.rr-player__caption')).not.toBeNull();
       }
-      toggle.click();
+      (await toolbarSwitch('Captions'))!.click();
       await tick();
       expect(target.querySelector('.rr-player__caption')).toBeNull();
+      expect(target.querySelector('.rr-custom-event')).not.toBeNull();
+      (await toolbarSwitch('Timeline markers'))!.click();
+      await tick();
       expect(target.querySelector('.rr-custom-event')).toBeNull();
       expect(target.querySelector('[title="ordinary"]')).not.toBeNull();
-      toggle.click();
+      (await toolbarSwitch('Captions'))!.click();
       await tick();
       expect(target.querySelector('.rr-player__caption')).not.toBeNull();
+      expect(target.querySelector('.rr-custom-event')).toBeNull();
+      (await toolbarSwitch('Timeline markers'))!.click();
+      await tick();
       expect(target.querySelector('.rr-custom-event')).not.toBeNull();
     },
   );
 
-  it('restores classic timeline notes and captions when the toolbar is turned off', async () => {
+  it('restores classic timeline notes when the toolbar is turned off', async () => {
     const player = await mountToolbar();
     player.goto(2500, false);
     await tick();
-    click('[aria-label="Replay settings"]');
+    click('[aria-label="Timeline tracks"]');
     await tick();
-    click('[role="switch"][aria-label="Annotations"]');
+    click('[role="switch"][aria-label="Timeline markers"]');
     await tick();
     expect(target.querySelector('.rr-custom-event')).toBeNull();
+    expect(target.querySelector('.rr-player__caption')).not.toBeNull();
 
     player.$set({ features: {} });
     await tick();
     expect(target.querySelector('.rr-custom-event')).not.toBeNull();
-    expect(target.querySelector('.rr-player__caption')).toBeNull();
-    click('[aria-label="CC captions"]');
-    await tick();
-    expect(target.querySelector('.rr-player__caption')).not.toBeNull();
   });
 
   it('leaves out the toolbar controls a host turns off and keeps the rest', async () => {
@@ -2375,21 +2494,18 @@ describe('player annotations', () => {
     expect(target.querySelector('.rr-control-value')?.textContent).toBe('2×');
   });
 
-  it('hides toolbar timeline notes when the host turns captions off', async () => {
+  it('keeps toolbar markers when the host turns captions off', async () => {
     const player = await mountToolbar();
     player.goto(2500, false);
     await tick();
-    expect(target.querySelector('.rr-custom-event')).not.toBeNull();
     player.$set({ showCaptions: false });
     await tick();
-    expect(target.querySelector('.rr-custom-event')).toBeNull();
-    click('[aria-label="Replay settings"]');
-    await tick();
-    expect(
-      target.querySelector<HTMLInputElement>(
-        '[role="switch"][aria-label="Annotations"]',
-      )!.checked,
-    ).toBe(false);
+    expect(target.querySelector('.rr-player__caption')).toBeNull();
+    expect(target.querySelector('.rr-custom-event')).not.toBeNull();
+    expect([
+      (await toolbarSwitch('Captions'))!.checked,
+      (await toolbarSwitch('Timeline markers'))!.checked,
+    ]).toEqual([false, true]);
   });
 
   it('lands the speed slider exactly on presets finer than two decimals', async () => {
@@ -2411,6 +2527,57 @@ describe('player annotations', () => {
     // The nearest preset wins when two sit within rounding of each other.
     expect(await slideTo([0.3, 0.996, 1], 'max')).toBe(1);
     expect(await slideTo([0.996, 1, 3], 'min')).toBe(0.996);
+  });
+
+  it('marks the speed button while the speed is not 1×', async () => {
+    const player = await mountToolbar({ speedOption: [0.5, 0.996, 1, 2] });
+    const button = () =>
+      target.querySelector<HTMLElement>(
+        '.rr-toolbar__control[data-rr-panel="speed"]',
+      )!;
+    const description = () => {
+      const id = button().getAttribute('aria-describedby');
+      return id ? target.querySelector(`#${id}`)?.textContent : null;
+    };
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    expect(description()).toBeNull();
+    player.setSpeed(2);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(true);
+    expect(description()).toBe('2×');
+    player.setSpeed(0.5);
+    await tick();
+    expect(description()).toBe('0.5×');
+    // A preset that rounds to 1× still reads as changed.
+    player.setSpeed(0.996);
+    await tick();
+    expect(description()).toBe('0.996×');
+    player.setSpeed(1);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    expect(description()).toBeNull();
+  });
+
+  it('leaves the speed button unmarked at the speed the host set', async () => {
+    const player = await mountToolbar({ speed: 2, speedOption: [1, 2, 2.004] });
+    const button = () =>
+      target.querySelector<HTMLElement>(
+        '.rr-toolbar__control[data-rr-panel="speed"]',
+      )!;
+    const description = () => {
+      const id = button().getAttribute('aria-describedby');
+      return id ? target.querySelector(`#${id}`)?.textContent : null;
+    };
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    player.setSpeed(1);
+    await tick();
+    expect(description()).toBe('1×');
+    player.setSpeed(2.004);
+    await tick();
+    expect(description()).toBe('2.004×');
+    player.setSpeed(2);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
   });
 
   it('changes the replay speed and skip setting from the toolbar panels', async () => {
@@ -2465,10 +2632,10 @@ describe('player annotations', () => {
     const player = await mountToolbar({ showCaptions: false });
     player.goto(2500, false);
     await tick();
-    expect(target.querySelector('.rr-custom-event')).toBeNull();
+    expect(target.querySelector('.rr-player__caption')).toBeNull();
+    expect(target.querySelector('.rr-custom-event')).not.toBeNull();
     player.$set({ showCaptions: true });
     await tick();
-    expect(target.querySelector('.rr-custom-event')).not.toBeNull();
     expect(target.querySelector('.rr-player__caption')).not.toBeNull();
   });
 
@@ -3047,7 +3214,8 @@ describe('player annotations', () => {
       ...Array.from({ length: 100000 }, (_, i) => annotation(i + 1, String(i))),
       { ...recording().at(-1)!, timestamp: start + 100001 },
     ];
-    const player = await mount({ events });
+    // Happy DOM takes minutes to add 100,000 entries to the timeline list.
+    const player = await mount({ events, showController: false });
     const lookups = vi.spyOn(annotations, 'getActiveCaption');
     try {
       player.goto(100000, false);
@@ -3252,13 +3420,17 @@ describe('player annotations', () => {
     );
   });
 
-  it('returns focus to the marker when Escape dismisses its focused panel', async () => {
-    await mount();
-    const marker = target.querySelector<HTMLButtonElement>('.rr-custom-event');
-    const panel = target.querySelector<HTMLDivElement>('[role="dialog"]');
-    panel?.focus();
-    expect(document.activeElement).toBe(panel);
-    panel?.dispatchEvent(
+  it('returns focus to the stack when Escape closes its list', async () => {
+    const stacked = () => [...recording(), timelineMarker(2000, 'Second note')];
+    await mount({ events: stacked() });
+    const marker = target.querySelector<HTMLButtonElement>('.rr-custom-event')!;
+    marker.click();
+    await tick();
+    const choice = target.querySelector<HTMLButtonElement>(
+      'button.rr-custom-event__choice',
+    );
+    expect(document.activeElement).toBe(choice);
+    choice?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
     );
     await tick();
@@ -3266,31 +3438,35 @@ describe('player annotations', () => {
     expect(target.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('returns focus to the timeline when Escape dismisses a panel during skipping', async () => {
-    const player = await mount();
+  it('keeps markers usable and returns focus to the stack when Escape closes a list during skipping', async () => {
+    const stacked = () => [...recording(), timelineMarker(2000, 'Second note')];
+    const player = await mount({ events: stacked() });
     player.goto(2000, false);
     await tick();
-    const marker = target.querySelector<HTMLButtonElement>('.rr-custom-event');
-    const panel = target.querySelector<HTMLDivElement>('[role="dialog"]');
-    const timeline = target.querySelector<HTMLElement>('[role="slider"]');
-
-    panel?.focus();
-    expect(document.activeElement).toBe(panel);
+    const marker = target.querySelector<HTMLButtonElement>('.rr-custom-event')!;
+    marker.click();
+    await tick();
+    const choice = target.querySelector<HTMLButtonElement>(
+      'button.rr-custom-event__choice',
+    );
+    expect(document.activeElement).toBe(choice);
     player.getReplayer().speedService.send({
       type: 'FAST_FORWARD',
       payload: { speed: 5 },
     });
     await tick();
     expect(player.getReplayer().speedService.state.value).toBe('skipping');
-    expect(marker?.disabled).toBe(true);
+    expect(marker.disabled).toBe(false);
 
-    panel?.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-    );
+    target
+      .querySelector('[role="dialog"]')
+      ?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
     await tick();
 
     expect(target.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(timeline);
+    expect(document.activeElement).toBe(marker);
     expect(player.getReplayer().getCurrentTime()).toBe(2000);
   });
 
@@ -3314,20 +3490,22 @@ describe('player annotations', () => {
     expect(target.querySelector('button[aria-pressed]')).toBeNull();
   });
 
-  it('dismisses hover timeline marker panels with Escape even when the marker is not focused', async () => {
+  it('closes the preview with Escape even when the marker is not focused', async () => {
     await mount();
-    expect(target.querySelector('[role="dialog"]')).not.toBeNull();
+    const marker = target.querySelector('.rr-custom-event')!;
+    marker.dispatchEvent(new Event('mouseenter'));
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).not.toBeNull();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await tick();
-    expect(target.querySelector('[role="dialog"]')).toBeNull();
-    target
-      .querySelector('.rr-custom-event')
-      ?.dispatchEvent(new Event('mouseenter'));
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+    marker.dispatchEvent(new Event('mouseleave'));
+    marker.dispatchEvent(new Event('mouseenter'));
     await tick();
-    expect(target.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(target.querySelector('[role="tooltip"]')).not.toBeNull();
   });
 
-  it('lets marker shortcuts bubble without seeking and dismisses focused timeline marker panels', async () => {
+  it('lets marker shortcuts bubble without seeking and closes the focused marker preview', async () => {
     const player = await mount();
     player.goto(2000, false);
     await tick();
@@ -3344,15 +3522,15 @@ describe('player annotations', () => {
       await tick();
       expect(keys).toEqual(['k', 'ArrowRight', 'Escape']);
       expect(player.getReplayer().getCurrentTime()).toBe(2000);
-      expect(target.querySelector('[role="dialog"]')).toBeNull();
+      expect(target.querySelector('[role="tooltip"]')).toBeNull();
       marker?.dispatchEvent(new Event('focus'));
       await tick();
-      expect(target.querySelector('[role="dialog"]')).not.toBeNull();
+      expect(target.querySelector('[role="tooltip"]')).not.toBeNull();
       marker?.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
       await tick();
-      expect(target.querySelector('[role="dialog"]')).toBeNull();
+      expect(target.querySelector('[role="tooltip"]')).toBeNull();
     } finally {
       window.removeEventListener('keydown', onKey);
     }

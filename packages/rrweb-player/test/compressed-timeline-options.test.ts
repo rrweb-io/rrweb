@@ -122,7 +122,7 @@ it('keeps the playhead on its moment when earlier events arrive before playback 
   const slider = () =>
     target.querySelector('[aria-label="Playback position"]')!;
   expect(slider().getAttribute('aria-valuenow')).toBe('0');
-  player.addEvent(custom(-2000, 'Earlier'));
+  await player.addEvent(custom(-2000, 'Earlier'));
   await new Promise((resolve) => requestAnimationFrame(resolve));
   await tick();
   expect(slider().getAttribute('aria-valuenow')).toBe('2000');
@@ -145,7 +145,7 @@ it('jumps and plays from the playhead moment right after earlier events arrive',
       },
     });
     await tick();
-    player.addEvent(custom(-2000, 'Earlier'));
+    await player.addEvent(custom(-2000, 'Earlier'));
   };
   await mountPrepended();
   player.jump('forward');
@@ -167,7 +167,7 @@ it('steps the timeline with arrow keys from the playhead moment right after earl
     },
   });
   await tick();
-  player.addEvent(custom(-2000, 'Earlier'));
+  await player.addEvent(custom(-2000, 'Earlier'));
   target
     .querySelector('[aria-label="Playback position"]')!
     .dispatchEvent(
@@ -190,7 +190,7 @@ it('steps to the new end with arrow keys near the end right after earlier events
   await tick();
   player.goto(58_000, false);
   await tick();
-  player.addEvent(custom(-5000, 'Earlier'));
+  await player.addEvent(custom(-5000, 'Earlier'));
   target
     .querySelector('[aria-label="Playback position"]')!
     .dispatchEvent(
@@ -278,7 +278,7 @@ it('keeps the caption of the playhead moment when earlier events arrive', async 
     },
   });
   await tick();
-  player.addEvent(caption(-2000, 'Earlier caption'));
+  await player.addEvent(caption(-2000, 'Earlier caption'));
   await new Promise((resolve) => requestAnimationFrame(resolve));
   await tick();
   expect(target.querySelector('.rr-player__caption')?.textContent).toBe(
@@ -298,7 +298,7 @@ it('keeps a seek made before the timeline catches up with earlier events', async
     },
   });
   await tick();
-  player.addEvent(custom(-2000, 'Earlier'));
+  await player.addEvent(custom(-2000, 'Earlier'));
   player.goto(5000, false);
   await new Promise((resolve) => requestAnimationFrame(resolve));
   await tick();
@@ -494,13 +494,15 @@ it('drops the seek preview when the controller is hidden and shown again', async
   expect(target.querySelector('.rr-seek-preview__box')).toBeNull();
 });
 
-it('drops the seek preview when the track resizes and keeps its box on the track', async () => {
-  let resized: (() => void) | undefined;
+it('drops the seek preview when the track resizes and keeps its time centered on the line', async () => {
+  // The track and the marker layer each observe their size.
+  const callbacks: (() => void)[] = [];
+  const resized = () => callbacks.forEach((callback) => callback());
   vi.stubGlobal(
     'ResizeObserver',
     class {
       constructor(callback: () => void) {
-        resized = callback;
+        callbacks.push(callback);
       }
       observe() {}
       disconnect() {}
@@ -536,30 +538,21 @@ it('drops the seek preview when the track resizes and keeps its box on the track
       target.querySelector<HTMLElement>('.rr-seek-preview')!.style.left;
     move(0);
     await tick();
-    expect([anchor(), box()!.style.transform]).toEqual([
-      '0%',
-      'translateX(0%)',
-    ]);
+    expect([anchor(), box()!.style.transform]).toEqual(['0%', '']);
     move(150);
     await tick();
-    expect([anchor(), box()!.style.transform]).toEqual([
-      '25%',
-      'translateX(-25%)',
-    ]);
+    expect([anchor(), box()!.style.transform]).toEqual(['25%', '']);
     move(600);
     await tick();
-    expect([anchor(), box()!.style.transform]).toEqual([
-      '100%',
-      'translateX(-100%)',
-    ]);
+    expect([anchor(), box()!.style.transform]).toEqual(['100%', '']);
     // The observer's first report is the size the track already had.
-    resized!();
+    resized();
     await tick();
     expect(box()).not.toBeNull();
     vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(
       new DOMRect(0, 0, 500, 12),
     );
-    resized!();
+    resized();
     await tick();
     expect(box()).toBeNull();
   } finally {
@@ -567,7 +560,7 @@ it('drops the seek preview when the track resizes and keeps its box on the track
   }
 });
 
-it('shows the seek preview exactly while a click on the track seeks', async () => {
+it('shows the seek preview exactly while a click on the track seeks, also while skipping', async () => {
   target = document.body.appendChild(document.createElement('div'));
   player = new Player({
     target,
@@ -601,10 +594,10 @@ it('shows the seek preview exactly while a click on the track seeks', async () =
   replayer.speedService.send({ type: 'FAST_FORWARD', payload: { speed: 5 } });
   await tick();
   expect(replayer.speedService.state.value).toBe('skipping');
-  expect(await previewThenClick()).toEqual({ previewed: false, seeked: false });
+  expect(await previewThenClick()).toEqual({ previewed: true, seeked: true });
 });
 
-it('shows the seek preview again when skipping ends under a still pointer', async () => {
+it('keeps the seek preview under a still pointer while skipping', async () => {
   target = document.body.appendChild(document.createElement('div'));
   player = new Player({
     target,
@@ -627,7 +620,7 @@ it('shows the seek preview again when skipping ends under a still pointer', asyn
   await tick();
   replayer.speedService.send({ type: 'FAST_FORWARD', payload: { speed: 5 } });
   await tick();
-  expect(target.querySelector('.rr-seek-preview')).toBeNull();
+  expect(target.querySelector('.rr-seek-preview')).not.toBeNull();
   replayer.speedService.send({ type: 'BACK_TO_NORMAL' });
   await tick();
   expect(target.querySelector('.rr-seek-preview')).not.toBeNull();
@@ -670,4 +663,27 @@ it('shows the seek line without its time when time is off', async () => {
     [true, null],
     [true, '00:30'],
   ]);
+});
+
+it('mounts the marker layer only while it has markers', async () => {
+  target = document.body.appendChild(document.createElement('div'));
+  player = new Player({
+    target,
+    props: { events: [...events], autoPlay: false },
+  });
+  const layer = () => target.querySelector('.rr-timeline-markers');
+  await tick();
+  expect(layer()).toBeNull();
+  expect(target.querySelector('.rr-progress__handler-target')).toBeNull();
+  expect(
+    target
+      .querySelector<HTMLElement>('.rr-controller')
+      ?.style.getPropertyValue('--rr-marker-depth'),
+  ).toBe('');
+  player.setTimelineMarkers([{ id: 'note', timeOffset: 100, text: 'Note' }]);
+  await tick();
+  expect(layer()).not.toBeNull();
+  player.setTimelineMarkers([]);
+  await tick();
+  expect(layer()).toBeNull();
 });

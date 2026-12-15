@@ -25,8 +25,9 @@ export default defineConfig((env) => {
     ? {
         'rrweb-player-core': source('main.ts'),
         toolbar: source('toolbar.ts'),
+        markers: source('markers.ts'),
       }
-    : source('main.ts');
+    : source('browser.ts');
   const baseConfig = config(entry, core ? 'rrwebPlayerCore' : 'rrwebPlayer', {
     plugins: sveltePlugins,
     umdExport: 'default',

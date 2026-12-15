@@ -109,6 +109,18 @@ const routes = new Map([
     ),
   ],
   ['/classic', page('', styleOf(dashboard))],
+  ['/narrow', page('features:{toolbar:true,jump:{}},width:260,height:200')],
+  ['/tiny', page('features:{toolbar:true,jump:{}},width:160,height:120')],
+  // The toolbar sits about 100px from the top of the viewport.
+  ['/mid', page('features:{toolbar:true}', 'position:absolute;top:-330px;left:0')],
+  // The toolbar sits near the top of the viewport, with no room above it.
+  [
+    '/top',
+    page(
+      'features:{toolbar:true}',
+      'position:absolute;top:-390px;left:0',
+    ),
+  ],
 ]);
 const server = createServer(async (request, response) => {
   const file = /^\/([\w.-]+\.js|style\.css)$/.exec(request.url)?.[1];
@@ -131,6 +143,10 @@ try {
     try {
       await themeTokens(browser);
       await speedPresets(browser);
+      await overflowMenu(browser);
+      await changedMarks(browser);
+      await changedMarkInForcedColors(browser);
+      await popupPlacement(browser);
       console.log(`${name}: passed`);
     } finally {
       await browser.close();
@@ -301,5 +317,173 @@ async function speedPresets(browser) {
     boxes.every(({ width }) => Math.abs(width - boxes[0].width) < 1),
     `presets differ in width: ${JSON.stringify(boxes)}`,
   );
+  await tab.close();
+}
+
+// A toolbar too narrow for its controls folds them into one menu. Play, time
+// and fullscreen stay in the row, the replay switches sit on the menu, and
+// each folded control opens its own panel with a way back.
+async function overflowMenu(browser) {
+  const wide = await open(browser, '/');
+  assert.equal(await wide.locator('button[data-rr-panel="more"]').count(), 0);
+  assert.ok(await wide.locator('.rr-toolbar__control[aria-label="Playback speed"]').isVisible());
+  await wide.close();
+
+  const tab = await open(browser, '/narrow');
+  const more = tab.locator('button[data-rr-panel="more"]');
+  await more.waitFor();
+  assert.ok(await tab.locator('button[data-rr-play]').isVisible());
+  assert.ok(await tab.locator('.rr-time-pill').isVisible());
+  assert.equal(
+    await tab.locator('.rr-toolbar__control[aria-label="Playback speed"]').isVisible(),
+    false,
+  );
+  const toolbar = await tab.locator('.rr-toolbar').evaluate((row) => ({
+    scroll: row.scrollWidth,
+    client: row.clientWidth,
+  }));
+  assert.ok(toolbar.scroll <= toolbar.client, `still overflows: ${JSON.stringify(toolbar)}`);
+
+  await more.click();
+  const menu = tab.getByRole('dialog', { name: 'More replay controls' });
+  await menu.waitFor();
+  await menu.getByRole('switch', { name: 'Skip inactive' }).or(
+    menu.getByLabel('Skip inactive'),
+  ).first().waitFor();
+  await menu.getByRole('button', { name: 'Playback speed' }).click();
+  const speed = tab.getByRole('dialog', { name: 'Playback speed' });
+  await speed.waitFor();
+  assert.equal(await menu.count(), 0);
+  await speed.getByRole('button', { name: 'Back to replay controls' }).click();
+  await menu.waitFor();
+  assert.equal(
+    await tab.evaluate(() => document.activeElement?.getAttribute('data-rr-overflow-panel')),
+    'speed',
+  );
+  // Focus leaving the menu's button closes a panel opened from the menu.
+  await menu.getByRole('button', { name: 'Playback speed' }).click();
+  await speed.waitFor();
+  await more.focus();
+  assert.equal(await speed.count(), 1);
+  await tab.keyboard.press('Shift+Tab');
+  await tab.waitForTimeout(50);
+  assert.equal(await speed.count(), 0);
+  await more.click();
+  await menu.waitFor();
+  // Escape from a folded panel returns to the menu's button.
+  await menu.getByRole('button', { name: 'Playback speed' }).click();
+  await speed.waitFor();
+  await tab.keyboard.press('Escape');
+  assert.equal(await speed.count(), 0);
+  assert.equal(
+    await tab.evaluate(() => document.activeElement?.getAttribute('data-rr-panel')),
+    'more',
+  );
+  await tab.close();
+
+  // Too narrow even for the collapsed row, the toolbar still scrolls.
+  const tiny = await open(browser, '/tiny');
+  await tiny.locator('button[data-rr-panel="more"]').waitFor();
+  const row = await tiny.locator('.rr-toolbar').evaluate((element) => ({
+    overflowX: getComputedStyle(element).overflowX,
+    scroll: element.scrollWidth,
+    client: element.clientWidth,
+  }));
+  assert.ok(row.scroll <= row.client || row.overflowX === 'auto', JSON.stringify(row));
+  assert.equal(row.overflowX, 'auto', JSON.stringify(row));
+  await tiny.close();
+}
+
+// A panel opens above its button, or below it when the viewport leaves too
+// little room above, and never taller than the room it opens into.
+async function popupPlacement(browser) {
+  for (const [path, side] of [['/', 'above'], ['/top', 'below']]) {
+    const tab = await open(browser, path);
+    const trigger = tab.locator('.rr-toolbar__control[aria-label="Playback speed"]');
+    await trigger.click();
+    const panel = tab.getByRole('dialog', { name: 'Playback speed' });
+    await panel.waitFor();
+    const button = await trigger.boundingBox();
+    const box = await panel.boundingBox();
+    if (side === 'above')
+      assert.ok(box.y + box.height <= button.y, `${path}: ${JSON.stringify({ box, button })}`);
+    else
+      assert.ok(box.y >= button.y + button.height, `${path}: ${JSON.stringify({ box, button })}`);
+    assert.ok(box.y >= 0 && box.y + box.height <= 700, `${path} leaves the viewport: ${JSON.stringify(box)}`);
+    await tab.close();
+  }
+  // The recording-start popup flips the same way, and needs its whole
+  // height above before it opens there.
+  for (const path of ['/top', '/mid']) {
+    const tab = await open(browser, path);
+    const time = tab.locator('.rr-time-pill');
+    await time.focus();
+    const tooltip = tab.getByRole('tooltip');
+    await tooltip.waitFor();
+    const pill = await time.boundingBox();
+    const box = await tooltip.boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= 700, `${path} start popup leaves the viewport: ${JSON.stringify({ box, pill })}`);
+    if (path === '/top')
+      assert.ok(box.y >= pill.y + pill.height, `start popup: ${JSON.stringify({ box, pill })}`);
+    await tab.close();
+  }
+  // In a short viewport the panel shrinks to the room below and scrolls.
+  const tab = await open(browser, '/top');
+  await tab.setViewportSize({ width: 1000, height: 160 });
+  await tab.locator('.rr-toolbar__control[aria-label="Playback speed"]').click();
+  const panel = tab.getByRole('dialog', { name: 'Playback speed' });
+  await panel.waitFor();
+  const fit = await panel.evaluate((element) => ({
+    bottom: element.getBoundingClientRect().bottom,
+    scrolls: element.scrollHeight > element.clientHeight,
+  }));
+  assert.ok(fit.bottom <= 160 && fit.scrolls, `short viewport: ${JSON.stringify(fit)}`);
+  await tab.close();
+}
+
+// A speed away from 1× marks its button with the accent and a dot, and
+// once speed folds into the More menu, the More button and its row.
+async function changedMarks(browser) {
+  const mark = (button) =>
+    button.evaluate((element) => ({
+      color: getComputedStyle(element).color,
+      dot: getComputedStyle(element, '::after').content,
+    }));
+  const wide = await open(browser, '/');
+  const speed = wide.locator('.rr-toolbar__control[data-rr-panel="speed"]');
+  const plain = await mark(speed);
+  assert.equal(plain.dot, 'none');
+  await wide.evaluate(() => window.player.setSpeed(2));
+  const marked = await mark(speed);
+  assert.notEqual(marked.color, plain.color);
+  assert.equal(marked.dot, '""');
+  await wide.evaluate(() => window.player.setSpeed(1));
+  assert.deepEqual(await mark(speed), plain);
+  await wide.close();
+
+  const tab = await open(browser, '/narrow');
+  const more = tab.locator('button[data-rr-panel="more"]');
+  await more.waitFor();
+  assert.equal((await mark(more)).dot, 'none');
+  await tab.evaluate(() => window.player.setSpeed(2));
+  assert.equal((await mark(more)).dot, '""');
+  await more.click();
+  const row = tab.locator('[data-rr-overflow-panel="speed"]');
+  assert.match(await row.innerText(), /Playback speed\s*2×/);
+  await tab.close();
+}
+
+// Forced colors drop backgrounds, so the dot is drawn with a border.
+async function changedMarkInForcedColors(browser) {
+  const tab = await open(browser, '/');
+  await tab.emulateMedia({ forcedColors: 'active' });
+  await tab.evaluate(() => window.player.setSpeed(2));
+  const dot = await tab
+    .locator('.rr-toolbar__control[data-rr-panel="speed"]')
+    .evaluate((element) => {
+      const style = getComputedStyle(element, '::after');
+      return { style: style.borderTopStyle, width: style.borderTopWidth };
+    });
+  assert.deepEqual(dot, { style: 'solid', width: '3px' });
   await tab.close();
 }

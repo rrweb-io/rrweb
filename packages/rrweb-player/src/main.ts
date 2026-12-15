@@ -7,6 +7,7 @@ import type {
   RRwebPlayerOptions,
   RRwebPlayerExpose,
 } from './types';
+import { markersOption, missingMarkers } from './timeline-options';
 
 type Props = RRwebPlayerOptions['props'];
 
@@ -15,11 +16,22 @@ const ComponentType = class {} as unknown as new (
   options: RRwebPlayerOptions,
 ) => SvelteComponent<Props> & RRwebPlayerExpose;
 
-function validateModules(features: Props['features'], modules: PlayerModules) {
+type MarkerOption = NonNullable<
+  NonNullable<Props['features']>['timeline']
+>['markers'];
+
+function validateFeatures(
+  features: Props['features'],
+  modules: PlayerModules,
+): Props['features'] {
+  const timeline = features?.timeline;
   if ((features?.toolbar || features?.download) && !modules.toolbar)
     throw new Error(
       "Import toolbar from 'rrweb-player/toolbar' and pass it in modules.",
     );
+  if (!modules.markers && markersOption(timeline?.markers).kind === 'on')
+    throw missingMarkers();
+  return features;
 }
 
 export class Player extends ComponentType {
@@ -31,21 +43,39 @@ export class Player extends ComponentType {
   ) {
     const input = options.data || options.props;
     const modules = { ...defaultModules, ...options.modules };
-    validateModules(input.features, modules);
+    const props = {
+      ...input,
+      modules,
+      features: validateFeatures(input.features, modules),
+    };
     super(options);
     let component: SvelteComponent | null = createClassComponent({
       component: _Player as unknown as Component,
       target: options.target,
-      props: { ...input, modules },
+      props,
     });
     // Closures also work through a proxy such as Vue's reactive state.
     for (const name of [...Object.keys(component), '$set', '$on'])
       if (typeof component[name] === 'function')
         this[name] = (...args: unknown[]) =>
           (component?.[name] as (...args: unknown[]) => unknown)?.(...args);
+    // Apply the new marker object synchronously so the next public method sees it.
+    const optionOf = (features: Props['features']): MarkerOption => {
+      const setting = markersOption(features?.timeline?.markers);
+      return setting.kind === 'on' ? setting.option : undefined;
+    };
+    let applied = optionOf(props.features);
     this.$set = (next: Partial<Props>) => {
-      if ('features' in next) validateModules(next.features, modules);
+      if (!('features' in next)) return component?.$set(next);
+      next = { ...next, features: validateFeatures(next.features, modules) };
+      const markers = optionOf(next.features);
+      if (markers === applied) return component?.$set(next);
+      this.setTimelineMarkers(
+        markers?.items === undefined ? [] : markers.items,
+      );
       component?.$set(next);
+      applied = markers;
+      this.setActiveTimelineMarker(markers?.active ?? null);
     };
     this.$destroy = () => {
       component?.$destroy();
@@ -69,3 +99,8 @@ export type {
   PlayerIconContext,
   JumpEvent,
 } from './features';
+export type {
+  TimelineMarker,
+  TimelineMarkerKind,
+  TimelineMarkerSelection,
+} from './types';
