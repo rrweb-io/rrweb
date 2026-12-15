@@ -154,6 +154,15 @@
     fullscreen: controls.fullscreen !== false,
   };
   $: overflowItems = overflowPanels.filter(({ icon }) => show[icon]);
+  // Settings away from their defaults, so the toolbar can point them out.
+  $: changed = {
+    // A speed that rounds to 1× still shows in full, so it never reads as 1×.
+    speed: speed === 1 ? undefined : speedText(speed) === '1×' ? `${speed}×` : speedText(speed),
+  } as Partial<Record<Panel, string>>;
+  $: changedInMore = overflowItems
+    .filter(({ icon }) => changed[icon])
+    .map(({ icon, label }) => `${label} ${changed[icon]}`)
+    .join(', ');
   $: showMore = collapsed && (showReplaySwitches || overflowItems.length > 0);
   $: visible = showMore || Object.values(show).some(Boolean);
   $: if (
@@ -268,6 +277,7 @@
     <ControlPopover
       {icons}
       label="More replay controls"
+      changed={changedInMore || undefined}
       icon="more"
       {container}
       bind:trigger={moreTrigger}
@@ -290,6 +300,7 @@
               >
                 <ControlIcon {icons} name={icon} />
                 {label}
+                {#if changed[icon]}<span class="rr-more-value">{changed[icon]}</span>{/if}
               </button>
             </li>
           {/each}
@@ -307,6 +318,7 @@
     {icons}
     label="Playback speed"
     icon="speed"
+    changed={changed.speed}
     {container}
     {overflowTrigger}
     bind:active={panel}
@@ -456,6 +468,25 @@
     list-style: none;
     padding: 0;
     margin: -4px;
+  }
+  /* A setting away from its default takes the accent and a dot, so it shows
+     without relying on color. The dot is a border, which forced colors keep. */
+  .rr-toolbar :global(.rr-toolbar__control[data-rr-changed]) {
+    position: relative;
+    color: var(--rr-accent);
+  }
+  .rr-toolbar :global(.rr-toolbar__control[data-rr-changed])::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    border: 3px solid;
+    border-radius: 50%;
+  }
+  .rr-more-value {
+    margin-inline-start: auto;
+    color: var(--rr-accent);
+    font-variant-numeric: tabular-nums;
   }
   .rr-more-controls button {
     display: flex;

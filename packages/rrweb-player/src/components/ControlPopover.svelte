@@ -1,4 +1,5 @@
 <script context="module" lang="ts">
+  let nextPopover = 0;
   export function popoverTriggers(root: ParentNode, panel: string) {
     return Array.from(
       root.querySelectorAll<HTMLElement>(
@@ -34,6 +35,12 @@
   export let label: string;
   export let keyShortcuts: string | undefined = undefined;
   export let icon: Panel;
+  /**
+   * The control's value while it differs from the default, such as a speed
+   * other than 1×. The button then stands out and describes the value.
+   */
+  export let changed: string | undefined = undefined;
+  const changedId = `rr-control-changed-${++nextPopover}`;
   export let active: PanelState = { kind: 'closed' };
   $: open = active.kind !== 'closed' && active.panel === icon;
   $: pinned = open && active.kind === 'pinned';
@@ -199,7 +206,9 @@
   on:pointerdown={markInside}
   aria-label={label}
   aria-keyshortcuts={keyShortcuts}
+  aria-describedby={changed ? changedId : undefined}
   data-rr-panel={icon}
+  data-rr-changed={changed ? '' : undefined}
   aria-haspopup="dialog"
   aria-expanded={open}
   class:active={open}
@@ -213,6 +222,7 @@
 >
   {#if icon === 'more'}<slot name="trigger" />{:else}<ControlIcon {icons} name={icon} />{/if}
 </button>
+{#if changed}<span id={changedId} hidden>{changed}</span>{/if}
 {#if open}
   <div
     class="rr-control-panel"
