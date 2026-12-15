@@ -2483,6 +2483,26 @@ describe('player annotations', () => {
     expect(description()).toBeNull();
   });
 
+  it('leaves the speed button unmarked at the speed the host set', async () => {
+    const player = await mountToolbar({ speed: 2, speedOption: [1, 2, 2.004] });
+    const button = () =>
+      target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="speed"]')!;
+    const description = () => {
+      const id = button().getAttribute('aria-describedby');
+      return id ? target.querySelector(`#${id}`)?.textContent : null;
+    };
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    player.setSpeed(1);
+    await tick();
+    expect(description()).toBe('1×');
+    player.setSpeed(2.004);
+    await tick();
+    expect(description()).toBe('2.004×');
+    player.setSpeed(2);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+  });
+
   it('changes the replay speed and skip setting from the toolbar panels', async () => {
     const player = await mountToolbar({ speedOption: [0.25, 1, 4] });
     const replayer = player.getReplayer();

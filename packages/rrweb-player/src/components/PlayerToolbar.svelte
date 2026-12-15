@@ -31,6 +31,8 @@
   export let currentTime: number;
   export let totalTime: number;
   export let speed: number;
+  /** The speed the host set. Any other speed marks the speed button. */
+  export let defaultSpeed = 1;
   export let speedOption: number[];
   export let annotations: boolean;
   export let skipInactive: boolean;
@@ -146,8 +148,14 @@
   $: overflowItems = overflowPanels.filter(({ icon }) => show[icon]);
   // Settings away from their defaults, so the toolbar can point them out.
   $: changed = {
-    // A speed that rounds to 1× still shows in full, so it never reads as 1×.
-    speed: speed === 1 ? undefined : speedText(speed) === '1×' ? `${speed}×` : speedText(speed),
+    // A speed that rounds to the default still shows in full, so the two
+    // never read the same.
+    speed:
+      speed === defaultSpeed
+        ? undefined
+        : speedText(speed) === speedText(defaultSpeed)
+          ? `${speed}×`
+          : speedText(speed),
   } as Partial<Record<Panel, string>>;
   $: changedInMore = overflowItems
     .filter(({ icon }) => changed[icon])

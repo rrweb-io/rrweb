@@ -204,6 +204,8 @@
   export let speedOption: number[];
   // Classic controls show the last speed chosen there. The toolbar follows the Replayer.
   export let speed = speedOption.length ? speedOption[0] : 1;
+  /** The speed the host set, which the toolbar treats as unchanged. */
+  export let defaultSpeed = 1;
   let replaySpeed = replayer.config.speed;
   export let fullscreen = false;
   export let tags: Record<string, string> = {};
@@ -1294,6 +1296,7 @@
         canJump={!live}
         {hasAnnotations}
         speed={replaySpeed}
+        {defaultSpeed}
         {speedOption}
         annotations={toolbarShowsAnnotations}
         bind:skipInactive
