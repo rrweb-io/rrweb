@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
-  import { magnify, stepZoom, type PlayerIcons, type ZoomSelection } from '../features';
+  import { magnify, stepZoom, zoomChange, type PlayerIcons, type ZoomSelection } from '../features';
   import ControlPopover from './ControlPopover.svelte';
   import ToolbarSwitch from './ToolbarSwitch.svelte';
   import { keepSliderKeys, type PanelState } from './control-panel';
@@ -81,6 +81,7 @@
   label="Zoom"
   keyShortcuts="Plus = -"
   icon="zoom"
+  changed={zoomChange(zoom, trueSize)}
   {container}
   {overflowTrigger}
   bind:active={panel}

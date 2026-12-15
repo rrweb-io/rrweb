@@ -99,6 +99,26 @@ it('steps zoom on a log scale from the keyboard and keeps the slider precise', a
   expect(slider.value).toBe('100');
 });
 
+it('marks the zoom button while the replay is not at Fit', async () => {
+  await mount({ toolbar: true, zoom: {} });
+  const button = () =>
+    target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="zoom"]')!;
+  const description = () => {
+    const id = button().getAttribute('aria-describedby');
+    return id ? target.querySelector(`#${id}`)?.textContent : null;
+  };
+  expect(button().hasAttribute('data-rr-changed')).toBe(false);
+  expect(description()).toBeNull();
+  player.setZoom(2);
+  await tick();
+  expect(button().hasAttribute('data-rr-changed')).toBe(true);
+  expect(description()).toBe('200%');
+  player.fit();
+  await tick();
+  expect(button().hasAttribute('data-rr-changed')).toBe(false);
+  expect(description()).toBeNull();
+});
+
 it('steps from any zoom to the next mark, within the limit', () => {
   // Each doubling has four marks, so four steps double the zoom.
   let zoom = 1;
@@ -174,6 +194,40 @@ describe('replay zoom', () => {
     player.fit();
     await tick();
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Zoom');
+  });
+
+  it('keeps the zoom button marked at True size once it matches the window', async () => {
+    await mount({ toolbar: true, zoom: {} }, { width: 400, height: 300 });
+    recordedSize();
+    const button = () =>
+      target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="zoom"]')!;
+    const description = () => {
+      const id = button().getAttribute('aria-describedby');
+      return id ? target.querySelector(`#${id}`)?.textContent : null;
+    };
+    player.trueSize();
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(true);
+    expect(description()).toBe('True size · 200%');
+    // A lower limit holds True size short of the recorded size.
+    player.$set({ features: { toolbar: true, zoom: { max: 1.5 } } });
+    await tick();
+    expect(description()).toBe('True size · 150%');
+    player.$set({ features: { toolbar: true, zoom: {} } });
+    player.$set({ width: 800, height: 600 });
+    await tick();
+    recordedSize();
+    await tick();
+    await openZoomPanel();
+    expect(zoomValue()).toBe('True size · 100%');
+    expect(button().hasAttribute('data-rr-changed')).toBe(true);
+    // Larger than the recording, the replay fits, and True size stays named.
+    player.$set({ width: 1600, height: 1200 });
+    await tick();
+    expect(description()).toBe('True size · 100%');
+    player.fit();
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
   });
 
   it('snaps to true size only when the pointer that dragged is released', async () => {

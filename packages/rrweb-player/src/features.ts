@@ -235,3 +235,14 @@ export function stepZoom(zoom: number, direction: -1 | 1, limit: number) {
 export function magnify(value: number): ZoomSelection {
   return value > 1 ? { kind: 'magnification', value } : { kind: 'fit' };
 }
+
+/**
+ * How the zoom reads while it is not at Fit, or undefined at Fit. True size
+ * stays named with the zoom it shows, even when a limit or a large player
+ * holds that zoom away from the recorded size.
+ */
+export function zoomChange(zoom: number, trueSize: boolean): string | undefined {
+  const percent = `${Math.round(zoom * 100)}%`;
+  if (trueSize) return `True size · ${percent}`;
+  return zoom === 1 ? undefined : percent;
+}
