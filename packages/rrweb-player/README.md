@@ -145,7 +145,8 @@ toolbar. It is off unless you turn it on.
 - Play or pause, the jump buttons when `features.jump` is set, and the
   current and total time.
 - A speed panel with a slider over the `speedOption` range and a button for
-  each `speedOption` value.
+  each `speedOption` value. Its button is marked while the speed differs
+  from `speed`.
 - A settings panel with Skip inactive and, when the recording has captions
   or timeline notes, an Annotations switch that shows or hides both together.
   It starts in the state `showCaptions` gives it.
