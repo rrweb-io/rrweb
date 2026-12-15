@@ -144,6 +144,8 @@ try {
       await themeTokens(browser);
       await speedPresets(browser);
       await overflowMenu(browser);
+      await changedMarks(browser);
+      await changedMarkInForcedColors(browser);
       await popupPlacement(browser);
       console.log(`${name}: passed`);
     } finally {
@@ -436,5 +438,52 @@ async function popupPlacement(browser) {
     scrolls: element.scrollHeight > element.clientHeight,
   }));
   assert.ok(fit.bottom <= 160 && fit.scrolls, `short viewport: ${JSON.stringify(fit)}`);
+  await tab.close();
+}
+
+// A speed away from 1× marks its button with the accent and a dot, and
+// once speed folds into the More menu, the More button and its row.
+async function changedMarks(browser) {
+  const mark = (button) =>
+    button.evaluate((element) => ({
+      color: getComputedStyle(element).color,
+      dot: getComputedStyle(element, '::after').content,
+    }));
+  const wide = await open(browser, '/');
+  const speed = wide.locator('.rr-toolbar__control[data-rr-panel="speed"]');
+  const plain = await mark(speed);
+  assert.equal(plain.dot, 'none');
+  await wide.evaluate(() => window.player.setSpeed(2));
+  const marked = await mark(speed);
+  assert.notEqual(marked.color, plain.color);
+  assert.equal(marked.dot, '""');
+  await wide.evaluate(() => window.player.setSpeed(1));
+  assert.deepEqual(await mark(speed), plain);
+  await wide.close();
+
+  const tab = await open(browser, '/narrow');
+  const more = tab.locator('button[data-rr-panel="more"]');
+  await more.waitFor();
+  assert.equal((await mark(more)).dot, 'none');
+  await tab.evaluate(() => window.player.setSpeed(2));
+  assert.equal((await mark(more)).dot, '""');
+  await more.click();
+  const row = tab.locator('[data-rr-overflow-panel="speed"]');
+  assert.match(await row.innerText(), /Playback speed\s*2×/);
+  await tab.close();
+}
+
+// Forced colors drop backgrounds, so the dot is drawn with a border.
+async function changedMarkInForcedColors(browser) {
+  const tab = await open(browser, '/');
+  await tab.emulateMedia({ forcedColors: 'active' });
+  await tab.evaluate(() => window.player.setSpeed(2));
+  const dot = await tab
+    .locator('.rr-toolbar__control[data-rr-panel="speed"]')
+    .evaluate((element) => {
+      const style = getComputedStyle(element, '::after');
+      return { style: style.borderTopStyle, width: style.borderTopWidth };
+    });
+  assert.deepEqual(dot, { style: 'solid', width: '3px' });
   await tab.close();
 }
