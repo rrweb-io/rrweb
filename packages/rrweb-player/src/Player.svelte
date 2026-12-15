@@ -35,6 +35,7 @@
     jumpSeconds,
     jumpSettings,
     magnify,
+    sameZoom,
     stepZoom,
     toolbarSettings,
     zoomLimit,
@@ -108,6 +109,14 @@
   // The zoom the viewer or host chose. True size follows the fitted scale as
   // the player resizes, until another zoom is chosen.
   let selection: ZoomSelection = { kind: 'fit' };
+  // features.zoom.start sets where it opens, when zoom is first enabled.
+  let zoomStart: 'awaiting-zoom' | 'set' = 'awaiting-zoom';
+  $: if (zoomStart === 'awaiting-zoom' && zoomOptions.kind === 'enabled') {
+    zoomStart = 'set';
+    selection = zoomOptions.start;
+  }
+  $: zoomAtStart =
+    zoomOptions.kind !== 'enabled' || sameZoom(selection, zoomOptions.start, limit);
   $: if (selection.kind === 'magnification' && selection.value > limit)
     selection = magnify(limit);
   // Read the fitted scale reactively when the viewport changes.
@@ -126,18 +135,23 @@
         ? Math.max(1, Math.min(trueZoom, limit))
         : Math.max(1, Math.min(selection.value, limit));
   $: hasSurface = !!replayer && (clickToPlay || zoom > 1);
+  // A zoom the host asks for replaces a start that has not been applied yet.
+  function chooseZoom(next: ZoomSelection) {
+    if (zoomSettings(features?.zoom).kind === 'enabled') zoomStart = 'set';
+    selection = next;
+  }
   export const setZoom: RRwebPlayerExpose['setZoom'] = (value) => {
     if (!Number.isFinite(value)) return;
-    selection = magnify(
+    chooseZoom(magnify(
       Math.min(zoomLimit(zoomSettings(features?.zoom)), value),
-    );
+    ));
   };
   export const fit: RRwebPlayerExpose['fit'] = () => {
-    selection = { kind: 'fit' };
+    chooseZoom({ kind: 'fit' });
   };
   export const trueSize: RRwebPlayerExpose['trueSize'] = () => {
     if (zoomSettings(features?.zoom).kind === 'enabled')
-      selection = { kind: 'true-size' };
+      chooseZoom({ kind: 'true-size' });
   };
   // Move focus before the fitted viewport surface disappears.
   $: zoomButtonStays =
@@ -654,6 +668,7 @@
       {trueZoom}
       {zoom}
       trueSize={selection.kind === 'true-size'}
+      {zoomAtStart}
       trueSizeMark={zoomOptions.kind === 'enabled' && zoomOptions.trueSizeMark}
       on:zoom={(event) => (selection = event.detail)}
       bind:followCursor

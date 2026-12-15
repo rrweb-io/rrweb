@@ -16,6 +16,7 @@
   export let zoom = 1;
   export let trueZoom = 1;
   export let trueSize = false;
+  export let zoomAtStart = true;
   export let trueSizeMark = true;
   export let followCursor = true;
   $: canTrueSize = trueSizeMark && trueZoom > 1.005 && trueZoom <= maxZoom;
@@ -81,7 +82,7 @@
   label="Zoom"
   keyShortcuts="Plus = -"
   icon="zoom"
-  changed={zoomChange(zoom, trueSize)}
+  changed={zoomChange(zoom, trueSize, zoomAtStart)}
   {container}
   {overflowTrigger}
   bind:active={panel}

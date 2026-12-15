@@ -196,6 +196,70 @@ describe('replay zoom', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Zoom');
   });
 
+  it('opens at features.zoom.start and marks the zoom button only away from it', async () => {
+    const button = () =>
+      target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="zoom"]')!;
+    const description = () => {
+      const id = button().getAttribute('aria-describedby');
+      return id ? target.querySelector(`#${id}`)?.textContent : null;
+    };
+    await mount({ toolbar: true, zoom: { start: 'true-size' } }, { width: 400, height: 300 });
+    recordedSize();
+    await tick();
+    await openZoomPanel();
+    expect(zoomValue()).toBe('True size · 200%');
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    player.fit();
+    await tick();
+    expect(description()).toBe('Fit');
+    player.trueSize();
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    player.$destroy();
+    target.remove();
+
+    await mount({ toolbar: true, zoom: { start: 2 } });
+    await openZoomPanel();
+    expect(zoomValue()).toBe('200%');
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    player.setZoom(3);
+    await tick();
+    expect(description()).toBe('300%');
+    player.setZoom(2);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    // A lower limit holds the start back without counting as a change.
+    player.$set({ features: { toolbar: true, zoom: { start: 2, max: 1.5 } } });
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    player.$destroy();
+    target.remove();
+
+    await mount({ toolbar: true, zoom: { start: 'twice' as never } });
+    await openZoomPanel();
+    expect(zoomValue()).toBe('Fit');
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+  });
+
+  it('keeps a zoom asked for in the same update that enables zoom', async () => {
+    await mount({ toolbar: true });
+    player.$set({ features: { toolbar: true, zoom: { start: 'true-size' } } });
+    player.setZoom(2);
+    await tick();
+    await openZoomPanel();
+    expect(zoomValue()).toBe('200%');
+    player.$destroy();
+    target.remove();
+
+    await mount({ toolbar: true }, { width: 400, height: 300 });
+    recordedSize();
+    player.$set({ features: { toolbar: true, zoom: { start: 2 } } });
+    player.fit();
+    await tick();
+    await openZoomPanel();
+    expect(zoomValue()).toBe('Fit');
+  });
+
   it('keeps the zoom button marked at True size once it matches the window', async () => {
     await mount({ toolbar: true, zoom: {} }, { width: 400, height: 300 });
     recordedSize();

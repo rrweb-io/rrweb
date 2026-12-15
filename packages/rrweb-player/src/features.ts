@@ -30,9 +30,16 @@ export type PlayerFeatures = {
    * zoomed, the view follows the recorded cursor; `follow: false` starts
    * with that off. With the toolbar, a Zoom panel holds these controls,
    * with a True size mark where the replay shows at its recorded size;
-   * `trueSize: false` leaves that out.
+   * `trueSize: false` leaves that out. `start` sets the zoom the replay
+   * opens at: `'fit'` (the default), `'true-size'`, or a magnification such
+   * as `2`. The toolbar marks the Zoom button while the zoom differs from it.
    */
-  zoom?: { max?: number; follow?: boolean; trueSize?: boolean };
+  zoom?: {
+    max?: number;
+    follow?: boolean;
+    trueSize?: boolean;
+    start?: 'fit' | 'true-size' | number;
+  };
 };
 
 /** A download the host provides, opened from the toolbar's Download menu. */
@@ -151,6 +158,7 @@ export type ZoomSettings =
       max: ZoomMax;
       initialFollow: boolean;
       trueSizeMark: boolean;
+      start: ZoomSelection;
     };
 
 export function zoomSettings(zoom: PlayerFeatures['zoom']): ZoomSettings {
@@ -166,6 +174,13 @@ export function zoomSettings(zoom: PlayerFeatures['zoom']): ZoomSettings {
         : { kind: 'invalid', value: 4, given },
     initialFollow: zoom.follow !== false,
     trueSizeMark: zoom.trueSize !== false,
+    // Anything but True size or a number opens at Fit.
+    start:
+      zoom.start === 'true-size'
+        ? { kind: 'true-size' }
+        : typeof zoom.start === 'number' && Number.isFinite(zoom.start)
+          ? magnify(zoom.start)
+          : { kind: 'fit' },
   };
 }
 
@@ -236,13 +251,25 @@ export function magnify(value: number): ZoomSelection {
   return value > 1 ? { kind: 'magnification', value } : { kind: 'fit' };
 }
 
+/** Whether two zoom choices show the same zoom under the current limit. */
+export function sameZoom(a: ZoomSelection, b: ZoomSelection, limit: number) {
+  if (a.kind === 'magnification' && b.kind === 'magnification')
+    return Math.min(a.value, limit) === Math.min(b.value, limit);
+  return a.kind === b.kind;
+}
+
 /**
- * How the zoom reads while it is not at Fit, or undefined at Fit. True size
- * stays named with the zoom it shows, even when a limit or a large player
- * holds that zoom away from the recorded size.
+ * How the zoom reads while it is away from where it started, or undefined
+ * there. True size stays named with the zoom it shows, even when a limit or
+ * a large player holds that zoom away from the recorded size.
  */
-export function zoomChange(zoom: number, trueSize: boolean): string | undefined {
+export function zoomChange(
+  zoom: number,
+  trueSize: boolean,
+  atStart: boolean,
+): string | undefined {
+  if (atStart) return undefined;
   const percent = `${Math.round(zoom * 100)}%`;
   if (trueSize) return `True size · ${percent}`;
-  return zoom === 1 ? undefined : percent;
+  return zoom === 1 ? 'Fit' : percent;
 }

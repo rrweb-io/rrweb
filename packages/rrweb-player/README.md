@@ -318,8 +318,10 @@ recording is shown smaller than it was recorded and its recorded size is within
 size label shows the replay at that size and keeps it there when the player
 resizes. A drag that ends near the mark snaps to it. `trueSize: false` leaves
 the mark out.
-`player.trueSize()` makes the same choice as the True size label, for example
-to start a replay at its recorded size.
+`player.trueSize()` makes the same choice as the True size label.
+`start` sets the zoom the replay opens at: `'fit'` (the default),
+`'true-size'`, or a scale such as `2`. The Zoom button is marked while the
+zoom differs from it.
 `controls: { zoom: false }` leaves that panel out, and `icons.zoom` replaces its icon.
 
 ## Captions and timeline markers

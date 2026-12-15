@@ -158,6 +158,7 @@
   export let zoom = 1;
   export let trueZoom = 1;
   export let trueSize = false;
+  export let zoomAtStart = true;
   export let trueSizeMark = true;
   export let followCursor = true;
   export let showCaptions = true;
@@ -1158,6 +1159,7 @@
         {trueZoom}
         {zoom}
         {trueSize}
+        {zoomAtStart}
         {trueSizeMark}
         on:zoom
         bind:followCursor
