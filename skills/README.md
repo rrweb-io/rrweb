@@ -1,16 +1,18 @@
 # rrweb replay skill
 
-Install [`rrweb-pr-replay`](rrweb-pr-replay/) to have a coding agent record, verify, and attach a replay to a pull request or Entire project trail that changes browser behavior. The same skill works for customer-facing pages, admin tools, and other browser interfaces.
+Install [`rrweb-frontend-replay-proof`](rrweb-frontend-replay-proof/) to have a coding agent record, verify, and attach a replay to a pull request or Entire project trail that changes browser behavior. The same skill works for customer-facing pages, admin tools, and other browser interfaces.
 
 ## Install
 
 Add the skill to your repository with the [`skills` CLI](https://github.com/vercel-labs/skills). It asks which coding agents to install it for and installs `SKILL.md` with its `references` and `scripts` directories.
 
 ```sh
-npx skills add rrweb-io/rrweb --skill rrweb-pr-replay
+npx skills add rrweb-io/rrweb --skill rrweb-frontend-replay-proof
 ```
 
-To install it for all your projects, add `--global`. To install it by hand, copy the whole `rrweb-pr-replay` directory into a skill directory your agent scans.
+To install it for all your projects, add `--global`. To install it by hand, copy the whole `rrweb-frontend-replay-proof` directory into a skill directory your agent scans.
+
+If you installed the earlier `rrweb-pr-replay` skill, remove it from the same installation scope, install the renamed skill above, and update any instructions that reference the old name.
 
 Install Node.js 22 or later. The skill uses the project’s rrweb CLI or runs it with `npx`. Check that npm can download and run it:
 
@@ -28,15 +30,26 @@ Anyone with the replay link can watch. For a public PR or trail, the recording o
 
 The agent needs access to a local or test build, browser automation, and permission to update the review description.
 
-Agents can discover the skill from a frontend task. You can also request it by name with `rrweb-pr-replay`.
+Agents can discover the skill from a frontend task. You can also request it by name with `rrweb-frontend-replay-proof`.
+
+## Codex discovery
+
+Codex 0.176.0 and later list skill names and paths by default. Start a new session after installation. To include skill descriptions across projects, optionally set this in `~/.codex/config.toml` and restart Codex. If you already have a `[features]` section, add the setting there.
+
+```toml
+[features]
+omit_skill_descriptions = false
+```
+
+Automatic selection can vary. Use `$rrweb-frontend-replay-proof` to request the skill explicitly. See [Codex skill discovery](https://developers.openai.com/codex/skills/).
 
 ## Entire trails
 
 For a branch linked to an Entire trail, sign in with the Entire CLI. The skill
 publishes **Proof** in the main project trail description and verifies the
 stored hyperlink. It discovers the project and parent trail from the current
-branch. See [Entire trails](rrweb-pr-replay/references/entire.md) for the
-workflow. Automatic selection depends on the agent. Some agents show only skill names and paths.
+branch. See [Entire trails](rrweb-frontend-replay-proof/references/entire.md) for the
+workflow.
 
 ## Set the replay link lifetime
 
@@ -56,7 +69,7 @@ Skill discovery helps agents find the workflow. To require it on applicable chan
 
 ```markdown
 If a change affects what people see or do in the browser, including admin
-tools, use the rrweb-pr-replay skill. Attach a verified replay under Proof in
+tools, use the rrweb-frontend-replay-proof skill. Attach a verified replay under Proof in
 the PR description. Get the recording owner's explicit approval before
 posting a link publicly. If replay proof is blocked, report the blocker there.
 ```

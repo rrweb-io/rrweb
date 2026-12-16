@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   publishProof,
   withProof,
-} from './rrweb-pr-replay/scripts/entire-proof.mjs';
+} from './rrweb-frontend-replay-proof/scripts/entire-proof.mjs';
 
 const artifact = {
   url: 'https://example.com/shares/' + 'a'.repeat(43),
