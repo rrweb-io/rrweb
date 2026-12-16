@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
+import { eventsResponseSchema } from './api-contracts.js';
 import { verifyBrowser } from './browser-verification.js';
 import { verificationExpectationsSchema } from './verification-contracts.js';
 import type { VerifiedShareData } from './replay-api.js';
@@ -176,7 +177,7 @@ describe.skipIf(!playerJs || !playerCss)(
       return verifyBrowser({
         artifactUrl: `${origin}/shares/test`,
         data: {
-          events: currentEvents,
+          events: eventsResponseSchema.parse(currentEvents),
           eventsSha256: createHash('sha256').update(text).digest('hex'),
           playerUrl: `${origin}/shares/test/player`,
           eventsUrl: `${origin}/shares/test/events`,
@@ -194,6 +195,19 @@ describe.skipIf(!playerJs || !playerCss)(
       expect(checks.assertions[0]?.status).toBe('passed');
       expect(checks.captions[0]?.status).toBe('passed');
       expect(checks.privacy[0]?.status).toBe('passed');
+    }, 20_000);
+    it('rejects a sentinel exposed only in plugin metadata', async () => {
+      currentEvents = events.map((event, index) =>
+        index === 0 ? { ...event, plugin: { input: 'seeded-secret' } } : event,
+      );
+      text = JSON.stringify(currentEvents);
+      try {
+        const checks = await run({ assertions: [], captions: [] });
+        expect(checks.privacy[0]?.code).toBe('PRIVACY_SENTINEL_FOUND');
+      } finally {
+        currentEvents = events;
+        text = JSON.stringify(events);
+      }
     }, 20_000);
     it('fails a missing result and reports absent privacy targets', async () => {
       const checks = await run({

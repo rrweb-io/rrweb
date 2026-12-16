@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { createReplayArtifact } from './replay-api.js';
+import { createReplayArtifact, validateShare } from './replay-api.js';
 
 const recordingId = '550e8400-e29b-41d4-a716-446655440000';
 const token = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde';
@@ -611,6 +611,26 @@ describe('createReplayArtifact share creation and validation', () => {
       scripted.assertComplete();
     },
   );
+  it('keeps plugin metadata available for privacy checks', async () => {
+    const responses = inlineValidationResponders();
+    const event = {
+      type: 3,
+      timestamp: 102,
+      data: {},
+      metadata: { input: 'seeded-secret' },
+      ['__proto__']: 'another-secret',
+    };
+    responses[3] = () => jsonResponse([...readyEvents(), event]);
+    const scripted = createScriptedFetch(responses);
+    const data = await validateShare(
+      workflowInput(scripted.fetch),
+      artifact,
+      apiBaseUrl,
+      30_000,
+    );
+    expect(data.events[2]).toStrictEqual(event);
+  });
+
   it('parses creation and validates canonical JSON, redirect, player, and events', async () => {
     const scripted = createScriptedFetch([
       () => recordingResponse(readyEvents()),
@@ -630,6 +650,8 @@ describe('createReplayArtifact share creation and validation', () => {
     expect(
       scripted.requests.every((request) => request.redirect === 'manual'),
     ).toBe(true);
+    expect(scripted.requests[3]?.signal.aborted).toBe(true);
+    expect(scripted.requests[4]?.signal.aborted).toBe(true);
     scripted.assertComplete();
   });
 
@@ -986,6 +1008,7 @@ describe('createReplayArtifact share creation and validation', () => {
     );
 
     expectSafeStageError(message, 'validation', 302);
+    expect(scripted.requests[3]?.signal.aborted).toBe(true);
     expect(message).toMatch(/303/i);
   });
 
@@ -1116,6 +1139,7 @@ describe('createReplayArtifact share creation and validation', () => {
       );
 
       expectSafeStageError(message, 'validation', status);
+      expect(scripted.requests[failureIndex]?.signal.aborted).toBe(true);
     },
   );
 });

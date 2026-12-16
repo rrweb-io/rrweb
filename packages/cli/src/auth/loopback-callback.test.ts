@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { createConnection } from 'node:net';
 
 import { describe, expect, test } from 'vite-plus/test';
@@ -133,6 +134,35 @@ describe('OAuth loopback callback', () => {
     expect(response.status).toBe(200);
     await expect(session.waitForCallback()).resolves.toEqual(callback);
     await session.close();
+  });
+
+  test('times out even when a client leaves its request headers incomplete', async () => {
+    const session = await listenForOAuthCallback({
+      callbackPath: '/oauth/callback',
+      expiresAtMs: Date.now() + 250,
+      redactor: createSecretRedactor(),
+    });
+    const socket = createConnection(
+      Number(session.redirectUri.port),
+      '127.0.0.1',
+    );
+    try {
+      await once(socket, 'connect');
+      socket.write('GET /oauth/callback HTTP/1.1\r\nHost: ');
+      // Release a stuck listener on regression so the test can clean up.
+      let clientTimedOut = false;
+      socket.setTimeout(1500, () => {
+        clientTimedOut = true;
+        socket.destroy();
+      });
+      await expect(session.waitForCallback()).rejects.toMatchObject({
+        code: 'AUTH_LOGIN_TIMED_OUT',
+      });
+      expect(clientTimedOut).toBe(false);
+    } finally {
+      socket.destroy();
+      await session.close();
+    }
   });
 
   test('times out, closes the listener and clears its timer', async () => {

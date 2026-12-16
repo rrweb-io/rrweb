@@ -32,6 +32,8 @@ const closeServer = async (server: Server): Promise<void> => {
   if (!server.listening) return;
   await new Promise<void>((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
+    // Stop accepting connections first, then drop clients still sending headers.
+    server.closeAllConnections();
   });
 };
 

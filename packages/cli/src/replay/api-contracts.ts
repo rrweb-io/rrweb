@@ -31,7 +31,8 @@ export const recordingShareabilityResponseSchema = z
   .object({ status: z.enum(['pending', 'ready']) })
   .strict();
 
-const rrwebEventPublicSchema = z.object({
+// Privacy checks must also inspect fields added by recorder plugins.
+const rrwebEventPublicSchema = z.looseObject({
   type: z.number(),
   timestamp: z.number(),
   data: z.record(z.string(), z.unknown()),

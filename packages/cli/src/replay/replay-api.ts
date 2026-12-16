@@ -176,7 +176,9 @@ async function parseJson(
   }
 }
 
-function hasReplayableEvents(value: unknown): boolean {
+function hasReplayableEvents(
+  value: unknown,
+): value is VerifiedShareData['events'] {
   const parsed = eventsResponseSchema.safeParse(value);
   return (
     parsed.success &&
@@ -480,9 +482,10 @@ async function validateEventResponse(
       deadline,
       'validation',
     );
-    const value: unknown = JSON.parse(text);
-    if (!hasReplayableEvents(value)) throw new Error();
-    const events = eventsResponseSchema.parse(value);
+    // Inspect the original JSON after validation, including any keys the
+    // schema omits when constructing a new object (such as "__proto__").
+    const events: unknown = JSON.parse(text);
+    if (!hasReplayableEvents(events)) throw new Error();
     if (input.eventLimits && events.length > input.eventLimits.maxCount)
       throw new Error();
     return {
@@ -517,6 +520,7 @@ export async function validateShare(
     },
   );
   if (descriptorResponse.status !== 200) {
+    abortResponse(descriptorResponse);
     throw stageError(
       'validation',
       'canonical descriptor request failed',
@@ -544,6 +548,7 @@ export async function validateShare(
       headers: { accept: 'text/html' },
     },
   );
+  abortResponse(redirectResponse);
   if (redirectResponse.status !== 303) {
     throw stageError(
       'validation',
@@ -568,6 +573,7 @@ export async function validateShare(
     throw stageError('validation', 'player link was malformed');
   }
   const playerResponse = await validationFetch(input, deadline, playerUrl);
+  abortResponse(playerResponse);
   if (playerResponse.status !== 200) {
     throw stageError(
       'validation',
