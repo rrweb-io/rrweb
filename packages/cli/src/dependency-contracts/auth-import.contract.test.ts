@@ -118,7 +118,7 @@ describe('@rrweb/cli/auth import boundary', () => {
     ).not.toBe(0);
   });
 
-  it.each(['@github/keytar', 'open'])(
+  it.each(['@napi-rs/keyring', 'open'])(
     'attests that the Bun guard rejects the %s import',
     (specifier) => {
       expect(guardedBunImport(specifier).status).not.toBe(0);

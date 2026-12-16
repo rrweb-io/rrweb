@@ -5,16 +5,36 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { createKeyringCredentialStore, keyringAccountKey } from './keyring';
 import type { CredentialStore } from '../types';
 
-const keytarMock = vi.hoisted(() => ({
+const keyringMock = vi.hoisted(() => ({
   deletePassword: vi.fn(),
   getPassword: vi.fn(),
   importCount: 0,
+  open: vi.fn(),
   setPassword: vi.fn(),
 }));
 
-vi.mock('@github/keytar', () => {
-  keytarMock.importCount += 1;
-  return { default: keytarMock };
+vi.mock('@napi-rs/keyring', () => {
+  keyringMock.importCount += 1;
+  return {
+    AsyncEntry: class {
+      constructor(service: string, account: string, options: unknown) {
+        keyringMock.open(service, account, options);
+        return keyringMock;
+      }
+      static withTarget(target: string, service: string, account: string) {
+        keyringMock.open(service, account, target);
+        return {
+          async getSecret() {
+            const value = await keyringMock.getPassword();
+            return typeof value === 'string' ? [...Buffer.from(value)] : value;
+          },
+          setSecret: (value: Buffer) =>
+            keyringMock.setPassword(value.toString()),
+          deleteCredential: keyringMock.deletePassword,
+        };
+      }
+    },
+  };
 });
 
 const input = {
@@ -43,9 +63,10 @@ const expectedAccount = (issuer: URL, clientId: string): string =>
 
 afterEach(() => {
   vi.useRealTimers();
-  keytarMock.deletePassword.mockReset();
-  keytarMock.getPassword.mockReset();
-  keytarMock.setPassword.mockReset();
+  keyringMock.open.mockReset();
+  keyringMock.deletePassword.mockReset();
+  keyringMock.getPassword.mockReset();
+  keyringMock.setPassword.mockReset();
 });
 
 describe('keyring credential store', () => {
@@ -56,32 +77,59 @@ describe('keyring credential store', () => {
   });
 
   it('defers loading the native module until an operation is selected', async () => {
-    const importsBeforeConstruction = keytarMock.importCount;
+    const importsBeforeConstruction = keyringMock.importCount;
     const store = createKeyringCredentialStore(input);
 
-    expect(keytarMock.importCount).toBe(importsBeforeConstruction);
-    expect(keytarMock.getPassword).not.toHaveBeenCalled();
+    expect(keyringMock.importCount).toBe(importsBeforeConstruction);
+    expect(keyringMock.getPassword).not.toHaveBeenCalled();
 
-    keytarMock.getPassword.mockResolvedValue(null);
+    keyringMock.getPassword.mockResolvedValue(null);
     await store.read();
 
-    expect(keytarMock.importCount).toBe(importsBeforeConstruction + 1);
+    expect(keyringMock.importCount).toBe(importsBeforeConstruction + 1);
   });
 
   it('uses the exact default service and stable issuer-client account key', async () => {
-    keytarMock.getPassword.mockResolvedValue(null);
+    keyringMock.getPassword.mockResolvedValue(null);
     const store = createKeyringCredentialStore(input);
 
     await store.read();
 
-    expect(keytarMock.getPassword).toHaveBeenCalledWith(
+    expect(keyringMock.open).toHaveBeenCalledWith(
       'rrweb-cloud-cli',
       expectedAccount(input.issuer, input.clientId),
+      process.platform === 'win32'
+        ? `rrweb-cloud-cli/${expectedAccount(input.issuer, input.clientId)}`
+        : { linux: { store: 'secret-service' } },
     );
   });
 
+  it('reads and writes Windows credentials with the original target and UTF-8 encoding', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+    try {
+      const store = createKeyringCredentialStore(input);
+      const grant = { ...storedGrant, refreshToken: 'synthetic-ä' };
+      keyringMock.getPassword.mockResolvedValue(JSON.stringify(grant));
+      await expect(store.read()).resolves.toMatchObject({
+        status: 'present',
+        grant,
+      });
+      await store.replace(grant);
+      expect(keyringMock.open).toHaveBeenCalledWith(
+        'rrweb-cloud-cli',
+        keyringAccountKey(input),
+        `rrweb-cloud-cli/${keyringAccountKey(input)}`,
+      );
+      expect(keyringMock.setPassword).toHaveBeenCalledWith(
+        JSON.stringify(grant),
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('separates accounts by issuer and client id', async () => {
-    keytarMock.getPassword.mockResolvedValue(null);
+    keyringMock.getPassword.mockResolvedValue(null);
     const coordinates = [
       input,
       { ...input, issuer: new URL('https://other.example.test/') },
@@ -92,9 +140,7 @@ describe('keyring credential store', () => {
       await createKeyringCredentialStore(coordinate).read();
     }
 
-    const accounts = keytarMock.getPassword.mock.calls.map(
-      ([, account]) => account,
-    );
+    const accounts = keyringMock.open.mock.calls.map(([, account]) => account);
     expect(new Set(accounts)).toHaveLength(3);
     expect(accounts).toEqual(
       coordinates.map(({ issuer, clientId }) =>
@@ -105,10 +151,10 @@ describe('keyring credential store', () => {
 
   it('distinguishes a documented missing entry from an unavailable backend', async () => {
     const store = createKeyringCredentialStore(input);
-    keytarMock.getPassword.mockResolvedValueOnce(null);
+    keyringMock.getPassword.mockResolvedValueOnce(null);
     await expect(store.read()).resolves.toEqual({ status: 'absent' });
 
-    keytarMock.getPassword.mockRejectedValueOnce(
+    keyringMock.getPassword.mockRejectedValueOnce(
       new Error('native backend leaked detail'),
     );
     await expect(store.read()).resolves.toMatchObject({
@@ -122,7 +168,7 @@ describe('keyring credential store', () => {
   });
 
   it('does not treat undocumented native values as an absent entry', async () => {
-    keytarMock.getPassword.mockResolvedValue(undefined);
+    keyringMock.getPassword.mockResolvedValue(undefined);
 
     await expect(
       createKeyringCredentialStore(input).read(),
@@ -133,7 +179,7 @@ describe('keyring credential store', () => {
   });
 
   it('strictly parses stored JSON into a fresh grant', async () => {
-    keytarMock.getPassword.mockResolvedValue(JSON.stringify(storedGrant));
+    keyringMock.getPassword.mockResolvedValue(JSON.stringify(storedGrant));
     const result = await createKeyringCredentialStore(input).read();
 
     expect(result).toEqual({ status: 'present', grant: storedGrant });
@@ -151,7 +197,7 @@ describe('keyring credential store', () => {
       JSON.stringify({ ...storedGrant, accessToken: 'must-not-persist' }),
     ],
   ])('rejects stored JSON containing %s', async (_description, password) => {
-    keytarMock.getPassword.mockResolvedValue(password);
+    keyringMock.getPassword.mockResolvedValue(password);
 
     await expect(
       createKeyringCredentialStore(input).read(),
@@ -165,14 +211,12 @@ describe('keyring credential store', () => {
   });
 
   it('serializes a strict fresh record when replacing', async () => {
-    keytarMock.setPassword.mockResolvedValue(undefined);
+    keyringMock.setPassword.mockResolvedValue(undefined);
     const store = createKeyringCredentialStore(input);
 
     await store.replace(storedGrant);
 
-    expect(keytarMock.setPassword).toHaveBeenCalledWith(
-      'rrweb-cloud-cli',
-      expectedAccount(input.issuer, input.clientId),
+    expect(keyringMock.setPassword).toHaveBeenCalledWith(
       JSON.stringify(storedGrant),
     );
     await expect(
@@ -181,7 +225,7 @@ describe('keyring credential store', () => {
         authorizationCode: 'must-not-persist',
       }),
     ).rejects.toMatchObject({ code: 'AUTH_STORED_GRANT_INVALID' });
-    expect(keytarMock.setPassword).toHaveBeenCalledTimes(1);
+    expect(keyringMock.setPassword).toHaveBeenCalledTimes(1);
   });
 
   it('normalizes a trapped replacement without leaking trap text', async () => {
@@ -202,7 +246,7 @@ describe('keyring credential store', () => {
     await expect(replaceUnknown(store, trappedGrant)).rejects.not.toThrow(
       TRAP_SECRET,
     );
-    expect(keytarMock.setPassword).not.toHaveBeenCalled();
+    expect(keyringMock.setPassword).not.toHaveBeenCalled();
   });
 
   it('normalizes a nested thrown proxy without inspecting it', async () => {
@@ -217,21 +261,21 @@ describe('keyring credential store', () => {
     await expect(replaceUnknown(store, trappedGrant)).rejects.not.toThrow(
       secret,
     );
-    expect(keytarMock.setPassword).not.toHaveBeenCalled();
+    expect(keyringMock.setPassword).not.toHaveBeenCalled();
   });
 
   it('reports whether the native entry was deleted', async () => {
     const store = createKeyringCredentialStore(input);
-    keytarMock.deletePassword.mockResolvedValueOnce(false);
+    keyringMock.deletePassword.mockResolvedValueOnce(false);
     await expect(store.delete()).resolves.toBe('absent');
 
-    keytarMock.deletePassword.mockResolvedValueOnce(true);
+    keyringMock.deletePassword.mockResolvedValueOnce(true);
     await expect(store.delete()).resolves.toBe('deleted');
   });
 
   it('bounds a pending read operation and hides backend details', async () => {
     vi.useFakeTimers();
-    keytarMock.getPassword.mockReturnValue(new Promise<never>(() => {}));
+    keyringMock.getPassword.mockReturnValue(new Promise<never>(() => {}));
     const store = createKeyringCredentialStore({
       ...input,
       operationTimeoutMs: 10,
@@ -253,7 +297,7 @@ describe('keyring credential store', () => {
   it('awaits a pending native replacement past the read timeout', async () => {
     vi.useFakeTimers();
     const nativeWrite = deferred<void>();
-    keytarMock.setPassword.mockReturnValue(nativeWrite.promise);
+    keyringMock.setPassword.mockReturnValue(nativeWrite.promise);
     const store = createKeyringCredentialStore({
       ...input,
       operationTimeoutMs: 10,
@@ -281,7 +325,7 @@ describe('keyring credential store', () => {
   it('awaits a pending native deletion past the read timeout', async () => {
     vi.useFakeTimers();
     const nativeDelete = deferred<boolean>();
-    keytarMock.deletePassword.mockReturnValue(nativeDelete.promise);
+    keyringMock.deletePassword.mockReturnValue(nativeDelete.promise);
     const store = createKeyringCredentialStore({
       ...input,
       operationTimeoutMs: 10,
@@ -310,7 +354,7 @@ describe('keyring credential store', () => {
     expect(() =>
       createKeyringCredentialStore({ ...input, operationTimeoutMs: 0 }),
     ).toThrow(expect.objectContaining({ code: 'AUTH_CONFIGURATION_INVALID' }));
-    expect(keytarMock.getPassword).not.toHaveBeenCalled();
+    expect(keyringMock.getPassword).not.toHaveBeenCalled();
   });
 });
 

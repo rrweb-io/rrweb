@@ -418,7 +418,7 @@ describe('package exports', () => {
           "  result.error.code !== 'AUTH_CREDENTIAL_STORE_UNAVAILABLE' ||",
           "  result.error.message !== 'The credential store is unavailable.'",
           ') {',
-          "  throw new Error('Missing native keytar was not safely normalized');",
+          "  throw new Error('Missing native keyring was not safely normalized');",
           '}',
           "const { mkdtemp, rm } = await import('node:fs/promises');",
           "const { join } = await import('node:path');",

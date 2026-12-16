@@ -9,19 +9,13 @@ import {
 import type { CredentialStore } from '../types.js';
 
 const DEFAULT_SERVICE_NAME = 'rrweb-cloud-cli';
-const KEYTAR_MODULE_SPECIFIER: string = '@github/keytar';
+const KEYRING_MODULE: string = '@napi-rs/keyring';
 
-interface KeytarModule {
-  deletePassword(service: string, account: string): Promise<boolean>;
-  getPassword(service: string, account: string): Promise<string | null>;
-  setPassword(
-    service: string,
-    account: string,
-    password: string,
-  ): Promise<void>;
+interface PasswordEntry {
+  deletePassword(): Promise<boolean>;
+  getPassword(): Promise<string | null>;
+  setPassword(password: string): Promise<void>;
 }
-
-let keytarPromise: Promise<KeytarModule> | undefined;
 
 function unavailableError(): AuthError {
   return new AuthError({ code: 'AUTH_CREDENTIAL_STORE_UNAVAILABLE' });
@@ -38,31 +32,34 @@ function configurationError(field: string): AuthError {
   });
 }
 
-function isKeytarModule(value: unknown): value is KeytarModule {
-  if (typeof value !== 'object' || value === null) {
-    return false;
+async function openEntry(
+  service: string,
+  account: string,
+): Promise<PasswordEntry> {
+  // Keep the optional native package out of the consumer's type graph.
+  const { AsyncEntry } = await import(KEYRING_MODULE);
+  if (process.platform === 'win32') {
+    // Keytar used service/account as the Windows target and stored UTF-8 bytes.
+    const entry = AsyncEntry.withTarget(
+      `${service}/${account}`,
+      service,
+      account,
+    );
+    return {
+      async getPassword() {
+        const secret: unknown = await entry.getSecret();
+        if (secret === null) return null;
+        if (!Array.isArray(secret)) throw invalidStoredGrantError();
+        return Buffer.from(secret).toString('utf8');
+      },
+      setPassword: (password) => entry.setSecret(Buffer.from(password)),
+      deletePassword: () => entry.deleteCredential(),
+    };
   }
-
-  return (
-    typeof Reflect.get(value, 'deletePassword') === 'function' &&
-    typeof Reflect.get(value, 'getPassword') === 'function' &&
-    typeof Reflect.get(value, 'setPassword') === 'function'
-  );
-}
-
-async function loadKeytar(): Promise<KeytarModule> {
-  keytarPromise ??= import(KEYTAR_MODULE_SPECIFIER).then((module: unknown) => {
-    const keytar =
-      typeof module === 'object' && module !== null
-        ? Reflect.get(module, 'default') ?? module
-        : module;
-    if (!isKeytarModule(keytar)) {
-      throw unavailableError();
-    }
-    return keytar;
+  // Never silently fall back to a volatile kernel keyring on Linux.
+  return new AsyncEntry(service, account, {
+    linux: { store: 'secret-service' },
   });
-
-  return keytarPromise;
 }
 
 function sha256Base64Url(value: string): string {
@@ -128,16 +125,14 @@ export function createKeyringCredentialStore(input: {
     }
   }
 
-  const loadKeytarBounded = (): Promise<KeytarModule> => runBounded(loadKeytar);
+  const loadEntry = () => runBounded(() => openEntry(serviceName, account));
 
   return {
     async read() {
       let password: unknown;
       try {
-        const keytar = await loadKeytarBounded();
-        password = await runBounded(() =>
-          keytar.getPassword(serviceName, account),
-        );
+        const entry = await loadEntry();
+        password = await runBounded(() => entry.getPassword());
       } catch (error) {
         return {
           status: 'unavailable',
@@ -167,18 +162,18 @@ export function createKeyringCredentialStore(input: {
     },
     async replace(grant) {
       const password = serializeStoredOAuthGrant(grant);
-      const keytar = await loadKeytarBounded();
+      const entry = await loadEntry();
       try {
-        await keytar.setPassword(serviceName, account, password);
+        await entry.setPassword(password);
       } catch {
         throw unavailableError();
       }
     },
     async delete() {
-      const keytar = await loadKeytarBounded();
+      const entry = await loadEntry();
       let deleted: unknown;
       try {
-        deleted = await keytar.deletePassword(serviceName, account);
+        deleted = await entry.deletePassword();
       } catch {
         throw unavailableError();
       }

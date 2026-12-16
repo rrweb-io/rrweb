@@ -1,10 +1,7 @@
-import type * as KeytarModule from '@github/keytar';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
 import { describe, expect, it } from 'vite-plus/test';
-
-type Keytar = typeof KeytarModule;
 
 const entryIdentity = (): { account: string; service: string } => ({
   account: `contract-account-${randomUUID()}`,
@@ -14,27 +11,20 @@ const entryIdentity = (): { account: string; service: string } => ({
 const contractMode = process.env.RRWEB_CLI_KEYRING_CONTRACT_MODE;
 const expectedRuntime = process.env.RRWEB_CLI_KEYRING_EXPECTED_RUNTIME;
 
-const loadKeytar = async (): Promise<Keytar> => {
-  const module = (await import('@github/keytar')) as Keytar & {
-    default?: Keytar;
-  };
-  const keytar = module.default ?? module;
-  expect(keytar).toMatchObject({
-    deletePassword: expect.any(Function),
-    getPassword: expect.any(Function),
-    setPassword: expect.any(Function),
+const openEntry = async (service: string, account: string) => {
+  const { AsyncEntry } = await import('@napi-rs/keyring');
+  return new AsyncEntry(service, account, {
+    linux: { store: 'secret-service' },
   });
-  return keytar;
 };
 
 const unavailableProbe = (service: string, account: string): void => {
   const script = [
-    "const module = await import('@github/keytar');",
-    'const keytar = module.default ?? module;',
+    "const { AsyncEntry } = await import('@napi-rs/keyring');",
     'try {',
-    `  await keytar.getPassword(${JSON.stringify(service)}, ${JSON.stringify(
+    `  await new AsyncEntry(${JSON.stringify(service)}, ${JSON.stringify(
       account,
-    )});`,
+    )}, { linux: { store: 'secret-service' } }).getPassword();`,
     "  console.error('BACKEND_RESOLVED');",
     '  process.exitCode = 2;',
     '} catch {',
@@ -50,7 +40,7 @@ const unavailableProbe = (service: string, account: string): void => {
       env: {
         ...process.env,
         DBUS_SESSION_BUS_ADDRESS:
-          'unix:path=/tmp/rrweb-keytar-contract-no-such-bus',
+          'unix:path=/tmp/rrweb-keyring-contract-no-such-bus',
       },
       timeout: 10_000,
     },
@@ -62,7 +52,7 @@ const unavailableProbe = (service: string, account: string): void => {
   expect(result.stderr).toBe('');
 };
 
-describe('keytar contract mode', () => {
+describe('keyring contract mode', () => {
   it('accepts only explicit available or unavailable modes', () => {
     expect(
       contractMode === undefined ||
@@ -94,52 +84,50 @@ describe('keytar contract mode', () => {
 });
 
 describe.skipIf(contractMode !== 'available')(
-  '@github/keytar available-backend contracts',
+  '@napi-rs/keyring available-backend contracts',
   () => {
     it('returns null for a missing entry', async () => {
-      const keytar = await loadKeytar();
       const { account, service } = entryIdentity();
+      const entry = await openEntry(service, account);
 
       try {
-        await keytar.deletePassword(service, account);
-        await expect(keytar.getPassword(service, account)).resolves.toBeNull();
+        await entry.deletePassword();
+        await expect(entry.getPassword()).resolves.toBeNull();
       } finally {
-        await keytar.deletePassword(service, account);
+        await entry.deletePassword();
       }
     });
 
     it('round-trips and deletes a password with unique coordinates', async () => {
-      const keytar = await loadKeytar();
       const { account, service } = entryIdentity();
+      const entry = await openEntry(service, account);
 
       try {
-        await keytar.setPassword(service, account, 'rrweb-contract-secret');
-        await expect(keytar.getPassword(service, account)).resolves.toBe(
+        await entry.setPassword('rrweb-contract-secret');
+        await expect(entry.getPassword()).resolves.toBe(
           'rrweb-contract-secret',
         );
-        await expect(keytar.deletePassword(service, account)).resolves.toBe(
-          true,
-        );
-        await expect(keytar.getPassword(service, account)).resolves.toBeNull();
+        await expect(entry.deletePassword()).resolves.toBe(true);
+        await expect(entry.getPassword()).resolves.toBeNull();
       } finally {
-        await keytar.deletePassword(service, account);
+        await entry.deletePassword();
       }
     });
 
     it.skipIf(process.platform !== 'linux')(
       'rejects instead of switching backends when the live entry loses its bus',
       async () => {
-        const keytar = await loadKeytar();
         const { account, service } = entryIdentity();
+        const entry = await openEntry(service, account);
 
         try {
-          await keytar.setPassword(service, account, 'rrweb-contract-secret');
-          await expect(keytar.getPassword(service, account)).resolves.toBe(
+          await entry.setPassword('rrweb-contract-secret');
+          await expect(entry.getPassword()).resolves.toBe(
             'rrweb-contract-secret',
           );
           unavailableProbe(service, account);
         } finally {
-          await keytar.deletePassword(service, account);
+          await entry.deletePassword();
         }
       },
     );
@@ -147,7 +135,7 @@ describe.skipIf(contractMode !== 'available')(
 );
 
 describe.skipIf(contractMode !== 'unavailable' || process.platform !== 'linux')(
-  '@github/keytar unavailable-backend contract',
+  '@napi-rs/keyring unavailable-backend contract',
   () => {
     it('rejects rather than resolving null when Secret Service is unavailable', () => {
       const { account, service } = entryIdentity();

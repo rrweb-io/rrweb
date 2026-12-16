@@ -1797,13 +1797,6 @@
   resolved "https://registry.yarnpkg.com/@eslint/js/-/js-8.57.0.tgz#a5417ae8427873f1dd08b70b3574b453e67b5f7f"
   integrity sha512-Ys+3g2TaW7gADOJzPt83SJtCDhMjndcDMFVQ/Tj9iA1BfJzFKD9mAUXT3OenpuPHbI6P/myECxRJrofUsDx/5g==
 
-"@github/keytar@7.10.6":
-  version "7.10.6"
-  resolved "https://registry.yarnpkg.com/@github/keytar/-/keytar-7.10.6.tgz#528f2c9f8c55a58e38ca271288cc59a2d7aec269"
-  integrity sha512-mRW6cUsSG+nj4jp5gp8e91zPySaT73r+2JM6VyMZfrEgksjPmjSMr+tPGNOK3HUHV+GUU9B1LAiiYy/wmAnIxA==
-  dependencies:
-    node-addon-api "^8.3.0"
-
 "@humanwhocodes/config-array@^0.11.14":
   version "0.11.14"
   resolved "https://registry.yarnpkg.com/@humanwhocodes/config-array/-/config-array-0.11.14.tgz#d78e481a039f7566ecc9660b4ea7fe6b1fec442b"
@@ -2271,6 +2264,84 @@
     "@motionone/types" "^10.17.1"
     hey-listen "^1.0.8"
     tslib "^2.3.1"
+
+"@napi-rs/keyring-darwin-arm64@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-darwin-arm64/-/keyring-darwin-arm64-2.1.3.tgz#6efe21a7a1687b2d7a9ca1172416409191ce0cc7"
+  integrity sha512-RbSmAu6bZbcdv24GB07/zG7Tosf/+7nQwgjCahAGMHkjkNZw8Uekq/KXlCsmQrFDhyat4ezbGjQ09a0xa7wZhA==
+
+"@napi-rs/keyring-darwin-x64@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-darwin-x64/-/keyring-darwin-x64-2.1.3.tgz#24011f945cd00bf9d4747fb9962bc8bdb1a29c99"
+  integrity sha512-X8MWJ+5cgnwkl1RplvHhLxPcc2y9OtEu1vmmqZU7/DG0DkxiXv+sWBcVu2hlhqlZmFUobfqwvp+EFtH6INVIFg==
+
+"@napi-rs/keyring-freebsd-x64@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-freebsd-x64/-/keyring-freebsd-x64-2.1.3.tgz#29fb2c125d79a1af36271f71960bc19d7cb9cd01"
+  integrity sha512-WYvJRT3lOGvzpX8kZQbLZsRtK5x/sH2ZEFfIrkqa0+AjVok1RATgIT8DNiYZCv7RWe1HpDYuHIHvTH9PtM5Tig==
+
+"@napi-rs/keyring-linux-arm-gnueabihf@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-linux-arm-gnueabihf/-/keyring-linux-arm-gnueabihf-2.1.3.tgz#68684d9752afc4bb271049f659c9e7ee00101115"
+  integrity sha512-BGPQ/sHIv5ahIFo8rFWJxC/LiccpOz/amSunCpGz5OtF8WDdE/VIlu+0WLRCbwRHDP8tNWhhIrbNY0ArX8v86w==
+
+"@napi-rs/keyring-linux-arm64-gnu@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-linux-arm64-gnu/-/keyring-linux-arm64-gnu-2.1.3.tgz#7bdbdcf6c349c5a2797c150da5cc5b24dd84ec8c"
+  integrity sha512-3Vxtay5GnPukfRZKOJUyi0IMnF1dSLaHX0eLZa3oKEJGIyJ6QUQNuxFmK5hVbji4zXzl9YgJ59VxkGoB/KNWNw==
+
+"@napi-rs/keyring-linux-arm64-musl@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-linux-arm64-musl/-/keyring-linux-arm64-musl-2.1.3.tgz#e2063d9a8744494fc38ac602b86b221f9cdcc43f"
+  integrity sha512-XmNtqmvnpxJ0FagGTjX0SPx+/zkg1wEGMJa8zf0Whh+k0IGG+0hRgKY1tBF+8H+W4vMODj19iRsdUszRPdE+kQ==
+
+"@napi-rs/keyring-linux-riscv64-gnu@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-linux-riscv64-gnu/-/keyring-linux-riscv64-gnu-2.1.3.tgz#d1cb5d1737d455bca8317ebf77fb89acb27dfdec"
+  integrity sha512-5/fIGTRtIHEa2G6baMer5E/kBx+IYRJfeub7p8eEbynBU1qV/3Ojw6L6YLdiUH9TDWlwT0GuUZXl0ltwnUstFw==
+
+"@napi-rs/keyring-linux-x64-gnu@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-linux-x64-gnu/-/keyring-linux-x64-gnu-2.1.3.tgz#d8d7a4eb5a7c561a97ea2b87377770e3c9053977"
+  integrity sha512-kKVexSgxsH3w5AdxVLaNp3h31EY0b5V7A+HTzuymJIdfzmshxAZ6RD8B1gJNVsZVERDubumgGcBpe6LpKDmo+g==
+
+"@napi-rs/keyring-linux-x64-musl@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-linux-x64-musl/-/keyring-linux-x64-musl-2.1.3.tgz#a204addac6a7686a09bae1f4a874aeabc2fb056a"
+  integrity sha512-bN90+mdboyGbqwkTrYic90nzvGLMXWFtf2cKrfwcgSnQQ6RQLXHUYIjaoAchuHwaTyJvrGR+1Ywl5w3TV0lMUA==
+
+"@napi-rs/keyring-win32-arm64-msvc@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-win32-arm64-msvc/-/keyring-win32-arm64-msvc-2.1.3.tgz#5aa8da0f7544b9123214c512dd8878778958aa41"
+  integrity sha512-x/kAhZ6iTOcCI+b4WDZTT27Jha226gtmYWYnFwdHJ/qDki9vZYfxCHDyRgLOB2WkiYytKCVYU1oeXywq2m+FFw==
+
+"@napi-rs/keyring-win32-ia32-msvc@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-win32-ia32-msvc/-/keyring-win32-ia32-msvc-2.1.3.tgz#3599b00fbbf850102c37eafaaab29c935d1f128f"
+  integrity sha512-VenkIfhHbCdOFwuQrN/ZGOxq4krBLP+NBUXUmT3Qm1YoU5IJUc2M5Abr3Sv4neJwqVGfW+Ho8vTl1zhEkPs6FQ==
+
+"@napi-rs/keyring-win32-x64-msvc@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring-win32-x64-msvc/-/keyring-win32-x64-msvc-2.1.3.tgz#b72f49bcb1494c0e89d686d84e938b2ac3acca12"
+  integrity sha512-7RFxXj5lub4qW7aLYlsbbV8wnow/OPvrB7TIFI2Na7RQjYKmnGXzdB2kTKcsbSM+vcve6n9DJi1ifx/thQPFww==
+
+"@napi-rs/keyring@2.1.3":
+  version "2.1.3"
+  resolved "https://registry.yarnpkg.com/@napi-rs/keyring/-/keyring-2.1.3.tgz#7b69d45cd8fdc0ed216e139e9e54961db8f7deb7"
+  integrity sha512-9CJOMSnMnOzEpdU3bWn6IQY6frhrv3CyHAYwVgJeyoJ3o4LNB8nctAH73QFmXNY7aTFMU1tdu7oiE13r3uM5wg==
+  optionalDependencies:
+    "@napi-rs/keyring-darwin-arm64" "2.1.3"
+    "@napi-rs/keyring-darwin-x64" "2.1.3"
+    "@napi-rs/keyring-freebsd-x64" "2.1.3"
+    "@napi-rs/keyring-linux-arm-gnueabihf" "2.1.3"
+    "@napi-rs/keyring-linux-arm64-gnu" "2.1.3"
+    "@napi-rs/keyring-linux-arm64-musl" "2.1.3"
+    "@napi-rs/keyring-linux-riscv64-gnu" "2.1.3"
+    "@napi-rs/keyring-linux-x64-gnu" "2.1.3"
+    "@napi-rs/keyring-linux-x64-musl" "2.1.3"
+    "@napi-rs/keyring-win32-arm64-msvc" "2.1.3"
+    "@napi-rs/keyring-win32-ia32-msvc" "2.1.3"
+    "@napi-rs/keyring-win32-x64-msvc" "2.1.3"
 
 "@nodelib/fs.scandir@2.1.5":
   version "2.1.5"
@@ -8185,11 +8256,6 @@ no-case@^3.0.4:
   dependencies:
     lower-case "^2.0.2"
     tslib "^2.0.3"
-
-node-addon-api@^8.3.0:
-  version "8.9.2"
-  resolved "https://registry.yarnpkg.com/node-addon-api/-/node-addon-api-8.9.2.tgz#db7ac94a13ffd9b55e6cb04584bd5ef8e1d74b18"
-  integrity sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg==
 
 node-fetch@2.6.7:
   version "2.6.7"

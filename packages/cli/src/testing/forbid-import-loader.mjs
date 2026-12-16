@@ -1,5 +1,5 @@
 const forbiddenSpecifiers = new Set([
-  '@github/keytar',
+  '@napi-rs/keyring',
   '@openclaw/fs-safe',
   'child_process',
   'commander',
@@ -32,7 +32,7 @@ const isForbiddenCliLayer = (specifier) =>
 
 const isForbiddenSpecifier = (specifier) =>
   forbiddenSpecifiers.has(specifier) ||
-  specifier.startsWith('@github/keytar/') ||
+  specifier.startsWith('@napi-rs/keyring/') ||
   specifier.startsWith('@openclaw/fs-safe/') ||
   isForbiddenCliLayer(specifier);
 
