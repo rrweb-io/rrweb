@@ -66,6 +66,20 @@ function operationalTrap() {
 }
 
 describe('runReplayPublishCommand protocol gate', () => {
+  it('rejects invalid configured lifetimes before publication', async () => {
+    const trap = operationalTrap();
+    await expect(
+      runReplayPublishCommand(
+        { skillProtocol: '1', recordingId },
+        {
+          ...trap.dependencies,
+          env: { RRWEB_SHARE_EXPIRES_IN_SECONDS: '0' },
+        },
+      ),
+    ).rejects.toThrow('RRWEB_SHARE_EXPIRES_IN_SECONDS');
+    expect(trap.calls).toEqual([]);
+  });
+
   it('rejects invalid caption text without operational work', async () => {
     const trap = operationalTrap();
     await expect(

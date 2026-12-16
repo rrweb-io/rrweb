@@ -15,6 +15,7 @@ import {
   type ReplayCredentialDependencies,
 } from './replay-authorization.js';
 import {
+  expiryHelp,
   parseExpiry,
   requireProtocol,
   requireRecordingId,
@@ -53,7 +54,10 @@ export async function runReplayShareCommand(
   if (!options.json)
     throw new Error('arguments: --json is required to return the share URL');
   const recordingId = requireRecordingId(options.recordingId);
-  const expiresInSeconds = parseExpiry(options.expiresInSeconds);
+  const expiresInSeconds = parseExpiry(
+    options.expiresInSeconds,
+    dependencies.env,
+  );
   const { apiOrigin, resolveAuthorization } = createReplayAuthorizationResolver(
     options,
     dependencies,
@@ -196,7 +200,7 @@ export function registerReplayShareCommands(
   )
     .option('--check', 'check the skill protocol without operational work')
     .option('--recording-id <uuid>', 'recording identifier')
-    .option('--expires-in-seconds <seconds>', 'shareable-link lifetime')
+    .option('--expires-in-seconds <seconds>', expiryHelp)
     .option(
       '--json',
       'return recordingId, URL, and expiresAt as JSON; the URL grants replay access',

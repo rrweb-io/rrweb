@@ -1,4 +1,5 @@
 import {
+  expiryHelp,
   parseExpiry,
   requireProtocol,
   requireRecordingId,
@@ -64,7 +65,10 @@ export async function runReplayPublishCommand(
 
   validateReplayCaption(options.caption);
   const recordingId = requireRecordingId(options.recordingId);
-  const expiresInSeconds = parseExpiry(options.expiresInSeconds);
+  const expiresInSeconds = parseExpiry(
+    options.expiresInSeconds,
+    dependencies.env,
+  );
   const { apiOrigin, resolveAuthorization } = createReplayAuthorizationResolver(
     options,
     dependencies,
@@ -115,7 +119,7 @@ export function registerReplayPublishCommand(
       'verified flow and visible result (1-500 characters)',
     )
     .option('--pr <number-or-url>', 'pull request selector')
-    .option('--expires-in-seconds <seconds>', 'shareable-link lifetime')
+    .option('--expires-in-seconds <seconds>', expiryHelp)
     .option(
       '--public-repository-approved',
       'approve publishing to a public repository',

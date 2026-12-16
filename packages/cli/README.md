@@ -50,7 +50,6 @@ rrweb replay share --check --skill-protocol 1
 rrweb replay share \
   --skill-protocol 1 \
   --recording-id 550e8400-e29b-41d4-a716-446655440000 \
-  --expires-in-seconds 86400 \
   --json
 ```
 
@@ -79,6 +78,26 @@ private and remove it afterward. Creation/validation failures attempt automatic
 revocation of a known share. If attachment fails, the skill checks the destination
 before revoking or retrying. Repeat signed-out playback after relevant cleanup.
 
+## Replay link lifetime
+
+Links created by `replay share` and `replay publish` expire after 30 days by
+default. To use seven days, add this line to your project or repository `.env` file.
+
+```dotenv
+RRWEB_SHARE_EXPIRES_IN_SECONDS=604800
+```
+
+The CLI uses the first value it finds in this order.
+
+1. `--expires-in-seconds` for one command
+2. `RRWEB_SHARE_EXPIRES_IN_SECONDS` in the process environment
+3. `.env` in the directory where you run the command
+4. `.env` at the nearest Git repository root
+
+Use whole seconds from 3600 to 2592000 (one hour to 30 days). An invalid value
+stops sharing. Changing this setting affects new links only. It does not change
+how long rrweb Cloud stores the recording.
+
 ## Optional GitHub publication
 
 `rrweb replay publish` remains a convenience adapter that creates a share and
@@ -91,8 +110,7 @@ rrweb replay publish \
   --skill-protocol 1 \
   --recording-id 550e8400-e29b-41d4-a716-446655440000 \
   --pr 123 \
-  --caption 'Submit the synthetic form and watch the confirmation appear' \
-  --expires-in-seconds 86400
+  --caption 'Submit the synthetic form and watch the confirmation appear'
 ```
 
 Public repositories still require explicit approval and

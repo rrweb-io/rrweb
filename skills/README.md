@@ -30,6 +30,18 @@ The agent needs access to a local or test build, browser automation, and permiss
 
 Ask your agent to use `rrweb-pr-replay` for a browser-visible PR. For example, "Use the rrweb-pr-replay skill to show the new captions toggle and attach the replay to my PR."
 
+## Set the replay link lifetime
+
+Replay links expire after 30 days by default. To use seven days for new links,
+add this line to `.env` in the project directory or Git repository root.
+
+```dotenv
+RRWEB_SHARE_EXPIRES_IN_SECONDS=604800
+```
+
+The CLI accepts 3600 to 2592000 seconds. The project setting takes precedence
+over the repository setting. Recording retention stays the same.
+
 ## Require proof in your repository
 
 Skill discovery helps agents find the workflow. To require it on applicable changes, add this optional rule to your repository's `AGENTS.md` or the agent instructions for the relevant package.

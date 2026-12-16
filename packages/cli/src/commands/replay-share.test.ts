@@ -35,12 +35,25 @@ function dependencies() {
 describe('platform-independent replay sharing', () => {
   it('checks compatibility without credentials, networking, or a Git repository', async () => {
     const deps = dependencies();
-    await runReplayShareCommand({ check: true, skillProtocol: '1' }, deps);
+    await runReplayShareCommand(
+      { check: true, skillProtocol: '1' },
+      { ...deps, env: { RRWEB_SHARE_EXPIRES_IN_SECONDS: 'invalid' } },
+    );
     expect(deps.writeStdout).toHaveBeenCalledWith(
       'rrweb replay share protocol 1 ready\n',
     );
     expect(deps.createArtifact).not.toHaveBeenCalled();
     expect(deps.createRuntime).not.toHaveBeenCalled();
+  });
+  it('uses the configured share lifetime', async () => {
+    const deps = dependencies();
+    await runReplayShareCommand(options, {
+      ...deps,
+      env: { ...deps.env, RRWEB_SHARE_EXPIRES_IN_SECONDS: '604800' },
+    });
+    expect(deps.createArtifact.mock.calls[0]?.[0].expiresInSeconds).toBe(
+      604800,
+    );
   });
   it('returns only the validated artifact without a platform update', async () => {
     const deps = dependencies();
