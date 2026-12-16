@@ -1,6 +1,6 @@
 # rrweb replay skill
 
-Install [`rrweb-pr-replay`](rrweb-pr-replay/) to have a coding agent record, verify, and attach a replay to a PR that changes browser behavior. The same skill works for customer-facing pages, admin tools, and other browser interfaces.
+Install [`rrweb-pr-replay`](rrweb-pr-replay/) to have a coding agent record, verify, and attach a replay to a pull request or Entire project trail that changes browser behavior. The same skill works for customer-facing pages, admin tools, and other browser interfaces.
 
 ## Install
 
@@ -12,7 +12,7 @@ npx skills add rrweb-io/rrweb --skill rrweb-pr-replay
 
 To install it for all your projects, add `--global`. To install it by hand, copy the whole `rrweb-pr-replay` directory into a skill directory your agent scans.
 
-Install Node.js 22 or later. The skill runs the rrweb CLI with `npx`, so you do not need to install it. Check that npm can download and run it:
+Install Node.js 22 or later. The skill uses the project’s rrweb CLI or runs it with `npx`. Check that npm can download and run it:
 
 ```sh
 npx --yes @rrweb/cli replay share --check --skill-protocol 1
@@ -24,11 +24,19 @@ Create or sign in to an rrweb Cloud account, then sign in the CLI. It prints a U
 npx --yes @rrweb/cli auth login --device
 ```
 
-Anyone with the replay link can watch. For a public PR, the recording owner must explicitly approve public access before the agent posts the link.
+Anyone with the replay link can watch. For a public PR or trail, the recording owner must explicitly approve public access before the agent posts the link.
 
-The agent needs access to a local or test build, browser automation, and permission to update the PR description.
+The agent needs access to a local or test build, browser automation, and permission to update the review description.
 
-Ask your agent to use `rrweb-pr-replay` for a browser-visible PR. For example, "Use the rrweb-pr-replay skill to show the new captions toggle and attach the replay to my PR."
+Agents can discover the skill from a frontend task. You can also request it by name with `rrweb-pr-replay`.
+
+## Entire trails
+
+For a branch linked to an Entire trail, sign in with the Entire CLI. The skill
+publishes **Proof** in the main project trail description and verifies the
+stored hyperlink. It discovers the project and parent trail from the current
+branch. See [Entire trails](rrweb-pr-replay/references/entire.md) for the
+workflow. Automatic selection depends on the agent. Some agents show only skill names and paths.
 
 ## Set the replay link lifetime
 

@@ -36,8 +36,8 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: true
 
-      - name: Test release scripts
-        run: node --test .github/scripts/*.test.cjs
+      - name: Test release scripts and replay skill
+        run: node --test .github/scripts/*.test.cjs skills/*.test.mjs
 
       - name: Check rrweb wrapper changesets
         if: github.event_name == 'pull_request'
