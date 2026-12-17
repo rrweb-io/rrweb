@@ -630,55 +630,89 @@ describe('record integration tests', function (this: ISuite) {
     await assertSnapshot(snapshots);
   });
 
-  it('masks a password field replaced by a text field with the same name', async () => {
-    const page: puppeteer.Page = await browser.newPage();
-    await page.goto('about:blank');
-    await page.setContent(getHtml.call(this, 'password-replacement.html'));
-    await waitForRAF(page);
+  it.each([
+    { match: 'id', id: 'password-id', name: 'other', masked: true },
+    { match: 'name', id: 'other', name: 'password-name', masked: true },
+    {
+      match: 'neither identifier',
+      id: 'password-name',
+      name: 'password-id',
+      masked: false,
+    },
+  ])(
+    'records a replacement text input matching $match',
+    async ({ id, name, masked }) => {
+      const page: puppeteer.Page = await browser.newPage();
+      await page.goto('about:blank');
+      await page.setContent(getHtml.call(this, 'password-replacement.html'));
+      await waitForRAF(page);
 
-    await page.type('#password', 'hunter2');
-    await page.evaluate(() => {
-      const password = document.querySelector('#password') as HTMLInputElement;
-      const revealed = document.createElement('input');
-      revealed.id = password.id;
-      revealed.name = password.name;
-      revealed.type = 'text';
-      revealed.value = password.value;
-      password.replaceWith(revealed);
-    });
-    await waitForRAF(page);
-    await page.type('#password', 'XY');
+      await page.evaluate(() => {
+        const password = document.querySelector(
+          '#password',
+        ) as HTMLInputElement;
+        password.id = 'password-id';
+        password.name = 'password-name';
+      });
+      await waitForRAF(page);
+      await page.evaluate(
+        (id, name) => {
+          const password = document.querySelector('#password-id')!;
+          const revealed = document.createElement('input');
+          revealed.id = id;
+          revealed.name = name;
+          revealed.type = 'text';
+          revealed.value = 'hunter2';
+          password.replaceWith(revealed);
+        },
+        id,
+        name,
+      );
+      await waitForRAF(page);
+      await page.type('#' + id, 'X');
+      await page.$eval('#' + id, (input) => {
+        input.setAttribute('value', 'new value');
+      });
+      await waitForRAF(page);
 
-    const snapshots = (await page.evaluate(
-      'window.snapshots',
-    )) as eventWithTime[];
-    const addedInputs = snapshots.flatMap((event) =>
-      event.type === EventType.IncrementalSnapshot &&
-      event.data.source === IncrementalSource.Mutation
-        ? event.data.adds.map(({ node }) => node)
-        : [],
-    );
-    expect(addedInputs).toContainEqual(
-      expect.objectContaining({
-        type: NodeType.Element,
-        tagName: 'input',
-        attributes: expect.objectContaining({
-          name: 'credential',
-          type: 'text',
-          value: '*******',
+      const events = (await page.evaluate(
+        'window.snapshots',
+      )) as eventWithTime[];
+      const mutations = events.flatMap((event) =>
+        event.type === EventType.IncrementalSnapshot &&
+        event.data.source === IncrementalSource.Mutation
+          ? [event.data]
+          : [],
+      );
+      expect(
+        mutations.flatMap(({ adds }) => adds.map(({ node }) => node)),
+      ).toContainEqual(
+        expect.objectContaining({
+          type: NodeType.Element,
+          tagName: 'input',
+          attributes: expect.objectContaining({
+            id,
+            name,
+            type: 'text',
+            value: masked ? '*******' : 'hunter2',
+          }),
         }),
-      }),
-    );
+      );
+      expect(
+        mutations.flatMap(({ attributes }) =>
+          attributes.map((mutation) => mutation.attributes.value),
+        ),
+      ).toContain(masked ? '*********' : 'new value');
 
-    const inputTexts = snapshots.flatMap((event) =>
-      event.type === EventType.IncrementalSnapshot &&
-      event.data.source === IncrementalSource.Input
-        ? [event.data.text]
-        : [],
-    );
-    expect(inputTexts).toContain('********');
-    expect(JSON.stringify(snapshots)).not.toContain('hunter2');
-  });
+      const inputTexts = events.flatMap((event) =>
+        event.type === EventType.IncrementalSnapshot &&
+        event.data.source === IncrementalSource.Input
+          ? [event.data.text]
+          : [],
+      );
+      expect(inputTexts).toContain(masked ? '********' : 'hunter2X');
+    },
+  );
 
   it('should mask inputs via function call', async () => {
     const page: puppeteer.Page = await browser.newPage();

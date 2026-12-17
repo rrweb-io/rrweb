@@ -447,25 +447,31 @@ describe('form', () => {
     expect(serialized.attributes.value).toBe('*******');
   });
 
-  it('remembers password names while taking a snapshot', () => {
+  it('remembers password identifiers until the mirror resets', () => {
     const mirror = new Mirror();
-    const password = document.createElement('input');
-    password.type = 'password';
-    password.name = 'credential';
-    password.value = 'hunter2';
-    expect(
-      (serializeNode(password, { password: true }, mirror) as elementNode)
-        .attributes.value,
-    ).toBe('*******');
+    const recordedValue = (type: string, id: string, name: string) => {
+      const input = document.createElement('input');
+      input.type = type;
+      input.id = id;
+      input.name = name;
+      input.value = 'hunter2';
 
-    const revealed = document.createElement('input');
-    revealed.type = 'text';
-    revealed.name = 'credential';
-    revealed.value = 'hunter2';
-    expect(
-      (serializeNode(revealed, { password: true }, mirror) as elementNode)
-        .attributes.value,
-    ).toBe('*******');
+      return (serializeNode(input, { password: true }, mirror) as elementNode)
+        .attributes.value;
+    };
+
+    expect(recordedValue('password', 'password-id', 'credential')).toBe(
+      '*******',
+    );
+    expect(recordedValue('password', '', '')).toBe('*******');
+    expect(recordedValue('text', 'password-id', '')).toBe('*******');
+    expect(recordedValue('text', '', 'credential')).toBe('*******');
+    expect(recordedValue('text', 'credential', 'password-id')).toBe('hunter2');
+    expect(recordedValue('text', '', '')).toBe('hunter2');
+
+    mirror.reset();
+
+    expect(recordedValue('text', 'password-id', 'credential')).toBe('hunter2');
   });
 });
 

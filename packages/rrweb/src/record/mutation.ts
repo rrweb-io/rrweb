@@ -146,17 +146,16 @@ export default class MutationBuffer {
   }
 
   public processMutations = (mutations: mutationRecord[]) => {
-    // Learn names before serializing any value changes in the same batch.
+    // Learn password identifiers before serializing value changes in the same batch.
     if (this.maskInputOptions.password) {
       for (const { target } of mutations) {
         const inputTarget = target as HTMLInputElement;
         if (
           (target as Element).tagName === 'INPUT' &&
           inputTarget.type === 'password' &&
-          inputTarget.name &&
           !isBlocked(target, this.blockClass, this.blockSelector, true)
         ) {
-          this.mirror.rememberPasswordInput(inputTarget.name);
+          this.mirror.rememberPasswordInput(inputTarget);
         }
       }
     }

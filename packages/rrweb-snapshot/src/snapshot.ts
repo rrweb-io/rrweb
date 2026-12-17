@@ -623,7 +623,7 @@ function serializeElementNode(
       (n as HTMLInputElement).type === 'password' &&
       maskInputOptions.password
     ) {
-      mirror.rememberPasswordInput((n as HTMLInputElement).name);
+      mirror.rememberPasswordInput(n as HTMLInputElement);
     }
     const value = (n as HTMLInputElement | HTMLTextAreaElement).value;
     const checked = (n as HTMLInputElement).checked;
