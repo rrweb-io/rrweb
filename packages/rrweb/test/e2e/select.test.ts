@@ -1,24 +1,14 @@
-import * as path from 'path';
-import {
-  EventType,
-  IncrementalSource,
-  type eventWithTime,
-  type inputData,
-  type attributeMutation,
-} from '@rrweb/types';
 import { launchPuppeteer, type ISuite } from '../utils';
-
-type TestWindow = Window &
-  typeof globalThis & {
-    rrweb: typeof import('../../src');
-    events: eventWithTime[];
-    select: HTMLSelectElement;
-  };
+import {
+  recordSelect,
+  replaySelect,
+  type SelectFixture,
+} from './select-fixture';
 
 describe('multiple select recording and replay', () => {
   let browser: ISuite['browser'];
   let page: ISuite['page'];
-  const bundle = path.resolve(__dirname, '../../dist/rrweb.umd.cjs');
+  let fixture: SelectFixture;
 
   beforeAll(async () => {
     browser = await launchPuppeteer();
@@ -26,33 +16,17 @@ describe('multiple select recording and replay', () => {
 
   beforeEach(async () => {
     page = await browser.newPage();
-    await page.addScriptTag({ path: bundle });
   });
 
   async function start(
     html: string,
-    { mask = false, shadow = false, prime = true } = {},
+    options?: Parameters<typeof recordSelect>[2],
   ) {
-    await page.evaluate(
-      ({ html, mask, shadow, prime }) => {
-        const win = window as TestWindow;
-        const root = shadow
-          ? document.body
-              .appendChild(document.createElement('div'))
-              .attachShadow({ mode: 'open' })
-          : document.body;
-        root.innerHTML = html;
-        win.events = [];
-        win.rrweb.record({
-          emit: (event) => win.events.push(event),
-          maskInputOptions: { select: mask },
-        });
-        // Start virtual DOM replay before the first input during a seek.
-        win.select = root.querySelector('select')!;
-        if (prime) win.select.setAttribute('aria-label', 'Choices');
-      },
-      { html, mask, shadow, prime },
-    );
+    fixture = await recordSelect(page, html, options);
+  }
+
+  function replay(field: 'value' | 'label' = 'value') {
+    return replaySelect(page, fixture, field);
   }
 
   afterEach(async () => {
@@ -72,10 +46,10 @@ describe('multiple select recording and replay', () => {
       }>B</option></optgroup>
       <optgroup label="Second"><option selected>C</option></optgroup>
     </select>`);
-      const id = await page.evaluate((selected) => {
-        const option = (window as TestWindow).select.options[1];
+      const id = await fixture.evaluate(({ select, idOf }, selected) => {
+        const option = select.options[1];
         option.selected = selected;
-        return (window as TestWindow).rrweb.record.mirror.getId(option);
+        return idOf(option);
       }, selected);
       const result = await replay();
       expect(result.inputs).toEqual([[id, selected, '']]);
@@ -90,17 +64,14 @@ describe('multiple select recording and replay', () => {
       <optgroup label="Group"><option selected value="same">A</option></optgroup>
       <option value="same">B</option>
     </select>`);
-    const [a, b] = await page.evaluate(async () => {
-      const { select } = window as TestWindow;
+    const [a, b] = await fixture.evaluate(async ({ select, tick, idOf }) => {
       const [first, second] = Array.from(select.options);
       second.selected = true;
       select.dispatchEvent(new Event('input', { bubbles: true }));
       select.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await tick();
       first.selected = false;
-      return [first, second].map((option) =>
-        (window as TestWindow).rrweb.record.mirror.getId(option),
-      );
+      return [first, second].map(idOf);
     });
     const result = await replay('label');
     expect(result.inputs).toEqual([
@@ -143,13 +114,12 @@ describe('multiple select recording and replay', () => {
       'captures grouped option changes and removal of multiple (masked: %s)',
       async (mask) => {
         await start(html, { shadow: true, mask });
-        const id = await page.evaluate(async () => {
-          const { select } = window as TestWindow;
+        const id = await fixture.evaluate(async ({ select, tick, idOf }) => {
           const option = select.options[2];
           option.selected = true;
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await tick();
           select.multiple = false;
-          return (window as TestWindow).rrweb.record.mirror.getId(option);
+          return idOf(option);
         });
         const result = await replay();
         if (mask) {
@@ -177,8 +147,7 @@ describe('multiple select recording and replay', () => {
         </select>`,
         { shadow },
       );
-      const expected = await page.evaluate(() => {
-        const { select } = window as TestWindow;
+      const expected = await fixture.evaluate(({ select }) => {
         select.removeAttribute('multiple');
         select.setAttribute('multiple', '');
         return Array.from(select.selectedOptions, (o) => o.label);
@@ -193,8 +162,7 @@ describe('multiple select recording and replay', () => {
     await start(
       '<select multiple><option disabled>A</option><option>B</option></select>',
     );
-    const values = await page.evaluate(() => {
-      const { select } = window as TestWindow;
+    const values = await fixture.evaluate(({ select }) => {
       select.multiple = false;
       select.multiple = true;
       return Array.from(select.selectedOptions, (option) => option.value);
@@ -208,8 +176,7 @@ describe('multiple select recording and replay', () => {
       '<select multiple><option selected>A</option><option selected>B</option></select>',
       { mask: true },
     );
-    await page.evaluate(() => {
-      const { select } = window as TestWindow;
+    await fixture.evaluate(({ select }) => {
       select.multiple = false;
       select.multiple = true;
       select.options[1].selected = true;
@@ -225,23 +192,22 @@ describe('multiple select recording and replay', () => {
       await start(
         '<select multiple><option>C</option></select><select><option>D</option></select>',
       );
-      await page.evaluate(async (action) => {
-        const { select, rrweb } = window as TestWindow;
+      await fixture.evaluate(async ({ select, tick, checkpoint }, action) => {
         const other = document.querySelectorAll('select')[1];
         const option = select.options[0];
         option.selected = true;
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await tick();
         other.add(option);
         await Promise.resolve();
         other.value = 'D';
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await tick();
         if (action === 'group') {
           const group = document.createElement('optgroup');
           group.append(option);
           select.add(group);
         } else select.add(option);
         await Promise.resolve();
-        rrweb.addCustomEvent('checkpoint', {});
+        checkpoint();
         if (action === 'reselect') option.selected = true;
       }, action);
       const result = await replay();
@@ -259,8 +225,7 @@ describe('multiple select recording and replay', () => {
         shadow: true,
         mask,
       });
-      await page.evaluate(() => {
-        const { select } = window as TestWindow;
+      await fixture.evaluate(({ select }) => {
         const option = new Option('B', 'b', false, true);
         select.add(option);
         select.multiple = true;
@@ -275,12 +240,11 @@ describe('multiple select recording and replay', () => {
 
   it('reconciles defaultSelected before another mode change', async () => {
     await start('<select multiple><option>A</option></select>');
-    await page.evaluate(async () => {
-      const { select, rrweb } = window as TestWindow;
+    await fixture.evaluate(async ({ select, checkpoint }) => {
       select.dispatchEvent(new Event('change'));
       select.options[0].defaultSelected = true;
       await Promise.resolve();
-      rrweb.addCustomEvent('checkpoint', {});
+      checkpoint();
       select.multiple = false;
       select.selectedIndex = -1;
       select.multiple = true;
@@ -290,23 +254,31 @@ describe('multiple select recording and replay', () => {
     expect(result.playback.values).toEqual([]);
   });
 
-  it.each(['duplicate', 'rename'])(
-    'reconciles a %s value after rapid toggles',
+  it.each([
+    { index: 1, rename: false, toggle: true, expected: 'B' },
+    { index: 0, rename: true, toggle: true, expected: 'A' },
+    { index: 1, rename: true, toggle: false, expected: 'B' },
+  ])(
+    'keeps $expected with duplicate values (rename: $rename, rapid toggle: $toggle)',
     async (scenario) => {
       await start(
         '<select><option value="a">A</option><option value="a">B</option></select>',
       );
-      await page.evaluate(async (scenario) => {
-        const { select } = window as TestWindow;
-        select.selectedIndex = scenario === 'duplicate' ? 1 : 0;
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        if (scenario === 'rename') select.options[0].value = 'new';
-        select.multiple = true;
-        select.multiple = false;
-        select.multiple = true;
-      }, scenario);
+      await fixture.evaluate(
+        async ({ select, tick }, { index, rename, toggle }) => {
+          select.selectedIndex = index;
+          await tick();
+          if (rename) select.options[0].value = 'new';
+          select.multiple = true;
+          if (toggle) {
+            select.multiple = false;
+            select.multiple = true;
+          }
+        },
+        scenario,
+      );
       expect((await replay('label')).playback.values).toEqual([
-        scenario === 'duplicate' ? 'B' : 'A',
+        scenario.expected,
       ]);
     },
   );
@@ -315,37 +287,20 @@ describe('multiple select recording and replay', () => {
     await start(
       '<select><option>A</option><option>B<!-- -->C</option></select>',
     );
-    await page.evaluate(async () => {
-      const { select } = window as TestWindow;
+    await fixture.evaluate(async ({ select, tick }) => {
       select.value = 'BC';
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await tick();
       select.multiple = true;
     });
     expect((await replay()).playback.values).toEqual(['BC']);
-  });
-
-  it('corrects a duplicate value after the first match is renamed', async () => {
-    await start(
-      '<select><option value="a">A</option><option value="a">B</option></select>',
-    );
-    await page.evaluate(async () => {
-      const { select } = window as TestWindow;
-      select.selectedIndex = 1;
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      select.options[0].value = 'renamed';
-      select.multiple = true;
-    });
-    expect((await replay('label')).playback.values).toEqual(['B']);
   });
 
   it('reselects a moved option after its new owner becomes multiple', async () => {
     await start(
       '<select><option>D</option><option>E</option></select><select multiple><option>X</option></select>',
     );
-    await page.evaluate(async () => {
-      const { select } = window as TestWindow;
+    await fixture.evaluate(async ({ select, tick }) => {
       const option = document.querySelectorAll('select')[1].options[0];
-      const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
       option.selected = true;
       await tick();
       select.add(option);
@@ -361,11 +316,11 @@ describe('multiple select recording and replay', () => {
 
   it('preserves explicit deselection when defaultSelected changes', async () => {
     await start('<select multiple><option>A</option></select>');
-    await page.evaluate(async () => {
-      const option = (window as TestWindow).select.options[0];
+    await fixture.evaluate(async ({ select, tick }) => {
+      const option = select.options[0];
       option.selected = true;
       option.selected = false;
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await tick();
       option.defaultSelected = true;
     });
     expect((await replay()).playback.values).toEqual([]);
@@ -373,8 +328,8 @@ describe('multiple select recording and replay', () => {
 
   it('omits selected attribute mutations for masked selects', async () => {
     await start('<select multiple><option>A</option></select>', { mask: true });
-    await page.evaluate(() => {
-      (window as TestWindow).select.options[0].defaultSelected = true;
+    await fixture.evaluate(({ select }) => {
+      select.options[0].defaultSelected = true;
     });
     const result = await replay();
     expect(result.inputs).toEqual([]);
@@ -383,13 +338,13 @@ describe('multiple select recording and replay', () => {
 
   it('skips option inputs before insertion into the recorded document', async () => {
     await start('<select multiple></select>');
-    await page.evaluate(async () => {
+    await fixture.evaluate(async ({ select, tick }) => {
       const detached = document.createElement('select');
       detached.multiple = true;
       detached.add(new Option('A'));
       detached.options[0].selected = true;
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      (window as TestWindow).select.add(detached.options[0]);
+      await tick();
+      select.add(detached.options[0]);
     });
     const result = await replay();
     expect(result.inputs).toEqual([]);
@@ -408,10 +363,8 @@ describe('multiple select recording and replay', () => {
         '<select multiple><option>A</option><option>B</option></select>',
         { prime: property !== 'before-mutation' },
       );
-      await page.evaluate(async (property) => {
-        const { select } = window as TestWindow;
+      await fixture.evaluate(async ({ select, tick, checkpoint }, property) => {
         const option = select.options[0];
-        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
         if (property === 'defaultSelected')
           select.dispatchEvent(new Event('change'));
         else option.selected = true;
@@ -425,7 +378,7 @@ describe('multiple select recording and replay', () => {
         await tick();
         document.body.append(select);
         await tick();
-        (window as TestWindow).rrweb.addCustomEvent('checkpoint', {});
+        checkpoint();
         if (property !== 'before-mutation')
           option.selected = property !== 'defaultSelected';
       }, property);
@@ -443,16 +396,14 @@ describe('multiple select recording and replay', () => {
           action === 'move' ? 'multiple' : ''
         }><option>A</option><option>B</option></select>`,
       );
-      await page.evaluate(async (action) => {
-        const { select, rrweb } = window as TestWindow;
-        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+      await fixture.evaluate(async ({ select, tick, checkpoint }, action) => {
         const option = select.options[1];
         if (action === 'move') option.selected = true;
         else select.value = 'B';
         await tick();
         if (action === 'mode change') select.multiple = true;
         await tick();
-        rrweb.addCustomEvent('checkpoint', {});
+        checkpoint();
         if (action === 'move') document.body.append(select);
         await tick();
         select.remove();
@@ -461,7 +412,7 @@ describe('multiple select recording and replay', () => {
         await tick();
         document.body.append(select);
         await tick();
-        rrweb.addCustomEvent('end', {});
+        checkpoint();
       }, action);
       const result = await replay();
       expect(result.checkpoints[0]).toEqual(['B']);
@@ -473,10 +424,8 @@ describe('multiple select recording and replay', () => {
     await start(
       '<div><select multiple><option selected>A</option><option>B</option></select></div><section></section>',
     );
-    await page.evaluate(() => {
-      document
-        .querySelector('section')!
-        .append((window as TestWindow).select.parentElement!);
+    await fixture.evaluate(({ select }) => {
+      document.querySelector('section')!.append(select.parentElement!);
     });
     const result = await replay();
     expect(result.inputs).toEqual([]);
@@ -496,13 +445,14 @@ describe('multiple select recording and replay', () => {
     });
 
     it('records the multiple attribute before the grouped option input', async () => {
-      const [selectId, optionId] = await page.evaluate(() => {
-        const { select, rrweb } = window as TestWindow;
-        const option = select.options[2];
-        select.multiple = true;
-        option.selected = true;
-        return [select, option].map((el) => rrweb.record.mirror.getId(el));
-      });
+      const [selectId, optionId] = await fixture.evaluate(
+        ({ select, idOf }) => {
+          const option = select.options[2];
+          select.multiple = true;
+          option.selected = true;
+          return [select, option].map(idOf);
+        },
+      );
       const { changes } = await replay();
       expect(changes).toMatchObject([
         { id: selectId, text: 'b' },
@@ -511,9 +461,18 @@ describe('multiple select recording and replay', () => {
       ]);
     });
 
+    it('keeps the selected option when multiple precedes a duplicate value rename', async () => {
+      await fixture.evaluate(async ({ select, tick }) => {
+        select.options[0].value = 'b';
+        await tick();
+        select.multiple = true;
+        select.options[0].value = 'a';
+      });
+      expect((await replay('label')).playback.values).toEqual(['B']);
+    });
+
     it('reconciles a value transferred to a different option before enabling multiple', async () => {
-      await page.evaluate(() => {
-        const { select } = window as TestWindow;
+      await fixture.evaluate(({ select }) => {
         select.options[1].value = 'renamed';
         select.options[2].value = 'b';
         select.options[2].selected = true;
@@ -531,8 +490,7 @@ describe('multiple select recording and replay', () => {
       'keeps later option changes during seek ($edit)',
       async ({ edit, expected }) => {
         await setMultiple(true);
-        await page.evaluate((edit) => {
-          const { select } = window as TestWindow;
+        await fixture.evaluate(({ select }, edit) => {
           if (edit === 'rename') select.options[1].value = 'new';
           else if (edit === 'replace')
             select.innerHTML =
@@ -551,8 +509,7 @@ describe('multiple select recording and replay', () => {
     );
 
     it('captures a single option write just before enabling multiple', async () => {
-      await page.evaluate(() => {
-        const { select } = window as TestWindow;
+      await fixture.evaluate(({ select }) => {
         select.options[2].selected = true;
         select.multiple = true;
       });
@@ -560,8 +517,7 @@ describe('multiple select recording and replay', () => {
     });
 
     it('captures deselection of a newly added option across a mode change', async () => {
-      await page.evaluate(() => {
-        const { select } = window as TestWindow;
+      await fixture.evaluate(({ select }) => {
         const option = new Option('D', 'd', false, true);
         select.add(option);
         select.multiple = true;
@@ -573,10 +529,9 @@ describe('multiple select recording and replay', () => {
     it.each(['insert', 'remove'])(
       'keeps an empty selection on %s while enabling multiple',
       async (action) => {
-        await page.evaluate(async (action) => {
-          const { select } = window as TestWindow;
+        await fixture.evaluate(async ({ select, tick }, action) => {
           select.selectedIndex = -1;
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await tick();
           select.multiple = true;
           if (action === 'insert') select.add(new Option('D', 'd'));
           else select.options[2].remove();
@@ -586,8 +541,8 @@ describe('multiple select recording and replay', () => {
     );
 
     it('ignores unrelated additions when enabling multiple', async () => {
-      await page.evaluate(() => {
-        (window as TestWindow).select.multiple = true;
+      await fixture.evaluate(({ select }) => {
+        select.multiple = true;
         document.body.append(document.createElement('div'));
       });
       const { inputs } = await replay();
@@ -597,8 +552,7 @@ describe('multiple select recording and replay', () => {
     it.each(['input', 'change', 'option change', 'insert', 'select', 'option'])(
       'preserves the initial selection when enabling multiple with %s',
       async (action) => {
-        await page.evaluate((action) => {
-          const { select } = window as TestWindow;
+        await fixture.evaluate(({ select }, action) => {
           select.setAttribute('multiple', '');
           if (action === 'insert')
             return select.add(new Option('D', 'd', false, true));
@@ -627,7 +581,7 @@ describe('multiple select recording and replay', () => {
       await setMultiple(true);
       await page.select('select', 'a', 'c');
       await setMultiple(false);
-      return page.evaluate(() => (window as TestWindow).select.value);
+      return fixture.evaluate(({ select }) => select.value);
     }
 
     it.each([false, true])(
@@ -665,21 +619,22 @@ describe('multiple select recording and replay', () => {
     );
 
     it('survives repeated mode changes and seeks through every cycle', async () => {
-      const expected = await page.evaluate(async () => {
-        const { rrweb, select } = window as TestWindow;
-        const states = [];
-        for (const index of [2, 0, 1, 0, 2]) {
-          select.multiple = true;
-          select.options[index].selected = true;
-          await new Promise((resolve) => setTimeout(resolve, 0));
-          select.multiple = false;
-          select.multiple = true;
-          await Promise.resolve();
-          states.push(Array.from(select.selectedOptions, (o) => o.value));
-          rrweb.addCustomEvent('checkpoint', {});
-        }
-        return states;
-      });
+      const expected = await fixture.evaluate(
+        async ({ select, tick, checkpoint }) => {
+          const states = [];
+          for (const index of [2, 0, 1, 0, 2]) {
+            select.multiple = true;
+            select.options[index].selected = true;
+            await tick();
+            select.multiple = false;
+            select.multiple = true;
+            await Promise.resolve();
+            states.push(Array.from(select.selectedOptions, (o) => o.value));
+            checkpoint();
+          }
+          return states;
+        },
+      );
       const result = await replay();
       expect(result.checkpoints).toEqual(expected);
       expect(result.playback.values).toEqual(expected[expected.length - 1]);
@@ -687,85 +642,8 @@ describe('multiple select recording and replay', () => {
   });
 
   async function setMultiple(multiple: boolean) {
-    await page.evaluate((multiple) => {
-      (window as TestWindow).select.multiple = multiple;
+    await fixture.evaluate(({ select }, multiple) => {
+      select.multiple = multiple;
     }, multiple);
-  }
-
-  async function replay(field: 'value' | 'label' = 'value') {
-    const events = await page.evaluate(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      return (window as TestWindow).events;
-    });
-    // Replay in a fresh document so the recorder and its DOM are gone.
-    await page.goto('about:blank');
-    await page.addScriptTag({ path: bundle });
-    // Space events deterministically so a seek can land between synchronous updates.
-    const changes: (attributeMutation | inputData)[] = [];
-    const inputs: [number, boolean, string][] = [];
-    const checkpoints: number[] = [];
-    let transition = events.length - 1;
-    events.forEach((event, i) => {
-      event.timestamp = 1000 + i * 20;
-      if (event.type === EventType.Custom) checkpoints.push(i * 20 + 1);
-      if (event.type !== EventType.IncrementalSnapshot) return;
-      const data = event.data;
-      if (data.source === IncrementalSource.Input) {
-        inputs.push([data.id, data.isChecked, data.text]);
-        changes.push(data);
-      } else if (data.source === IncrementalSource.Mutation) {
-        for (const attr of data.attributes) {
-          if (!('multiple' in attr.attributes)) continue;
-          transition = i;
-          changes.push(attr);
-        }
-      }
-    });
-    const result = await page.evaluate(
-      async ({ events, field, beforeTime, checkpoints }) => {
-        const { Replayer, ReplayerEvents } = (window as TestWindow).rrweb;
-        const replayer = new Replayer(events);
-        const state = () => {
-          const doc = replayer.iframe.contentDocument!;
-          const root = doc.body.firstElementChild?.shadowRoot ?? doc;
-          const select = root.querySelector('select')!;
-          return {
-            multiple: select.multiple,
-            values: Array.from(select.selectedOptions, (o) => o[field]),
-          };
-        };
-        await new Promise<void>((resolve) => {
-          replayer.on(ReplayerEvents.Finish, () => resolve());
-          replayer.play();
-        });
-        const playback = state();
-        replayer.pause(0);
-        let flushes = 0;
-        replayer.on(ReplayerEvents.Flush, () => flushes++);
-        replayer.pause(replayer.getMetaData().totalTime + 1);
-        const seekFlushes = flushes;
-        const seek = state();
-        replayer.pause(beforeTime);
-        const before = state();
-        const states = checkpoints.reverse().map((time) => {
-          replayer.pause(time);
-          return state().values;
-        });
-        replayer.pause(replayer.getMetaData().totalTime + 1);
-        return {
-          forwardSeek: state(),
-          playback,
-          seek,
-          before,
-          seekFlushes,
-          checkpoints: states.reverse(),
-        };
-      },
-      { events, field, beforeTime: transition * 20 - 1, checkpoints },
-    );
-    expect(result.seek).toEqual(result.playback);
-    expect(result.forwardSeek).toEqual(result.playback);
-    expect(result.seekFlushes).toBe(1);
-    return { ...result, changes, inputs };
   }
 });

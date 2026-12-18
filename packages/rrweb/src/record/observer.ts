@@ -104,12 +104,12 @@ export function initMutationObserver(
     childList: true,
     subtree: true,
   });
-  options.inputRecorder?.flushMutations.set(rootEl, () => {
+  options.inputRecorder.flushMutations.set(rootEl, () => {
     const records = observer.takeRecords();
     if (records.length) mutationBuffer.processMutations(records);
   });
   const stop = () => {
-    options.inputRecorder?.flushMutations.delete(rootEl);
+    options.inputRecorder.flushMutations.delete(rootEl);
     observer.disconnect();
     mutationBuffers.delete(mutationBuffer);
     releaseObserverConstructor();

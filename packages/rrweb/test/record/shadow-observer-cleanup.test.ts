@@ -75,6 +75,7 @@ describe('Shadow observer lifecycle (regression)', () => {
       mutationCb,
       scrollCb: vi.fn(),
       bypassOptions: {
+        inputRecorder: { flushMutations: new WeakMap() },
         blockClass: 'rr-block',
         blockSelector: null,
         unblockSelector: null,

@@ -533,6 +533,13 @@ export default class MutationBuffer {
           return;
         }
 
+        // A seek can resolve the single value before a same-batch rename.
+        // Reconcile by option ID even if the final value still matches.
+        if (attributeName === 'value' && tagNameLower === 'option') {
+          const select = target.closest('select');
+          if (select?.multiple) this.inputRecorder.invalidateInput(select);
+        }
+
         let item = this.attributeMap.get(m.target);
         if (
           tagNameLower === 'iframe' &&
