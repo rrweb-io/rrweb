@@ -167,22 +167,11 @@ export class RRElement extends BaseRRElement {
 
 export class RRSelectElement extends RRElement {
   optionInputs = new Map<number, inputData>();
-  collapsedSelections: Map<number, inputData>[] = [];
 
   override setInput(data: inputData) {
-    // Assigning select.value replaces all previous option selections.
-    this.collapsedSelections.length = 0;
+    // A later select.value replaces any earlier per-option changes.
     this.optionInputs.clear();
     this.inputData = data;
-  }
-
-  override removeAttribute(name: string) {
-    if (name === 'multiple' && this.getAttribute(name) !== null) {
-      // The browser collapses the current selection when multiple is removed.
-      this.collapsedSelections.push(this.optionInputs);
-      this.optionInputs = new Map();
-    }
-    super.removeAttribute(name);
   }
 }
 

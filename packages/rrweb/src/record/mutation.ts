@@ -31,7 +31,12 @@ import {
   closestElementOfNode,
 } from '../utils';
 import dom from '@rrweb/utils';
-import { lastInputValueMap } from './input-value';
+
+// The input observer is shared by the document and its shadow roots.
+export const selectObservers = new WeakMap<
+  Document,
+  (select: HTMLSelectElement) => void
+>();
 
 const moveKey = (id: number, parentId: number) => `${id}@${parentId}`;
 
@@ -355,6 +360,7 @@ export default class MutationBuffer {
       }
     }
 
+    let changedSelects: HTMLSelectElement[] | undefined;
     const payload = {
       texts: this.texts
         .map((text) => {
@@ -376,6 +382,13 @@ export default class MutationBuffer {
       attributes: this.attributes
         .map((attribute) => {
           const { attributes } = attribute;
+          // Removing multiple can change the selection without firing input.
+          if (
+            attributes.multiple === null &&
+            attribute.node.nodeName === 'SELECT'
+          ) {
+            (changedSelects ??= []).push(attribute.node as HTMLSelectElement);
+          }
           if (typeof attributes.style === 'string') {
             const diffAsStr = JSON.stringify(attribute.styleDiff);
             const unchangedAsStr = JSON.stringify(attribute._unchangedStyles);
@@ -426,6 +439,13 @@ export default class MutationBuffer {
     this.movedMap = {};
 
     this.mutationCb(payload);
+    if (changedSelects) {
+      const recordSelection = selectObservers.get(this.doc);
+      for (const select of changedSelects) {
+        if (this.mirror.has(this.mirror.getId(select)))
+          recordSelection?.(select);
+      }
+    }
   };
 
   private genTextAreaValueMutation = (textarea: HTMLTextAreaElement) => {
@@ -506,19 +526,6 @@ export default class MutationBuffer {
           value === m.oldValue
         ) {
           return;
-        }
-
-        // Removing multiple can deselect options without emitting input.
-        // Do not deduplicate against those stale selections on the next toggle.
-        if (
-          tagNameLower === 'select' &&
-          attributeName === 'multiple' &&
-          value === null
-        ) {
-          const options = (target as HTMLSelectElement).options;
-          for (let i = 0; i < options.length; i++) {
-            lastInputValueMap.delete(options[i]);
-          }
         }
 
         let item = this.attributeMap.get(m.target);

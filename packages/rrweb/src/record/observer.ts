@@ -1,4 +1,3 @@
-import { lastInputValueMap } from './input-value';
 import {
   type MaskInputOptions,
   maskInputValue,
@@ -51,7 +50,7 @@ import type {
   selectionCallback,
   customElementCallback,
 } from '@rrweb/types';
-import MutationBuffer from './mutation';
+import MutationBuffer, { selectObservers } from './mutation';
 import { callbackWrapper } from './error-handler';
 import dom, { mutationObserverCtor } from '@rrweb/utils';
 
@@ -405,6 +404,30 @@ function initInputObserver({
   sampling,
   userTriggeredOnInput,
 }: observerParam): listenerHandler {
+  const lastInputValueMap = new WeakMap<EventTarget, inputValue>();
+
+  function recordOptions(
+    select: HTMLSelectElement,
+    userTriggered = false,
+    option?: HTMLOptionElement,
+  ) {
+    lastInputValueMap.delete(select);
+    // Even without a value, the option ID reveals the selection.
+    if (maskInputOptions.select || shouldIgnore(select)) return;
+    const options = option ? [option] : select.options;
+    for (let i = 0; i < options.length; i++) {
+      const item = options[i];
+      if (shouldIgnore(item)) continue;
+      cbWithDedup(item, {
+        text: '',
+        isChecked: item.selected,
+        ...(userTriggeredOnInput && { userTriggered }),
+      });
+      // A later single-select edit can change this option without its own event.
+      if (!select.multiple) lastInputValueMap.delete(item);
+    }
+  }
+
   function shouldIgnore(element: HTMLElement) {
     return (
       isBlocked(element, blockClass, blockSelector, true) ||
@@ -414,45 +437,21 @@ function initInputObserver({
   }
 
   function eventHandler(event: Event) {
-    let target = getEventTarget(event) as HTMLElement | null;
+    const target = getEventTarget(event) as HTMLElement | null;
     const userTriggered = event.isTrusted;
-    const option =
-      target?.tagName === 'OPTION' ? (target as HTMLOptionElement) : null;
-    if (option) {
-      const select = option.closest('select');
-      if (!select?.multiple) return;
-      target = select;
-    }
     const tagName = target?.tagName;
-    if (
-      !target ||
-      !tagName ||
-      INPUT_TAGS.indexOf(tagName) < 0 ||
-      shouldIgnore(target)
-    ) {
+    if (!target || !tagName) return;
+    if (tagName === 'OPTION') {
+      const select = target.closest('select');
+      if (select?.multiple)
+        recordOptions(select, userTriggered, target as HTMLOptionElement);
       return;
     }
-
     if (tagName === 'SELECT' && (target as HTMLSelectElement).multiple) {
-      // The last single value no longer describes the selection.
-      lastInputValueMap.delete(target);
-      // Even without a value, the option ID reveals the selection.
-      if (maskInputOptions.select) return;
-
-      // A setter identifies the changed option. Native input and change
-      // events only identify the select, so compare all of its options.
-      const options = option ? [option] : (target as HTMLSelectElement).options;
-      for (let i = 0; i < options.length; i++) {
-        const item = options[i];
-        if (shouldIgnore(item)) continue;
-        cbWithDedup(item, {
-          text: '',
-          isChecked: item.selected,
-          ...(userTriggeredOnInput && { userTriggered }),
-        });
-      }
+      recordOptions(target as HTMLSelectElement, userTriggered);
       return;
     }
+    if (INPUT_TAGS.indexOf(tagName) < 0 || shouldIgnore(target)) return;
     let text = (target as HTMLInputElement).value;
     let isChecked = false;
     const type: Lowercase<string> = getInputType(target) || '';
@@ -556,7 +555,9 @@ function initInputObserver({
       ),
     );
   }
+  selectObservers.set(doc, recordOptions);
   return callbackWrapper(() => {
+    selectObservers.delete(doc);
     handlers.forEach((h) => h());
   });
 }
