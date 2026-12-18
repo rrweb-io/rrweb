@@ -416,6 +416,8 @@ function extractOrigin(url: string): string {
 }
 
 // CSS normalizes CR and FF to LF before tokenization. NBSP is part of the URL.
+// Require a nonempty unquoted path without unescaped whitespace so the padding
+// on either side cannot backtrack over the same spaces in an unterminated url().
 const URL_IN_CSS_REF =
   /url\([ \t\n\r\f]*(?:(')([^']*)'|(")(.*?)"|((?:\\.|[^\\()"'\t\n\r\f ])+))[ \t\n\r\f]*\)/g;
 const URL_PROTOCOL_MATCH = /^(?:[a-z+]+:)?\/\//i;
