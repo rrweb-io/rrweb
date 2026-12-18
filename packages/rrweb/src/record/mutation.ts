@@ -44,6 +44,7 @@ const moveKey = (id: number, parentId: number) => `${id}@${parentId}`;
  * controls behaviour of a MutationObserver
  */
 export default class MutationBuffer {
+  private changedSelects?: Set<HTMLSelectElement>;
   private frozen = false;
   private locked = false;
 
@@ -360,7 +361,6 @@ export default class MutationBuffer {
       }
     }
 
-    let changedSelects: HTMLSelectElement[] | undefined;
     const payload = {
       texts: this.texts
         .map((text) => {
@@ -382,13 +382,6 @@ export default class MutationBuffer {
       attributes: this.attributes
         .map((attribute) => {
           const { attributes } = attribute;
-          // Removing multiple can change the selection without firing input.
-          if (
-            attributes.multiple === null &&
-            attribute.node.nodeName === 'SELECT'
-          ) {
-            (changedSelects ??= []).push(attribute.node as HTMLSelectElement);
-          }
           if (typeof attributes.style === 'string') {
             const diffAsStr = JSON.stringify(attribute.styleDiff);
             const unchangedAsStr = JSON.stringify(attribute._unchangedStyles);
@@ -417,6 +410,8 @@ export default class MutationBuffer {
       removes: this.removes,
       adds,
     };
+    const changedSelects = this.changedSelects;
+    this.changedSelects = undefined;
     // payload may be empty if the mutations happened in some blocked elements
     if (
       !payload.texts.length &&
@@ -520,6 +515,15 @@ export default class MutationBuffer {
             value,
             maskInputFn: this.maskInputFn,
           });
+        }
+        // Removing multiple can silently deselect options. A same-turn
+        // re-add hides the removal from getAttribute, but not from oldValue.
+        if (
+          attributeName === 'multiple' &&
+          tagNameLower === 'select' &&
+          m.oldValue !== null
+        ) {
+          (this.changedSelects ??= new Set()).add(target as HTMLSelectElement);
         }
         if (
           isBlocked(m.target, this.blockClass, this.blockSelector, false) ||

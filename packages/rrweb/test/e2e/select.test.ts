@@ -165,6 +165,64 @@ describe('multiple select recording and replay', () => {
     );
   });
 
+  it.each([false, true])(
+    'preserves silent deselection when multiple is removed and restored in one turn (shadow: %s)',
+    async (shadow) => {
+      await start(
+        `<select multiple>
+          <optgroup label="Group">
+            <option selected value="same">A</option>
+            <option selected value="same">B</option>
+          </optgroup>
+          <option selected>C</option>
+        </select>`,
+        { shadow },
+      );
+      const expected = await page.evaluate(() => {
+        const root = document.body.firstElementChild?.shadowRoot ?? document;
+        const select = root.querySelector('select')!;
+        select.removeAttribute('multiple');
+        select.setAttribute('multiple', '');
+        return Array.from(select.selectedOptions, (o) => o.label);
+      });
+      expect(expected).toHaveLength(1);
+      const result = await replay('label');
+      expect(result.playback).toEqual({ multiple: true, values: expected });
+      expect(result.seek).toEqual(result.playback);
+    },
+  );
+
+  it('captures the browser fallback when an empty multiple select is toggled twice', async () => {
+    await start(
+      '<select multiple><option disabled>A</option><option>B</option></select>',
+    );
+    const values = await page.evaluate(() => {
+      const select = document.querySelector('select')!;
+      select.multiple = false;
+      select.multiple = true;
+      return Array.from(select.selectedOptions, (option) => option.value);
+    });
+    const result = await replay();
+    expect(result.playback).toEqual({ multiple: true, values });
+    expect(result.seek).toEqual(result.playback);
+  });
+
+  it('does not expose masked choices during rapid mode changes', async () => {
+    await start(
+      '<select multiple><option selected>A</option><option selected>B</option></select>',
+      { mask: true },
+    );
+    await page.evaluate(() => {
+      const select = document.querySelector('select')!;
+      select.multiple = false;
+      select.multiple = true;
+      select.options[1].selected = true;
+      select.multiple = false;
+      select.multiple = true;
+    });
+    expect((await replay()).inputs).toEqual([]);
+  });
+
   describe('switching modes', () => {
     beforeEach(async () => {
       await start(`<select>
@@ -277,6 +335,29 @@ describe('multiple select recording and replay', () => {
       expect(result.seek).toEqual(expected);
     });
 
+    it('survives repeated mode changes and seeks through every cycle', async () => {
+      const expected = await page.evaluate(async () => {
+        const { rrweb } = window as TestWindow;
+        const select = document.querySelector('select')!;
+        const states = [];
+        for (const index of [2, 0, 1, 0, 2]) {
+          select.multiple = true;
+          select.options[index].selected = true;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          select.multiple = false;
+          select.multiple = true;
+          await Promise.resolve();
+          states.push(Array.from(select.selectedOptions, (o) => o.value));
+          rrweb.addCustomEvent('checkpoint', {});
+        }
+        return states;
+      });
+      const result = await replay();
+      expect(result.checkpoints).toEqual(expected);
+      expect(result.playback.values).toEqual(expected[expected.length - 1]);
+      expect(result.seek).toEqual(result.playback);
+    });
+
     it('records a previous option again after a single-select edit', async () => {
       await setMultiple(true);
       await page.select('select', 'a', 'c');
@@ -352,7 +433,14 @@ describe('multiple select recording and replay', () => {
         replayer.pause(
           (transition < 0 ? events.length - 1 : transition) * 20 - 1,
         );
-        return { playback, seek, before: state(), seekFlushes, inputs };
+        const before = state();
+        const checkpoints = [];
+        for (let i = events.length - 1; i >= 0; i--) {
+          if (events[i].type !== EventType.Custom) continue;
+          replayer.pause(i * 20 + 1);
+          checkpoints.unshift(state().values);
+        }
+        return { playback, seek, before, seekFlushes, inputs, checkpoints };
       },
       events,
       field,
