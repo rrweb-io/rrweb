@@ -18,6 +18,10 @@ import rebuild, {
   rebuildIntoSandboxedIframe,
 } from './rebuild';
 export * from './types';
+export {
+  createCssRewriteCache,
+  type CssRewriteCache,
+} from './css-rewrite-cache';
 // Legacy broad export kept for compatibility. New internal imports should
 // prefer snapshot-utils.ts / rebuild-utils.ts domain entrypoints.
 export * from './utils';

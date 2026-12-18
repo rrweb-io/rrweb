@@ -1,5 +1,6 @@
 import type {
   Mirror,
+  CssRewriteCache,
   MaskInputOptions,
   SlimDOMOptions,
   MaskInputFn,
@@ -199,6 +200,7 @@ export type playerConfig = {
       };
   unpackFn?: UnpackFn;
   useVirtualDom: boolean;
+  cssRewriteCache?: CssRewriteCache;
   logger: {
     log: (...args: Parameters<typeof console.log>) => void;
     warn: (...args: Parameters<typeof console.warn>) => void;
