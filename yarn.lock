@@ -5593,6 +5593,11 @@ get-uri@^6.0.1:
     debug "^4.3.4"
     fs-extra "^11.2.0"
 
+git-format-staged@4.0.2:
+  version "4.0.2"
+  resolved "https://registry.yarnpkg.com/git-format-staged/-/git-format-staged-4.0.2.tgz#4007f4fd75e3abfa2ae2d1f129398149fbc10260"
+  integrity sha512-0fHxU5ZyxeCrTL+8BWugZKxqqS2Ba6OGCdyTeZW7kQJVuLbmxWJ2eNGZTjPxVQ8FGovBZsXZCmPRD2VSOWE82g==
+
 glob-parent@^5.1.2, glob-parent@~5.1.2:
   version "5.1.2"
   resolved "https://registry.yarnpkg.com/glob-parent/-/glob-parent-5.1.2.tgz#869832c58034fe68a4093c17dc15e8340d8401c4"
