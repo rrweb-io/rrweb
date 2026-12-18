@@ -1,5 +1,11 @@
 # @rrweb/rrweb-plugin-network-record
 
+## 2.4.0
+
+### Patch Changes
+
+- [#2033](https://github.com/rrweb-io/rrweb/pull/2033) [`e3b61c0`](https://github.com/rrweb-io/rrweb/commit/e3b61c0ca87610862bae108288c3adecd9f46d23) Thanks [@Xnadir](https://github.com/Xnadir)! - Record each request's `startTime` and `endTime` at the sub-millisecond precision the browser reports, instead of rounding them to whole milliseconds, so `endTime - startTime` matches `duration`
+
 ## 2.3.1
 
 ## 2.3.0

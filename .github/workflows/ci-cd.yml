@@ -36,6 +36,15 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: true
 
+      - name: Test release scripts
+        run: node --test .github/scripts/*.test.cjs
+
+      - name: Check rrweb wrapper changesets
+        if: github.event_name == 'pull_request'
+        run: yarn changeset:sync --check --since "refs/remotes/origin/$BASE_BRANCH"
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+
       - name: Build Project
         run: NODE_OPTIONS='--max-old-space-size=4096' yarn build:all
 

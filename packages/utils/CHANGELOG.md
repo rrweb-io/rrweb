@@ -1,5 +1,11 @@
 # @rrweb/utils
 
+## 2.4.0
+
+### Patch Changes
+
+- [#1770](https://github.com/rrweb-io/rrweb/pull/1770) [`15f2a02`](https://github.com/rrweb-io/rrweb/commit/15f2a02c452ad121570e6624d70e983bc21a6155) Thanks [@heathdutton](https://github.com/heathdutton)! - Remove the temporary iframe used by `getUntaintedPrototype` when it bails out early or throws, so it no longer leaks into the page
+
 ## 2.3.1
 
 ## 2.3.0

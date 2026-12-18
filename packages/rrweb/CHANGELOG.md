@@ -1,5 +1,29 @@
 # rrweb
 
+## 2.4.0
+
+### Patch Changes
+
+- [#2002](https://github.com/rrweb-io/rrweb/pull/2002) [`b03cd72`](https://github.com/rrweb-io/rrweb/commit/b03cd728d6cd7b46a28ad7ab2ddaf9812598dbab) Thanks [@noatudor](https://github.com/noatudor)! - fix(replay): do not modify the removals list in mutation events when applying the event. Fixes a bug when separate skipping/seeking actions may need to apply just this mutation, or multiple mutations at once. Both are now idempotent.
+
+- [#1987](https://github.com/rrweb-io/rrweb/pull/1987) [`0aed888`](https://github.com/rrweb-io/rrweb/commit/0aed888e9dbcfdce445f3e308ab439cf8824774d) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Fix a recorder memory leak in `StyleSheetMirror`. Its strong `id → CSSStyleSheet` map pinned every adopted (constructable) stylesheet for the whole recording session, even after the host left the DOM. That reverse lookup is only used by the replayer, so it now lives as a plain `Map` local to the replayer, and the record-side mirror keeps only the `CSSStyleSheet → id` `WeakMap`, which releases stylesheets automatically.
+
+- [#2024](https://github.com/rrweb-io/rrweb/pull/2024) [`d9a4af9`](https://github.com/rrweb-io/rrweb/commit/d9a4af90496ac6f3f80f39068ac7bb41d2581873) Thanks [@LuggaPugga](https://github.com/LuggaPugga)! - Stop bundling rrdom into the recorder by duck-typing RRNodes in `hasShadowRoot` instead of using `instanceof BaseRRNode`. Shrinks the recorder by about 1 KB minified.
+
+- [#2046](https://github.com/rrweb-io/rrweb/pull/2046) [`2c98c6a`](https://github.com/rrweb-io/rrweb/commit/2c98c6ac6257027729b80ed7e268bf29d1ded183) Thanks [@roggernaut](https://github.com/roggernaut)! - Set `text-size-adjust: 100%` on replayed pages so mobile browsers preserve the recorded text layout. Later unlayered `html` rules can override this default.
+
+- [#2027](https://github.com/rrweb-io/rrweb/pull/2027) [`ccaf702`](https://github.com/rrweb-io/rrweb/commit/ccaf7025eb2bfda9dfac6a64e0e429bdc629ddae) Thanks [@UnsanitizedUser](https://github.com/UnsanitizedUser)! - Fix mutation style diffing under a strict Content Security Policy (`style-src-attr 'none'`): using CSSOM (`elem.style.cssText`) instead of `setAttribute('style')` works around it. The previous `unattachedDoc` workaround from [#846](https://github.com/rrweb-io/rrweb/issues/846) no longer works so remove it. Fixes newer regression reports in [#816](https://github.com/rrweb-io/rrweb/issues/816)
+
+- [#2004](https://github.com/rrweb-io/rrweb/pull/2004) [`5acaf52`](https://github.com/rrweb-io/rrweb/commit/5acaf528d454d91019c96fc95284b74463010939) Thanks [@adityareddy-dev](https://github.com/adityareddy-dev)! - Keep autocomplete disabled on replayed inputs and textareas after attribute changes or removal.
+
+- [#1770](https://github.com/rrweb-io/rrweb/pull/1770) [`15f2a02`](https://github.com/rrweb-io/rrweb/commit/15f2a02c452ad121570e6624d70e983bc21a6155) Thanks [@heathdutton](https://github.com/heathdutton)! - Remove the temporary iframe used by `getUntaintedPrototype` when it bails out early or throws, so it no longer leaks into the page
+
+- Updated dependencies [[`cec2643`](https://github.com/rrweb-io/rrweb/commit/cec2643a89b7a319f3c0456f084199e06492ca3b), [`15f2a02`](https://github.com/rrweb-io/rrweb/commit/15f2a02c452ad121570e6624d70e983bc21a6155)]:
+  - rrweb-snapshot@2.4.0
+  - @rrweb/utils@2.4.0
+  - rrdom@2.4.0
+  - @rrweb/types@2.4.0
+
 ## 2.3.1
 
 ### Patch Changes

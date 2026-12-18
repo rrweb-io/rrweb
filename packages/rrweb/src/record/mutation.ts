@@ -94,8 +94,6 @@ export default class MutationBuffer {
   private shadowDomManager: observerParam['shadowDomManager'];
   private processedNodeManager: observerParam['processedNodeManager'];
 
-  private unattachedDoc: HTMLDocument;
-
   public init(options: MutationBufferParam) {
     (
       [
@@ -553,19 +551,9 @@ export default class MutationBuffer {
             value,
           );
           if (attributeName === 'style') {
-            if (!this.unattachedDoc) {
-              try {
-                // avoid upsetting original document from a Content Security point of view
-                this.unattachedDoc =
-                  document.implementation.createHTMLDocument();
-              } catch (e) {
-                // fallback to more direct method
-                this.unattachedDoc = this.doc;
-              }
-            }
-            const old = this.unattachedDoc.createElement('span');
+            const old = this.doc.createElement('span');
             if (m.oldValue) {
-              old.setAttribute('style', m.oldValue);
+              old.style.cssText = m.oldValue;
             }
             for (const pname of Array.from(target.style)) {
               const newValue = target.style.getPropertyValue(pname);
