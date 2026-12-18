@@ -73,7 +73,11 @@ export function verifyCapture(
 }
 
 export type CaptureClient = {
-  start(options: { includePii: false; maskAllInputs: true }): Promise<void>;
+  start(options: {
+    includePii: false;
+    maskAllInputs: true;
+    jsEntrypoint: 'cli';
+  }): Promise<void>;
   getRecordingId(): Promise<string | undefined>;
   complete(payload: {
     runId: string;
@@ -97,7 +101,11 @@ export async function captureTest(input: {
     .parse(input.source);
   let completed = false;
   try {
-    await input.client.start({ includePii: false, maskAllInputs: true });
+    await input.client.start({
+      includePii: false,
+      maskAllInputs: true,
+      jsEntrypoint: 'cli',
+    });
     await input.test();
     const recordingId = await input.client.getRecordingId();
     if (!recordingId) throw new Error('Capture recording ID unavailable');
