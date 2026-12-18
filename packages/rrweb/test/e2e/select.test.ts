@@ -216,6 +216,71 @@ describe('multiple select recording and replay', () => {
     expect((await replay()).inputs).toEqual([]);
   });
 
+  it.each([false, true])(
+    'forgets stale option inputs after a round trip through another select (reselect: %s)',
+    async (reselect) => {
+      await start(
+        '<select multiple><option>C</option></select><select><option>D</option></select>',
+      );
+      await page.evaluate(async (reselect) => {
+        const { select, rrweb } = window as TestWindow;
+        const other = document.querySelectorAll('select')[1];
+        const option = select.options[0];
+        option.selected = true;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        other.add(option);
+        await Promise.resolve();
+        other.value = 'D';
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        select.add(option);
+        await Promise.resolve();
+        rrweb.addCustomEvent('checkpoint', {});
+        if (reselect) option.selected = true;
+      }, reselect);
+      const result = await replay();
+      expect(result.checkpoints).toEqual([[]]);
+      expect(result.playback.values).toEqual(reselect ? ['C'] : []);
+    },
+  );
+
+  it.each([false, true])(
+    'handles a transient inserted selection in shadow DOM (masked: %s)',
+    async (mask) => {
+      await start('<select><option>A</option></select>', {
+        shadow: true,
+        mask,
+      });
+      await page.evaluate(() => {
+        const { select } = window as TestWindow;
+        const option = new Option('B', 'b', false, true);
+        select.add(option);
+        select.multiple = true;
+        option.selected = false;
+        option.defaultSelected = true;
+      });
+      const result = await replay();
+      if (mask) expect(result.inputs).toEqual([]);
+      else expect(result.playback.values).toEqual([]);
+    },
+  );
+
+  it('reconciles defaultSelected before another mode change', async () => {
+    await start('<select multiple><option>A</option></select>');
+    await page.evaluate(async () => {
+      const { select, rrweb } = window as TestWindow;
+      select.dispatchEvent(new Event('change'));
+      select.options[0].defaultSelected = true;
+      await Promise.resolve();
+      rrweb.addCustomEvent('checkpoint', {});
+      select.multiple = false;
+      select.selectedIndex = -1;
+      select.multiple = true;
+    });
+    const result = await replay();
+    expect(result.checkpoints).toEqual([['A']]);
+    expect(result.playback.values).toEqual([]);
+  });
+
   describe('switching modes', () => {
     beforeEach(async () => {
       await start(`<select>
@@ -243,6 +308,41 @@ describe('multiple select recording and replay', () => {
         { id: optionId, isChecked: true },
       ]);
     });
+
+    it('captures a single option write just before enabling multiple', async () => {
+      await page.evaluate(() => {
+        const { select } = window as TestWindow;
+        select.options[2].selected = true;
+        select.multiple = true;
+      });
+      expect((await replay()).playback.values).toEqual(['c']);
+    });
+
+    it('captures deselection of a newly added option across a mode change', async () => {
+      await page.evaluate(() => {
+        const { select } = window as TestWindow;
+        const option = new Option('D', 'd', false, true);
+        select.add(option);
+        select.multiple = true;
+        option.selected = false;
+      });
+      expect((await replay()).playback.values).toEqual([]);
+    });
+
+    it.each(['insert', 'remove'])(
+      'keeps an empty selection on %s while enabling multiple',
+      async (action) => {
+        await page.evaluate(async (action) => {
+          const { select } = window as TestWindow;
+          select.selectedIndex = -1;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          select.multiple = true;
+          if (action === 'insert') select.add(new Option('D', 'd'));
+          else select.options[2].remove();
+        }, action);
+        expect((await replay()).playback.values).toEqual([]);
+      },
+    );
 
     it('ignores unrelated additions when enabling multiple', async () => {
       await page.evaluate(() => {

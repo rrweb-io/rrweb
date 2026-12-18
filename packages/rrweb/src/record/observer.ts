@@ -412,7 +412,32 @@ export function createInputRecorder({
 }: InputRecorderOptions) {
   const flushMutations = new WeakMap<Node, () => void>();
   const emit = callbackWrapper(inputCb);
-  const lastInputValueMap = new WeakMap<EventTarget, inputValue>();
+  const lastInputValueMap = new WeakMap<
+    Element,
+    inputValue & { selectedOptionId?: number }
+  >();
+
+  function recordModeChange(select: HTMLSelectElement, addedIds: Set<number>) {
+    // Setter hooks run later. A single-select write before enabling multiple
+    // may already have deselected the last recorded option.
+    const previous = lastInputValueMap.get(select)?.selectedOptionId;
+    if (select.multiple && previous !== undefined && previous !== -1) {
+      // Replay inserts options before applying multiple. Reconcile if a
+      // selected addition could have cleared the previous selection.
+      const selected = select.selectedOptions;
+      let preserved = false;
+      for (let i = 0; i < selected.length; i++) {
+        const id = mirror.getId(selected[i]);
+        if (addedIds.has(id)) return recordOptions(select);
+        if (id === previous) preserved = true;
+      }
+      if (preserved) {
+        lastInputValueMap.delete(select);
+        return;
+      }
+    }
+    recordOptions(select);
+  }
 
   function recordOptions(
     select: HTMLSelectElement,
@@ -514,18 +539,26 @@ export function createInputRecorder({
         });
     }
   }
-  function cbWithDedup(target: EventTarget, v: inputValue) {
+  function cbWithDedup(target: Element, v: inputValue) {
     const lastInputValue = lastInputValueMap.get(target);
     if (
       !lastInputValue ||
       lastInputValue.text !== v.text ||
       lastInputValue.isChecked !== v.isChecked
     ) {
-      lastInputValueMap.set(target, v);
-      emit({ ...v, id: mirror.getId(target as Node) });
+      if (target.tagName === 'SELECT') {
+        const select = target as HTMLSelectElement;
+        lastInputValueMap.set(target, {
+          ...v,
+          selectedOptionId: mirror.getId(select.selectedOptions[0]),
+        });
+      } else {
+        lastInputValueMap.set(target, v);
+      }
+      emit({ ...v, id: mirror.getId(target) });
     }
   }
-  return { recordInput, recordOptions, flushMutations };
+  return { recordInput, recordModeChange, flushMutations };
 }
 
 function initInputObserver({

@@ -38,7 +38,8 @@ const moveKey = (id: number, parentId: number) => `${id}@${parentId}`;
  * controls behaviour of a MutationObserver
  */
 export default class MutationBuffer {
-  private changedSelects?: Map<HTMLSelectElement, boolean>;
+  private changedSelects?: Set<HTMLSelectElement>;
+  private changedOptions?: Set<HTMLOptionElement>;
   private frozen = false;
   private locked = false;
 
@@ -408,6 +409,8 @@ export default class MutationBuffer {
     };
     const changedSelects = this.changedSelects;
     this.changedSelects = undefined;
+    const changedOptions = this.changedOptions;
+    this.changedOptions = undefined;
     // payload may be empty if the mutations happened in some blocked elements
     if (
       !payload.texts.length &&
@@ -430,21 +433,14 @@ export default class MutationBuffer {
     this.movedMap = {};
 
     this.mutationCb(payload);
-    if (changedSelects) {
-      for (const [select, wasMultiple] of changedSelects) {
-        if (!this.mirror.has(this.mirror.getId(select))) continue;
-        // Replay inserts new options before enabling multiple. Only a
-        // selected addition to this control can clear its previous value.
-        if (
-          wasMultiple ||
-          (addedIds.size &&
-            Array.from(select.selectedOptions).some((option) =>
-              addedIds.has(this.mirror.getId(option)),
-            ))
-        )
-          this.inputRecorder.recordOptions(select);
-      }
-    }
+    changedSelects?.forEach((select) => {
+      if (this.mirror.has(this.mirror.getId(select)))
+        this.inputRecorder.recordModeChange(select, addedIds);
+    });
+    changedOptions?.forEach((option) => {
+      if (this.mirror.has(this.mirror.getId(option)))
+        this.inputRecorder.recordInput(option);
+    });
   };
 
   private genTextAreaValueMutation = (textarea: HTMLTextAreaElement) => {
@@ -520,12 +516,11 @@ export default class MutationBuffer {
             maskInputFn: this.maskInputFn,
           });
         }
-        // Remember even an intermediate removal, since getAttribute only
-        // reflects the final mode when multiple is restored in the same turn.
+        // Even an intermediate change can silently alter the selection.
         if (attributeName === 'multiple' && tagNameLower === 'select') {
-          const select = target as HTMLSelectElement;
-          const changes = (this.changedSelects ??= new Map());
-          if (!changes.get(select)) changes.set(select, m.oldValue !== null);
+          (this.changedSelects ??= new Set()).add(target as HTMLSelectElement);
+        } else if (attributeName === 'selected' && tagNameLower === 'option') {
+          (this.changedOptions ??= new Set()).add(target as HTMLOptionElement);
         }
         if (
           isBlocked(m.target, this.blockClass, this.blockSelector, false) ||
@@ -703,6 +698,9 @@ export default class MutationBuffer {
         return;
       }
       this.movedSet.add(n);
+      // Reconcile a reused option ID with its new state, including on seek.
+      if (n.nodeName === 'OPTION')
+        (this.changedOptions ??= new Set()).add(n as HTMLOptionElement);
       let targetId: number | null = null;
       if (target && this.mirror.hasNode(target)) {
         targetId = this.mirror.getId(target);

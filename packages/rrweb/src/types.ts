@@ -97,7 +97,10 @@ export type InputRecorderOptions = {
 export type observerParam = {
   inputRecorder: {
     recordInput: (target: HTMLElement | null, event?: Event) => void;
-    recordOptions: (select: HTMLSelectElement) => void;
+    recordModeChange: (
+      select: HTMLSelectElement,
+      addedIds: Set<number>,
+    ) => void;
     flushMutations: WeakMap<Node, () => void>;
   };
   mutationCb: mutationCallBack;
