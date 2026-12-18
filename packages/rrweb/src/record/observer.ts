@@ -410,9 +410,10 @@ function initInputObserver({
     const userTriggered = event.isTrusted;
     if (target?.tagName === 'OPTION') {
       const select = target.closest('select');
-      // An input event stores one value. Replaying it on a multiple select
-      // would clear its other selected options.
-      if (select?.multiple) return;
+      if (select?.multiple) {
+        // TODO: Support multiple selections in the replayer.
+        return;
+      }
       target = select;
     }
     const tagName = target?.tagName;
