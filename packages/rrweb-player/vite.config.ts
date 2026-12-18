@@ -18,20 +18,43 @@ const plainScopeClasses = {
   },
 };
 
-const baseConfig = config(
-  path.resolve(__dirname, 'src/main.ts'),
-  'rrwebPlayer',
-  {
+export default defineConfig((env) => {
+  const core = env.mode === 'core';
+  const source = (name: string) => path.resolve(__dirname, 'src', name);
+  const entry = core
+    ? {
+        'rrweb-player-core': source('main.ts'),
+        toolbar: source('toolbar.ts'),
+      }
+    : source('main.ts');
+  const baseConfig = config(entry, core ? 'rrwebPlayerCore' : 'rrwebPlayer', {
     plugins: sveltePlugins,
     umdExport: 'default',
-  },
-);
-
-export default defineConfig((env) =>
-  mergeConfig(typeof baseConfig === 'function' ? baseConfig(env) : baseConfig, {
-    resolve: {
-      conditions: [...defaultClientConditions],
+    fileName: core
+      ? (format, name) => `${name}.${format === 'es' ? 'js' : 'cjs'}`
+      : undefined,
+    standalone: !core,
+    declarations: !core || !process.argv.includes('--watch'),
+    bundleStats: !core,
+  });
+  return mergeConfig(
+    typeof baseConfig === 'function' ? baseConfig(env) : baseConfig,
+    {
+      build: core
+        ? { emptyOutDir: false, lib: { entry, cssFileName: 'style-core' } }
+        : {},
+      resolve: {
+        conditions: [...defaultClientConditions],
+        alias: core
+          ? {
+              './advanced-features': path.resolve(
+                __dirname,
+                'src/core-features.ts',
+              ),
+            }
+          : {},
+      },
+      css: { postcss: { plugins: [plainScopeClasses] } },
     },
-    css: { postcss: { plugins: [plainScopeClasses] } },
-  }),
-);
+  );
+});

@@ -180,6 +180,8 @@ export default function (
     plugins?: Plugin[];
     bundleStats?: boolean;
     umdExport?: 'default';
+    standalone?: boolean;
+    declarations?: boolean;
   },
 ) {
   const {
@@ -188,6 +190,8 @@ export default function (
     plugins = [],
     bundleStats = true,
     umdExport,
+    standalone = true,
+    declarations = true,
   } = options || {};
 
   let formats: LibraryFormats[] = ['es', 'cjs'];
@@ -217,22 +221,24 @@ export default function (
       sourcemap: true,
     },
     plugins: [
-      dts({
-        insertTypesEntry: true,
-        rollupTypes: true,
-        afterBuild: (emittedFiles: Map<string, string>) => {
-          // To pass publint (`npm x publint@latest`) and ensure the
-          // package is supported by all consumers, we must export types that are
-          // read as ESM. To do this, there must be duplicate types with the
-          // correct extension supplied in the package.json exports field.
-          const files: string[] = Array.from(emittedFiles.keys());
-          files.forEach((file) => {
-            const ctsFile = file.replace('.d.ts', '.d.cts');
-            copyFileSync(file, ctsFile);
-          });
-        },
-      }),
-      minifyAndUMDPlugin({ name, outDir, umdExport }),
+      declarations
+        ? dts({
+            insertTypesEntry: true,
+            rollupTypes: true,
+            afterBuild: (emittedFiles: Map<string, string>) => {
+              // To pass publint (`npm x publint@latest`) and ensure the
+              // package is supported by all consumers, we must export types that are
+              // read as ESM. To do this, there must be duplicate types with the
+              // correct extension supplied in the package.json exports field.
+              const files: string[] = Array.from(emittedFiles.keys());
+              files.forEach((file) => {
+                const ctsFile = file.replace('.d.ts', '.d.cts');
+                copyFileSync(file, ctsFile);
+              });
+            },
+          })
+        : undefined,
+      ...(standalone ? [minifyAndUMDPlugin({ name, outDir, umdExport })] : []),
       visualizer({
         filename: resolve(__dirname, name + '-bundle-analysis.html'), // Path for the HTML report
         open: false, // don't Automatically open the report in the browser
