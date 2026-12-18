@@ -200,7 +200,7 @@ export type playerConfig = {
       };
   unpackFn?: UnpackFn;
   useVirtualDom: boolean;
-  cssRewriteCache?: CssRewriteCache;
+  cssRewriteCache?: CssRewriteCache | undefined;
   logger: {
     log: (...args: Parameters<typeof console.log>) => void;
     warn: (...args: Parameters<typeof console.warn>) => void;
