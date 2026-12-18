@@ -269,6 +269,40 @@ describe('record', function (this: ISuite) {
     expect(selectionData[0].ranges[0].endOffset).toEqual(2);
   });
 
+  it('should record selection events in same-origin iframes', async () => {
+    await ctx.page.evaluate(async () => {
+      const iframe = document.createElement('iframe');
+      iframe.srcdoc = '<p>Lorem ipsum dolor sit amet</p>';
+      document.body.appendChild(iframe);
+      await new Promise((resolve) => iframe.addEventListener('load', resolve));
+      const { record } = (window as unknown as IWindow).rrweb;
+      record({
+        emit: (window as unknown as IWindow).emit,
+      });
+    });
+    await ctx.page.waitForTimeout(50);
+    await ctx.page.evaluate(() => {
+      const iframeDoc = document.querySelector('iframe')!.contentDocument!;
+      const text = iframeDoc.querySelector('p')!.firstChild!;
+      const range = iframeDoc.createRange();
+      range.setStart(text, 6);
+      range.setEnd(text, 11);
+      iframeDoc.getSelection()!.addRange(range);
+    });
+    await ctx.page.waitForTimeout(50);
+    const ranges = ctx.events
+      .filter(
+        ({ type, data }) =>
+          type === EventType.IncrementalSnapshot &&
+          data.source === IncrementalSource.Selection,
+      )
+      .flatMap((ev) => (ev.data as selectionData).ranges);
+
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0].startOffset).toEqual(6);
+    expect(ranges[0].endOffset).toEqual(11);
+  });
+
   it('records annotations separately from custom events and requires an active recording', async () => {
     const result = await ctx.page.evaluate(() => {
       const { record } = (window as unknown as IWindow).rrweb;
