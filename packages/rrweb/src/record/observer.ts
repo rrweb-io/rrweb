@@ -19,7 +19,11 @@ import {
   nowTimestamp,
 } from '../utils';
 import { patch } from '@rrweb/utils';
-import type { observerParam, MutationBufferParam } from '../types';
+import type {
+  observerParam,
+  MutationBufferParam,
+  InputRecorderOptions,
+} from '../types';
 import {
   IncrementalSource,
   MouseInteractions,
@@ -36,7 +40,6 @@ import type {
   styleSheetRuleCallback,
   viewportResizeCallback,
   inputValue,
-  inputCallback,
   hookResetter,
   hooksParam,
   Arguments,
@@ -101,12 +104,12 @@ export function initMutationObserver(
     childList: true,
     subtree: true,
   });
-  options.selectObservers?.flush.set(rootEl, () => {
+  options.inputRecorder?.flushMutations.set(rootEl, () => {
     const records = observer.takeRecords();
     if (records.length) mutationBuffer.processMutations(records);
   });
   const stop = () => {
-    options.selectObservers?.flush.delete(rootEl);
+    options.inputRecorder?.flushMutations.delete(rootEl);
     observer.disconnect();
     mutationBuffers.delete(mutationBuffer);
     releaseObserverConstructor();
@@ -396,10 +399,8 @@ function initViewportResizeObserver(
 }
 
 export const INPUT_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
-function initInputObserver({
-  selectObservers,
+export function createInputRecorder({
   inputCb,
-  doc,
   mirror,
   blockClass,
   blockSelector,
@@ -407,9 +408,10 @@ function initInputObserver({
   ignoreSelector,
   maskInputOptions,
   maskInputFn,
-  sampling,
   userTriggeredOnInput,
-}: observerParam): listenerHandler {
+}: InputRecorderOptions) {
+  const flushMutations = new WeakMap<Node, () => void>();
+  const emit = callbackWrapper(inputCb);
   const lastInputValueMap = new WeakMap<EventTarget, inputValue>();
 
   function recordOptions(
@@ -424,19 +426,20 @@ function initInputObserver({
     const options = option ? [option] : select.options;
     for (let i = 0; i < options.length; i++) {
       const item = options[i];
-      if (multiple && lastInputValueMap.get(item)?.isChecked === item.selected)
-        continue;
-      if (shouldIgnore(item)) continue;
-      // Record the surviving option too, even if the replay browser would
-      // choose a different one when multiple is removed.
-      if (!multiple && item.selected) lastInputValueMap.delete(item);
-      cbWithDedup(item, {
-        text: '',
-        isChecked: item.selected,
-        ...(userTriggeredOnInput && { userTriggered }),
-      });
-      // A later single-select edit can change this option without its own event.
+      const selected = item.selected;
+      const previous = lastInputValueMap.get(item)?.isChecked;
+      // On collapse always emit the surviving option and forget the old
+      // multiple state. A single-select edit can silently change any option.
       if (!multiple) lastInputValueMap.delete(item);
+      if (previous === selected && (multiple || !selected)) continue;
+      if (shouldIgnore(item)) continue;
+      const value = {
+        text: '',
+        isChecked: selected,
+        ...(userTriggeredOnInput && { userTriggered }),
+      };
+      if (multiple) lastInputValueMap.set(item, value);
+      emit({ ...value, id: mirror.getId(item) });
     }
   }
 
@@ -448,9 +451,8 @@ function initInputObserver({
     );
   }
 
-  function eventHandler(event: Event) {
-    const target = getEventTarget(event) as HTMLElement | null;
-    const userTriggered = event.isTrusted;
+  function recordInput(target: HTMLElement | null, event?: Event) {
+    const userTriggered = event?.isTrusted ?? false;
     const tagName = target?.tagName;
     if (!target || !tagName) return;
     if (tagName === 'SELECT' || tagName === 'OPTION') {
@@ -461,8 +463,7 @@ function initInputObserver({
         : (target as HTMLSelectElement);
       if (!select) return;
       // A synthetic input can run before the multiple mutation is delivered.
-      if (!userTriggered && event.type)
-        selectObservers?.flush.get(select.getRootNode())?.();
+      if (event && !userTriggered) flushMutations.get(select.getRootNode())?.();
       if (select.multiple) {
         recordOptions(select, userTriggered, option);
         return;
@@ -498,7 +499,7 @@ function initInputObserver({
     // the other radios with the same name attribute will be unchecked.
     const name: string | undefined = (target as HTMLInputElement).name;
     if (type === 'radio' && name && isChecked) {
-      doc
+      target.ownerDocument
         .querySelectorAll(`input[type="radio"][name="${name}"]`)
         .forEach((el) => {
           if (el !== target) {
@@ -521,16 +522,23 @@ function initInputObserver({
       lastInputValue.isChecked !== v.isChecked
     ) {
       lastInputValueMap.set(target, v);
-      const id = mirror.getId(target as Node);
-      callbackWrapper(inputCb)({
-        ...v,
-        id,
-      });
+      emit({ ...v, id: mirror.getId(target as Node) });
     }
   }
+  return { recordInput, recordOptions, flushMutations };
+}
+
+function initInputObserver({
+  doc,
+  sampling,
+  inputRecorder,
+}: observerParam): listenerHandler {
+  const recordInput = callbackWrapper(inputRecorder.recordInput);
+  const eventHandler = (event: Event) =>
+    recordInput(getEventTarget(event) as HTMLElement | null, event);
   const events = sampling.input === 'last' ? ['change'] : ['input', 'change'];
   const handlers: Array<listenerHandler | hookResetter> = events.map(
-    (eventName) => on(eventName, callbackWrapper(eventHandler), doc),
+    (eventName) => on(eventName, eventHandler, doc),
   );
   const currentWindow = doc.defaultView;
   if (!currentWindow) {
@@ -558,12 +566,8 @@ function initInputObserver({
           p[0],
           p[1],
           {
-            set() {
-              // mock to a normal event
-              callbackWrapper(eventHandler)({
-                target: this as EventTarget,
-                isTrusted: false, // userTriggered to false as this could well be programmatic
-              } as Event);
+            set(this: HTMLElement) {
+              recordInput(this);
             },
           },
           false,
@@ -572,9 +576,7 @@ function initInputObserver({
       ),
     );
   }
-  selectObservers?.record.set(doc, recordOptions);
   return callbackWrapper(() => {
-    selectObservers?.record.delete(doc);
     handlers.forEach((h) => h());
   });
 }
@@ -1259,7 +1261,6 @@ function mergeHooks(o: observerParam, hooks: hooksParam) {
     mouseInteractionCb,
     scrollCb,
     viewportResizeCb,
-    inputCb,
     mediaInteractionCb,
     styleSheetRuleCb,
     styleDeclarationCb,
@@ -1297,12 +1298,6 @@ function mergeHooks(o: observerParam, hooks: hooksParam) {
       hooks.viewportResize(...p);
     }
     viewportResizeCb(...p);
-  };
-  o.inputCb = (...p: Arguments<inputCallback>) => {
-    if (hooks.input) {
-      hooks.input(...p);
-    }
-    inputCb(...p);
   };
   o.mediaInteractionCb = (...p: Arguments<mediaInteractionCallback>) => {
     if (hooks.mediaInteaction) {

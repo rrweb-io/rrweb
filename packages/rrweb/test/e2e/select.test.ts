@@ -12,6 +12,7 @@ type TestWindow = Window &
   typeof globalThis & {
     rrweb: typeof import('../../src');
     events: eventWithTime[];
+    select: HTMLSelectElement;
   };
 
 describe('multiple select recording and replay', () => {
@@ -44,7 +45,8 @@ describe('multiple select recording and replay', () => {
           maskInputOptions: { select: mask },
         });
         // Start virtual DOM replay before the first input during a seek.
-        root.querySelector('select')!.setAttribute('aria-label', 'Choices');
+        win.select = root.querySelector('select')!;
+        win.select.setAttribute('aria-label', 'Choices');
       },
       { html, mask, shadow },
     );
@@ -68,7 +70,7 @@ describe('multiple select recording and replay', () => {
       <optgroup label="Second"><option selected>C</option></optgroup>
     </select>`);
       const id = await page.evaluate((selected) => {
-        const option = document.querySelector('select')!.options[1];
+        const option = (window as TestWindow).select.options[1];
         option.selected = selected;
         return (window as TestWindow).rrweb.record.mirror.getId(option);
       }, selected);
@@ -77,7 +79,6 @@ describe('multiple select recording and replay', () => {
       expect(result.playback.values).toEqual(
         selected ? ['A', 'B', 'C'] : ['A', 'C'],
       );
-      expect(result.seek).toEqual(result.playback);
     },
   );
 
@@ -87,7 +88,7 @@ describe('multiple select recording and replay', () => {
       <option value="same">B</option>
     </select>`);
     const [a, b] = await page.evaluate(async () => {
-      const select = document.querySelector('select')!;
+      const { select } = window as TestWindow;
       const [first, second] = Array.from(select.options);
       second.selected = true;
       select.dispatchEvent(new Event('input', { bubbles: true }));
@@ -105,7 +106,6 @@ describe('multiple select recording and replay', () => {
       [a, false, ''],
     ]);
     expect(result.playback.values).toEqual(['B']);
-    expect(result.seek).toEqual(result.playback);
     expect(result.before.values).toEqual(['A', 'B']);
   });
 
@@ -134,7 +134,6 @@ describe('multiple select recording and replay', () => {
       await page.keyboard.up('Shift');
       const result = await replay();
       expect(result.playback).toEqual({ multiple: true, values: ['A', 'B'] });
-      expect(result.seek).toEqual(result.playback);
     });
 
     it.each([false, true])(
@@ -142,9 +141,7 @@ describe('multiple select recording and replay', () => {
       async (mask) => {
         await start(html, { shadow: true, mask });
         const id = await page.evaluate(async () => {
-          const select = document
-            .querySelector('div')!
-            .shadowRoot!.querySelector('select')!;
+          const { select } = window as TestWindow;
           const option = select.options[2];
           option.selected = true;
           await new Promise((resolve) => setTimeout(resolve, 0));
@@ -160,7 +157,6 @@ describe('multiple select recording and replay', () => {
         expect(result.inputs).toContainEqual([id, false, '']);
         expect(result.before).toEqual({ multiple: true, values: ['A', 'C'] });
         expect(result.playback).toEqual({ multiple: false, values: ['A'] });
-        expect(result.seek).toEqual(result.playback);
       },
     );
   });
@@ -179,8 +175,7 @@ describe('multiple select recording and replay', () => {
         { shadow },
       );
       const expected = await page.evaluate(() => {
-        const root = document.body.firstElementChild?.shadowRoot ?? document;
-        const select = root.querySelector('select')!;
+        const { select } = window as TestWindow;
         select.removeAttribute('multiple');
         select.setAttribute('multiple', '');
         return Array.from(select.selectedOptions, (o) => o.label);
@@ -188,7 +183,6 @@ describe('multiple select recording and replay', () => {
       expect(expected).toHaveLength(1);
       const result = await replay('label');
       expect(result.playback).toEqual({ multiple: true, values: expected });
-      expect(result.seek).toEqual(result.playback);
     },
   );
 
@@ -197,14 +191,13 @@ describe('multiple select recording and replay', () => {
       '<select multiple><option disabled>A</option><option>B</option></select>',
     );
     const values = await page.evaluate(() => {
-      const select = document.querySelector('select')!;
+      const { select } = window as TestWindow;
       select.multiple = false;
       select.multiple = true;
       return Array.from(select.selectedOptions, (option) => option.value);
     });
     const result = await replay();
     expect(result.playback).toEqual({ multiple: true, values });
-    expect(result.seek).toEqual(result.playback);
   });
 
   it('does not expose masked choices during rapid mode changes', async () => {
@@ -213,7 +206,7 @@ describe('multiple select recording and replay', () => {
       { mask: true },
     );
     await page.evaluate(() => {
-      const select = document.querySelector('select')!;
+      const { select } = window as TestWindow;
       select.multiple = false;
       select.multiple = true;
       select.options[1].selected = true;
@@ -236,29 +229,14 @@ describe('multiple select recording and replay', () => {
     });
 
     it('records the multiple attribute before the grouped option input', async () => {
-      const { events, selectId, optionId } = await page.evaluate(async () => {
-        const { events, rrweb } = window as TestWindow;
-        const select = document.querySelector('select')!;
+      const [selectId, optionId] = await page.evaluate(() => {
+        const { select, rrweb } = window as TestWindow;
+        const option = select.options[2];
         select.multiple = true;
-        select.options[2].selected = true;
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        return {
-          events,
-          selectId: rrweb.record.mirror.getId(select),
-          optionId: rrweb.record.mirror.getId(select.options[2]),
-        };
+        option.selected = true;
+        return [select, option].map((el) => rrweb.record.mirror.getId(el));
       });
-      const changes = events.flatMap<attributeMutation | inputData>((event) => {
-        if (event.type !== EventType.IncrementalSnapshot) return [];
-        const data = event.data;
-        if (data.source === IncrementalSource.Mutation) {
-          return data.attributes.filter(
-            ({ attributes }) => 'multiple' in attributes,
-          );
-        }
-        if (data.source === IncrementalSource.Input) return [data];
-        return [];
-      });
+      const { changes } = await replay();
       expect(changes).toMatchObject([
         { id: selectId, text: 'b' },
         { id: selectId, attributes: { multiple: '' } },
@@ -266,108 +244,88 @@ describe('multiple select recording and replay', () => {
       ]);
     });
 
-    it.each(['input', 'change', 'option change', 'insert'])(
-      'keeps the previous selection when enabling multiple and triggering %s synchronously',
+    it('ignores unrelated additions when enabling multiple', async () => {
+      await page.evaluate(() => {
+        (window as TestWindow).select.multiple = true;
+        document.body.append(document.createElement('div'));
+      });
+      const { inputs } = await replay();
+      expect(inputs).toHaveLength(1); // Only the initial single-select input.
+    });
+
+    it.each(['input', 'change', 'option change', 'insert', 'select', 'option'])(
+      'preserves the initial selection when enabling multiple with %s',
       async (action) => {
         await page.evaluate((action) => {
-          const select = document.querySelector('select')!;
-          select.multiple = true;
-          if (action === 'insert') {
-            select.add(new Option('D', 'd', false, true));
-          } else {
-            select.options[2].selected = true;
-            if (action === 'option change') {
-              select.options[2].dispatchEvent(
-                new Event('change', { bubbles: true }),
-              );
-            } else {
-              select.dispatchEvent(new Event(action, { bubbles: true }));
-            }
-          }
+          const { select } = window as TestWindow;
+          select.setAttribute('multiple', '');
+          if (action === 'insert')
+            return select.add(new Option('D', 'd', false, true));
+          if (action === 'select') return;
+          const option = select.options[2];
+          option.selected = true;
+          if (action === 'option') return;
+          const target = action === 'option change' ? option : select;
+          target.dispatchEvent(
+            new Event(action === 'input' ? 'input' : 'change', {
+              bubbles: true,
+            }),
+          );
         }, action);
+        if (action === 'select') await page.select('select', 'b', 'c');
         const result = await replay();
-        const expected = {
+        expect(result.playback).toEqual({
           multiple: true,
           values: ['b', action === 'insert' ? 'd' : 'c'],
-        };
-        expect(result.playback).toEqual(expected);
-        expect(result.seek).toEqual(expected);
-      },
-    );
-
-    it.each(['select', 'option'])(
-      'replays changes from the %s after enabling multiple',
-      async (source) => {
-        await page.evaluate((source) => {
-          const select = document.querySelector('select')!;
-          select.setAttribute('multiple', '');
-          if (source === 'option') select.options[2].selected = true;
-        }, source);
-        if (source === 'select') await page.select('select', 'b', 'c');
-        const result = await replay();
-        const expected = { multiple: true, values: ['b', 'c'] };
-        expect(result.playback).toEqual(expected);
-        expect(result.seek).toEqual(expected);
+        });
         expect(result.before).toEqual({ multiple: false, values: ['b'] });
       },
     );
 
+    async function collapse() {
+      await setMultiple(true);
+      await page.select('select', 'a', 'c');
+      await setMultiple(false);
+      return page.evaluate(() => (window as TestWindow).select.value);
+    }
+
     it.each([false, true])(
-      'replays disabling multiple (restore previous value: %s)',
+      'disables multiple and restores the previous value: %s',
       async (restore) => {
-        await setMultiple(true);
-        await page.select('select', 'a', 'c');
-        await setMultiple(false);
+        const survivor = await collapse();
         if (restore) await page.select('select', 'b');
-        const values = await page.evaluate(() =>
-          Array.from(
-            document.querySelector('select')!.selectedOptions,
-            (option) => option.value,
-          ),
-        );
-        expect(values).toHaveLength(1);
-        const result = await replay();
-        expect(result.before).toEqual({ multiple: true, values: ['a', 'c'] });
-        expect(result.playback).toEqual({ multiple: false, values });
-        expect(result.seek).toEqual({ multiple: false, values });
+        const { before, playback } = await replay();
+        expect(before).toEqual({ multiple: true, values: ['a', 'c'] });
+        expect(playback).toEqual({
+          multiple: false,
+          values: [restore ? 'b' : survivor],
+        });
       },
     );
 
     it('keeps the collapsed selection when multiple is restored without input', async () => {
+      const survivor = await collapse();
       await setMultiple(true);
-      await page.select('select', 'a', 'c');
-      await setMultiple(false);
-      await setMultiple(true);
-      const values = await page.evaluate(() =>
-        Array.from(
-          document.querySelector('select')!.selectedOptions,
-          (option) => option.value,
-        ),
-      );
-      expect(values).toHaveLength(1);
-      const result = await replay();
-      expect(result.before).toEqual({ multiple: false, values });
-      expect(result.playback).toEqual({ multiple: true, values });
-      expect(result.seek).toEqual(result.playback);
+      const { before, playback } = await replay();
+      expect(before).toEqual({ multiple: false, values: [survivor] });
+      expect(playback).toEqual({ multiple: true, values: [survivor] });
     });
 
-    it('records an option again after switching back to multiple', async () => {
-      await setMultiple(true);
-      await page.select('select', 'a', 'c');
-      await setMultiple(false);
-      await setMultiple(true);
-      await page.select('select', 'a', 'c');
-      const result = await replay();
-      expect(result.seekFlushes).toBe(1);
-      const expected = { multiple: true, values: ['a', 'c'] };
-      expect(result.playback).toEqual(expected);
-      expect(result.seek).toEqual(expected);
-    });
+    it.each([false, true])(
+      'reselects options after a single-select edit: %s',
+      async (edit) => {
+        await collapse();
+        if (edit) await page.select('select', 'b');
+        await setMultiple(true);
+        const values = edit ? ['a', 'b'] : ['a', 'c'];
+        await page.select('select', ...values);
+        expect((await replay()).playback).toEqual({ multiple: true, values });
+      },
+    );
 
     it('survives repeated mode changes and seeks through every cycle', async () => {
       const expected = await page.evaluate(async () => {
-        const { rrweb } = window as TestWindow;
-        const select = document.querySelector('select')!;
+        const { rrweb, select } = window as TestWindow;
         const states = [];
         for (const index of [2, 0, 1, 0, 2]) {
           select.multiple = true;
@@ -384,25 +342,12 @@ describe('multiple select recording and replay', () => {
       const result = await replay();
       expect(result.checkpoints).toEqual(expected);
       expect(result.playback.values).toEqual(expected[expected.length - 1]);
-      expect(result.seek).toEqual(result.playback);
-    });
-
-    it('records a previous option again after a single-select edit', async () => {
-      await setMultiple(true);
-      await page.select('select', 'a', 'c');
-      await setMultiple(false);
-      await page.select('select', 'b');
-      await setMultiple(true);
-      await page.select('select', 'a', 'b');
-      const result = await replay();
-      expect(result.playback.values).toEqual(['a', 'b']);
-      expect(result.seek).toEqual(result.playback);
     });
   });
 
   async function setMultiple(multiple: boolean) {
     await page.evaluate((multiple) => {
-      document.querySelector('select')!.multiple = multiple;
+      (window as TestWindow).select.multiple = multiple;
     }, multiple);
   }
 
@@ -414,30 +359,30 @@ describe('multiple select recording and replay', () => {
     // Replay in a fresh document so the recorder and its DOM are gone.
     await page.goto('about:blank');
     await page.addScriptTag({ path: bundle });
-    return page.evaluate(
-      async (events, field) => {
-        const { Replayer, ReplayerEvents, EventType, IncrementalSource } = (
-          window as TestWindow
-        ).rrweb;
-        let transition = -1;
-        events.forEach((event, i) => {
-          event.timestamp = 1000 + 20 * i;
-          if (
-            event.type === EventType.IncrementalSnapshot &&
-            event.data.source === IncrementalSource.Mutation &&
-            event.data.attributes.some(
-              ({ attributes }) => 'multiple' in attributes,
-            )
-          ) {
-            transition = i;
-          }
-        });
-        const inputs = events.flatMap(({ type, data }) =>
-          type === EventType.IncrementalSnapshot &&
-          data.source === IncrementalSource.Input
-            ? [[data.id, data.isChecked, data.text]]
-            : [],
-        );
+    // Space events deterministically so a seek can land between synchronous updates.
+    const changes: (attributeMutation | inputData)[] = [];
+    const inputs: [number, boolean, string][] = [];
+    const checkpoints: number[] = [];
+    let transition = events.length - 1;
+    events.forEach((event, i) => {
+      event.timestamp = 1000 + i * 20;
+      if (event.type === EventType.Custom) checkpoints.push(i * 20 + 1);
+      if (event.type !== EventType.IncrementalSnapshot) return;
+      const data = event.data;
+      if (data.source === IncrementalSource.Input) {
+        inputs.push([data.id, data.isChecked, data.text]);
+        changes.push(data);
+      } else if (data.source === IncrementalSource.Mutation) {
+        for (const attr of data.attributes) {
+          if (!('multiple' in attr.attributes)) continue;
+          transition = i;
+          changes.push(attr);
+        }
+      }
+    });
+    const result = await page.evaluate(
+      async ({ events, field, beforeTime, checkpoints }) => {
+        const { Replayer, ReplayerEvents } = (window as TestWindow).rrweb;
         const replayer = new Replayer(events);
         const state = () => {
           const doc = replayer.iframe.contentDocument!;
@@ -459,20 +404,24 @@ describe('multiple select recording and replay', () => {
         replayer.pause(replayer.getMetaData().totalTime + 1);
         const seekFlushes = flushes;
         const seek = state();
-        replayer.pause(
-          (transition < 0 ? events.length - 1 : transition) * 20 - 1,
-        );
+        replayer.pause(beforeTime);
         const before = state();
-        const checkpoints = [];
-        for (let i = events.length - 1; i >= 0; i--) {
-          if (events[i].type !== EventType.Custom) continue;
-          replayer.pause(i * 20 + 1);
-          checkpoints.unshift(state().values);
-        }
-        return { playback, seek, before, seekFlushes, inputs, checkpoints };
+        const states = checkpoints.reverse().map((time) => {
+          replayer.pause(time);
+          return state().values;
+        });
+        return {
+          playback,
+          seek,
+          before,
+          seekFlushes,
+          checkpoints: states.reverse(),
+        };
       },
-      events,
-      field,
+      { events, field, beforeTime: transition * 20 - 1, checkpoints },
     );
+    expect(result.seek).toEqual(result.playback);
+    expect(result.seekFlushes).toBe(1);
+    return { ...result, changes, inputs };
   }
 });

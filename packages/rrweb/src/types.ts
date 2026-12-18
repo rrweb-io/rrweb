@@ -84,23 +84,31 @@ export type recordOptions<T> = {
   errorHandler?: ErrorHandler;
 };
 
+export type InputRecorderOptions = {
+  inputCb: inputCallback;
+  ignoreClass: string;
+  ignoreSelector: string | null;
+  userTriggeredOnInput: boolean;
+} & Pick<
+  observerParam,
+  'mirror' | 'blockClass' | 'blockSelector' | 'maskInputOptions' | 'maskInputFn'
+>;
+
 export type observerParam = {
-  selectObservers?: {
-    record: WeakMap<Document, (select: HTMLSelectElement) => void>;
-    flush: WeakMap<Node, () => void>;
+  inputRecorder: {
+    recordInput: (target: HTMLElement | null, event?: Event) => void;
+    recordOptions: (select: HTMLSelectElement) => void;
+    flushMutations: WeakMap<Node, () => void>;
   };
   mutationCb: mutationCallBack;
   mousemoveCb: mousemoveCallBack;
   mouseInteractionCb: mouseInteractionCallBack;
   scrollCb: scrollCallback;
   viewportResizeCb: viewportResizeCallback;
-  inputCb: inputCallback;
   mediaInteractionCb: mediaInteractionCallback;
   selectionCb: selectionCallback;
   blockClass: blockClass;
   blockSelector: string | null;
-  ignoreClass: string;
-  ignoreSelector: string | null;
   maskTextClass: maskTextClass;
   maskTextSelector: string | null;
   maskInputOptions: MaskInputOptions;
@@ -117,7 +125,6 @@ export type observerParam = {
   recordDOM: boolean;
   recordCanvas: boolean;
   inlineImages: boolean;
-  userTriggeredOnInput: boolean;
   collectFonts: boolean;
   slimDOMOptions: SlimDOMOptions;
   dataURLOptions: DataURLOptions;
@@ -143,7 +150,7 @@ export type observerParam = {
 export type MutationBufferParam = Pick<
   observerParam,
   | 'mutationCb'
-  | 'selectObservers'
+  | 'inputRecorder'
   | 'blockClass'
   | 'blockSelector'
   | 'maskTextClass'

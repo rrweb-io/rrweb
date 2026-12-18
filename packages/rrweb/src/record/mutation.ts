@@ -72,7 +72,7 @@ export default class MutationBuffer {
   private droppedSet = new Set<Node>();
   private removesSubTreeCache = new Set<Node>();
 
-  private selectObservers: observerParam['selectObservers'];
+  private inputRecorder: observerParam['inputRecorder'];
   private mutationCb: observerParam['mutationCb'];
   private blockClass: observerParam['blockClass'];
   private blockSelector: observerParam['blockSelector'];
@@ -100,7 +100,7 @@ export default class MutationBuffer {
     (
       [
         'mutationCb',
-        'selectObservers',
+        'inputRecorder',
         'blockClass',
         'blockSelector',
         'maskTextClass',
@@ -431,13 +431,18 @@ export default class MutationBuffer {
 
     this.mutationCb(payload);
     if (changedSelects) {
-      const recordSelection = this.selectObservers?.record.get(this.doc);
       for (const [select, wasMultiple] of changedSelects) {
-        // Added options are replayed before attributes. A selected addition
-        // can clear the old selection while the control is still single.
-        if (!wasMultiple && !adds.length) continue;
-        if (this.mirror.has(this.mirror.getId(select)))
-          recordSelection?.(select);
+        if (!this.mirror.has(this.mirror.getId(select))) continue;
+        // Replay inserts new options before enabling multiple. Only a
+        // selected addition to this control can clear its previous value.
+        if (
+          wasMultiple ||
+          (addedIds.size &&
+            Array.from(select.selectedOptions).some((option) =>
+              addedIds.has(this.mirror.getId(option)),
+            ))
+        )
+          this.inputRecorder.recordOptions(select);
       }
     }
   };
@@ -515,12 +520,12 @@ export default class MutationBuffer {
             maskInputFn: this.maskInputFn,
           });
         }
-        // An intermediate removal can silently deselect options even if
-        // multiple is restored before the observer runs.
+        // Remember even an intermediate removal, since getAttribute only
+        // reflects the final mode when multiple is restored in the same turn.
         if (attributeName === 'multiple' && tagNameLower === 'select') {
           const select = target as HTMLSelectElement;
-          const selects = (this.changedSelects ??= new Map());
-          selects.set(select, m.oldValue !== null || !!selects.get(select));
+          const changes = (this.changedSelects ??= new Map());
+          if (!changes.get(select)) changes.set(select, m.oldValue !== null);
         }
         if (
           isBlocked(m.target, this.blockClass, this.blockSelector, false) ||
