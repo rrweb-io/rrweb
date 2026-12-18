@@ -151,7 +151,9 @@ describe('popups when the replay focuses a recorded field', () => {
   it('returns focus to the trigger that closes a panel the replay kept open', async () => {
     await mount();
     await openSpeed();
-    const trigger = target.querySelector<HTMLElement>('[aria-label="Playback speed"]')!;
+    const trigger = target.querySelector<HTMLElement>(
+      '[aria-label="Playback speed"]',
+    )!;
     await seekPastRecordedFocus(() => speedPanel()!);
     const away = document.body.appendChild(document.createElement('button'));
     // Stands in for focus inside the replay, which the trigger press keeps.

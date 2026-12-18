@@ -102,7 +102,9 @@ it('steps zoom on a log scale from the keyboard and keeps the slider precise', a
 it('marks the zoom button while the replay is not at Fit', async () => {
   await mount({ toolbar: true, zoom: {} });
   const button = () =>
-    target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="zoom"]')!;
+    target.querySelector<HTMLElement>(
+      '.rr-toolbar__control[data-rr-panel="zoom"]',
+    )!;
   const description = () => {
     const id = button().getAttribute('aria-describedby');
     return id ? target.querySelector(`#${id}`)?.textContent : null;
@@ -198,12 +200,17 @@ describe('replay zoom', () => {
 
   it('opens at features.zoom.start and marks the zoom button only away from it', async () => {
     const button = () =>
-      target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="zoom"]')!;
+      target.querySelector<HTMLElement>(
+        '.rr-toolbar__control[data-rr-panel="zoom"]',
+      )!;
     const description = () => {
       const id = button().getAttribute('aria-describedby');
       return id ? target.querySelector(`#${id}`)?.textContent : null;
     };
-    await mount({ toolbar: true, zoom: { start: 'true-size' } }, { width: 400, height: 300 });
+    await mount(
+      { toolbar: true, zoom: { start: 'true-size' } },
+      { width: 400, height: 300 },
+    );
     recordedSize();
     await tick();
     await openZoomPanel();
@@ -264,7 +271,9 @@ describe('replay zoom', () => {
     await mount({ toolbar: true, zoom: {} }, { width: 400, height: 300 });
     recordedSize();
     const button = () =>
-      target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="zoom"]')!;
+      target.querySelector<HTMLElement>(
+        '.rr-toolbar__control[data-rr-panel="zoom"]',
+      )!;
     const description = () => {
       const id = button().getAttribute('aria-describedby');
       return id ? target.querySelector(`#${id}`)?.textContent : null;
