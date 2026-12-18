@@ -91,7 +91,14 @@ export type InputRecorderOptions = {
   userTriggeredOnInput: boolean;
 } & Pick<
   observerParam,
-  'mirror' | 'blockClass' | 'blockSelector' | 'maskInputOptions' | 'maskInputFn'
+  | 'mirror'
+  | 'blockClass'
+  | 'blockSelector'
+  | 'maskInputOptions'
+  | 'maskInputFn'
+  | 'maskTextClass'
+  | 'maskTextSelector'
+  | 'maskTextFn'
 >;
 
 export type observerParam = {

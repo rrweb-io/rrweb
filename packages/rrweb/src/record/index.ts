@@ -327,6 +327,9 @@ function record<T = eventWithTime>(
     ignoreSelector,
     maskInputOptions,
     maskInputFn,
+    maskTextClass,
+    maskTextSelector,
+    maskTextFn,
     userTriggeredOnInput,
     inputCb(value) {
       hooks?.input?.(value);

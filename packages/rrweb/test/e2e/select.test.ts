@@ -52,7 +52,7 @@ describe('multiple select recording and replay', () => {
         return idOf(option);
       }, selected);
       const result = await replay();
-      expect(result.inputs).toEqual([[id, selected, '']]);
+      expect(result.inputs).toEqual([[id, selected, 'B']]);
       expect(result.playback.values).toEqual(
         selected ? ['A', 'B', 'C'] : ['A', 'C'],
       );
@@ -75,12 +75,26 @@ describe('multiple select recording and replay', () => {
     });
     const result = await replay('label');
     expect(result.inputs).toEqual([
-      [a, true, ''],
-      [b, true, ''],
-      [a, false, ''],
+      [a, true, 'same'],
+      [b, true, 'same'],
+      [a, false, 'same'],
     ]);
     expect(result.playback.values).toEqual(['B']);
     expect(result.before.values).toEqual(['A', 'B']);
+  });
+
+  it('masks implicit option values derived from private labels', async () => {
+    await start(
+      '<select multiple><option class="rr-mask">Private label</option></select>',
+    );
+    const id = await fixture.evaluate(({ select, idOf }) => {
+      const option = select.options[0];
+      option.selected = true;
+      return idOf(option);
+    });
+    const result = await replay();
+    expect(result.inputs).toEqual([[id, true, '******* *****']]);
+    expect(result.playback.values).toEqual(['******* *****']);
   });
 
   it('omits masked option inputs even when multiple is removed', async () => {
@@ -126,8 +140,8 @@ describe('multiple select recording and replay', () => {
           expect(result.inputs).toEqual([]);
           return;
         }
-        expect(result.inputs).toContainEqual([id, true, '']);
-        expect(result.inputs).toContainEqual([id, false, '']);
+        expect(result.inputs).toContainEqual([id, true, 'C']);
+        expect(result.inputs).toContainEqual([id, false, 'C']);
         expect(result.before).toEqual({ multiple: true, values: ['A', 'C'] });
         expect(result.playback).toEqual({ multiple: false, values: ['A'] });
       },

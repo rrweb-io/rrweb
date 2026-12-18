@@ -1,6 +1,7 @@
 import {
   type MaskInputOptions,
   maskInputValue,
+  needMaskingText,
   Mirror,
   getInputType,
   toLowerCase,
@@ -408,6 +409,9 @@ export function createInputRecorder({
   ignoreSelector,
   maskInputOptions,
   maskInputFn,
+  maskTextClass,
+  maskTextSelector,
+  maskTextFn,
   userTriggeredOnInput,
 }: InputRecorderOptions) {
   const flushMutations = new WeakMap<Node, () => void>();
@@ -466,8 +470,17 @@ export function createInputRecorder({
       if (previous === selected && (multiple || !selected)) continue;
       const id = mirror.getId(item);
       if (id === -1 || !mirror.has(id) || shouldIgnore(item)) continue;
+      // Older replayers assign text to option.value. Implicit values come
+      // from the label and must respect the same masking as snapshot text.
+      let text = item.value;
+      if (
+        !item.hasAttribute('value') &&
+        needMaskingText(item, maskTextClass, maskTextSelector, true)
+      ) {
+        text = maskTextFn ? maskTextFn(text, item) : text.replace(/\S/g, '*');
+      }
       const value = {
-        text: '',
+        text,
         isChecked: selected,
         ...(userTriggeredOnInput && { userTriggered }),
       };
