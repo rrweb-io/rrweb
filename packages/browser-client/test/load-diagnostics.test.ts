@@ -320,6 +320,183 @@ describe('@rrweb/browser-client load diagnostics', () => {
     expect(payload).not.toHaveProperty('jsSource');
   });
 
+  it.each([false, undefined])(
+    'omits webdriver metadata when navigator.webdriver is %s',
+    async (webdriver) => {
+      const client = await importFreshClient();
+      vi.stubGlobal('navigator', { webdriver });
+      try {
+        client.start({
+          publicApiKey: 'public_key_rr_test',
+          includePii: false,
+          meta: { webdriver: true },
+        });
+
+        expect(latestRecordingMetaPayload()).not.toHaveProperty('webdriver');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each([202, 503])(
+    'resumes a recording after metadata POST returns %s',
+    async (status) => {
+      let client = await importFreshClient();
+      const options = { publicApiKey: 'public_key_rr_test', includePii: false };
+      vi.stubGlobal('navigator', { webdriver: true });
+      const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
+      fetchMock.mockResolvedValueOnce(new Response(null, { status }));
+      vi.stubGlobal('fetch', fetchMock);
+      const consoleError = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      try {
+        client.start(options);
+        const recordingId = storedRecordingId();
+        expect(latestRecordingMetaPayload()).toMatchObject({
+          includePii: false,
+          webdriver: true,
+        });
+        client.stop(false);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+        client = await importFreshClient();
+        client.start(options);
+        expect(storedRecordingId()).toBe(recordingId);
+        if (status === 202) {
+          expect(latestRecordingMetaPayload()).not.toHaveProperty('webdriver');
+        } else {
+          expect(latestRecordingMetaPayload()).toHaveProperty(
+            'webdriver',
+            true,
+          );
+        }
+        client.stop(true);
+        expect(
+          sessionStorage.getItem(
+            `rrweb-browser-client-webdriver:${recordingId}`,
+          ),
+        ).toBeNull();
+
+        client = await importFreshClient();
+        client.start(options);
+        expect(storedRecordingId()).not.toBe(recordingId);
+        expect(latestRecordingMetaPayload()).toHaveProperty('webdriver', true);
+      } finally {
+        client.stop(true);
+        consoleError.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each([
+    'enabled',
+    'disabled',
+    'denied',
+    'stopped',
+    'partial',
+    'unsupported',
+    'empty',
+    'overridden',
+  ] as const)(
+    'handles user-agent client hints when recording is %s',
+    async (scenario) => {
+      const client = await importFreshClient();
+      const hints = {
+        model: 'Pixel 8',
+        platformVersion: '15.0.0',
+        architecture: 'arm',
+      };
+      const userAgentData = {
+        brands: [{ brand: 'Chromium', version: '130' }],
+        mobile: false,
+        platform: 'Android',
+      };
+      const getHighEntropyValues = vi.fn(async () => {
+        if (scenario === 'denied') throw new Error('Client hints denied');
+        if (scenario === 'partial') {
+          return { ...userAgentData, model: hints.model, architecture: '' };
+        }
+        if (scenario === 'empty') {
+          return { model: '', platformVersion: '', architecture: '' };
+        }
+        return { ...userAgentData, ...hints };
+      });
+      vi.stubGlobal('navigator', {
+        language: 'en',
+        userAgentData: {
+          ...userAgentData,
+          getHighEntropyValues:
+            scenario === 'unsupported' ? undefined : getHighEntropyValues,
+        },
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(null, { status: 202 })),
+      );
+      try {
+        client.start({
+          publicApiKey: 'public_key_rr_test',
+          includePii: scenario !== 'disabled',
+          meta:
+            scenario === 'overridden' ? { model: 'Custom model' } : undefined,
+        });
+        const initialPayload = latestRecordingMetaPayload();
+        for (const key of Object.keys(hints)) {
+          if (scenario === 'overridden' && key === 'model') {
+            expect(initialPayload).toHaveProperty(key, 'Custom model');
+          } else {
+            expect(initialPayload).not.toHaveProperty(key);
+          }
+        }
+        if (scenario === 'disabled') {
+          for (const key of Object.keys(userAgentData)) {
+            expect(initialPayload).not.toHaveProperty(key);
+          }
+        } else {
+          expect(initialPayload).toMatchObject(userAgentData);
+        }
+        if (scenario === 'unsupported' || scenario === 'disabled') {
+          expect(getHighEntropyValues).not.toHaveBeenCalled();
+        } else {
+          expect(getHighEntropyValues).toHaveBeenCalledTimes(1);
+          expect(getHighEntropyValues).toHaveBeenCalledWith([
+            'model',
+            'platformVersion',
+            'architecture',
+          ]);
+        }
+        if (scenario === 'stopped') client.stop(true);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+        const updates = mockState.send.mock.calls
+          .map(([event]) => JSON.parse(event))
+          .filter((event) => event.data.tag === 'recording-meta');
+        const expectedPayloads = [];
+        if (scenario === 'enabled') expectedPayloads.push(hints);
+        if (scenario === 'partial')
+          expectedPayloads.push({ model: hints.model });
+        if (scenario === 'overridden') {
+          expectedPayloads.push({
+            platformVersion: hints.platformVersion,
+            architecture: hints.architecture,
+          });
+        }
+        expect(updates.map((event) => event.data.payload)).toEqual(
+          expectedPayloads,
+        );
+        if (updates.length) expect(updates[0]).not.toHaveProperty('sequenceId');
+        if (scenario === 'stopped')
+          expect(mockState.buffers[0].items).toEqual([]);
+      } finally {
+        client.stop(true);
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it('uses the default api.rrweb.com endpoint for programmatic start without serverUrl', async () => {
     const client = await importFreshClient();
 

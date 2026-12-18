@@ -176,6 +176,24 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
     vi.restoreAllMocks();
   });
 
+  it('marks webdriver only after the socket hands off the metadata', async () => {
+    sessionStorage.clear();
+    vi.stubGlobal('navigator', { webdriver: true });
+    const { client, socket } = await startClient();
+    const key = `rrweb-browser-client-webdriver:${client.getRecordingId()}`;
+    try {
+      expect(sessionStorage.getItem(key)).toBeNull();
+      socket.reopen();
+      expect(JSON.parse(socket.sent[0]).data.payload).toHaveProperty(
+        'webdriver',
+        true,
+      );
+      expect(sessionStorage.getItem(key)).toBe('true');
+    } finally {
+      client.stop(true);
+    }
+  });
+
   it('sends events live again once a dropped socket reopens', async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
     vi.stubGlobal('fetch', fetchMock);
