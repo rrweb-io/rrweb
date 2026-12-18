@@ -16,6 +16,7 @@ import orderingEvents from './events/ordering';
 import scrollEvents from './events/scroll';
 import scrollWithParentStylesEvents from './events/scroll-with-parent-styles';
 import inputEvents from './events/input';
+import focusEvents from './events/focus';
 import iframeEvents from './events/iframe';
 import selectionEvents from './events/selection';
 import shadowDomEvents from './events/shadow-dom';
@@ -1421,6 +1422,18 @@ describe('replayer', function () {
     expect(warningThrown).not.toHaveBeenCalled();
     // No errors should be thrown.
     expect(errorThrown).not.toHaveBeenCalled();
+  });
+
+  it('replays recorded focus', async () => {
+    await page.evaluate(`
+      var replayer = new rrweb.Replayer(${JSON.stringify(focusEvents)});
+      var isFocused = (time) => {
+        replayer.pause(time);
+        return replayer.iframe.contentDocument.activeElement.localName === 'input';
+      };
+    `);
+    expect(await page.evaluate('isFocused(250)')).toBe(true);
+    expect(await page.evaluate('isFocused(350)')).toBe(false);
   });
 
   it('should remove outdated hover styles in iframes and shadow doms', async () => {

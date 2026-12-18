@@ -350,7 +350,12 @@ export async function assertDomSnapshot(page: puppeteer.Page) {
     format: 'mhtml',
   });
 
-  expect(stringifyDomSnapshot(data)).toMatchSnapshot();
+  // Chromium can serialize the replay iframe's inline style before or after its size.
+  const snapshot = stringifyDomSnapshot(data).replace(
+    /^( +style="display: inherit; pointer-events: none")\n( +width="\d+"\n +height="\d+")$/m,
+    '$2\n$1',
+  );
+  expect(snapshot).toMatchSnapshot();
 }
 
 export function stripBase64(events: eventWithTime[]) {
