@@ -104,10 +104,10 @@ These features are off unless you turn them on, so upgrading changes nothing
 for an existing player.
 
 - `features.jump` adds back and forward buttons that jump by `seconds`
-  (default 10). Its `keyboard` option lets the left and right arrows jump and
-  Space play or pause: `'player'` while focus is in the player, or `'page'`
+  (default 10). Its `keyboard` option lets the left and right arrows jump,
+  comma and period jump half as far, and Space play or pause: `'player'` while focus is in the player, or `'page'`
   from anywhere on the page when this is the only visible player with page
-  shortcuts. Inputs, sliders, dialogs and other players keep their arrow keys,
+  shortcuts. Inputs, sliders, dialogs and other players keep these keys,
   and buttons, links and other controls keep Space. These keys need the
   controller.
 - The `clickToPlay` prop lets a click on the replay play or pause it, with or
@@ -137,6 +137,40 @@ replay offsets in milliseconds and name the source: `'button'`,
 `'keyboard'` or `'api'`. Jumps are ignored during live replay. While the
 replay is stalled, a jump moves the position it resumes from.
 
+### Timeline
+
+`features.timeline` groups the timeline options. Each one is off unless you
+set it.
+
+`compressInactive` shrinks inactive periods so that together they take at
+most `maxIdleShare` of the timeline's width. The share defaults to `0.2` and
+accepts `0.001` to `1`; `true` uses the default. Without it the timeline stays
+linear.
+
+```js
+new rrwebPlayer({
+  target: document.body,
+  props: {
+    events,
+    features: {
+      timeline: { compressInactive: { maxIdleShare: 0.25 }, seekPreview: true },
+    },
+  },
+});
+```
+
+The timeline draws compressed periods as hatched bands in `inactiveColor`, or
+in a shade of the toolbar's text color with the toolbar. That includes the
+inactivity after the last interaction. Markers, the playhead and seeking use
+the same mapping, while playback time, progress events and `goto()` stay in
+recording time. When no part of the recording counts as active, the timeline
+stays linear.
+
+`seekPreview: true` shows a dashed line and the time a click would seek to,
+while a mouse or pen is over the timeline. It follows the same mapping as the
+timeline, compression included. `seekPreview: { time: false }` shows the line
+without the time, for embeds where the recording's timing is beside the point.
+
 ### Toolbar
 
 `features.toolbar: true` replaces the classic button row with a compact
@@ -145,14 +179,20 @@ toolbar. It is off unless you turn it on.
 - Play or pause, the jump buttons when `features.jump` is set, and the
   current and total time.
 - A speed panel with a slider over the `speedOption` range and a button for
-  each `speedOption` value.
+  each `speedOption` value. Its button is marked while the speed differs
+  from `speed`.
 - A settings panel with Skip inactive and, when the recording has captions
   or timeline notes, an Annotations switch that shows or hides both together.
   It starts in the state `showCaptions` gives it.
 - Fullscreen.
 
 The panels open on hover and stay open on click. They keep keyboard focus,
-including inside a shadow root, and close with Escape.
+including inside a shadow root, and close with Escape. A panel opens below
+its button when the page leaves too little room above it.
+
+When the player is too narrow for every control, the panels fold into a
+More replay controls menu. Play, the jump buttons, the time and Fullscreen
+stay in the row, and the settings switches move onto the menu.
 
 Four CSS custom properties on the mounting element set the toolbar's colors:
 `--rrweb-player-surface`, `--rrweb-player-text`, `--rrweb-player-accent` and

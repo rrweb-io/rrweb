@@ -1,3 +1,4 @@
+import { MouseInteractions } from '@rrweb/types';
 import { describe, expect, it } from 'vitest';
 import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
@@ -80,4 +81,34 @@ describe('timeline indexing cost and ordering', () => {
     expect(getActiveCaption(captions, 1)?.text).toBe('1');
     expect(reads).toBeLessThan(20);
   });
+});
+
+it('compresses only the time before the first mouse sample', () => {
+  const events: eventWithTime[] = [
+    {
+      timestamp: 1000,
+      type: EventType.IncrementalSnapshot,
+      data: {
+        source: IncrementalSource.MouseInteraction,
+        type: MouseInteractions.Click,
+        id: 1,
+        x: 0,
+        y: 0,
+      },
+    },
+    {
+      timestamp: 11300,
+      type: EventType.IncrementalSnapshot,
+      data: {
+        source: IncrementalSource.MouseMove,
+        positions: [
+          { id: 1, x: 0, y: 0, timeOffset: -500 },
+          { id: 1, x: 1, y: 1, timeOffset: 0 },
+        ],
+      },
+    },
+  ];
+  const index = createTimelineIndex();
+  expect(index(events, 10000, true).periods).toEqual([]);
+  expect(index(events, 10000, false).periods).toEqual([[1000, 11300]]);
 });
