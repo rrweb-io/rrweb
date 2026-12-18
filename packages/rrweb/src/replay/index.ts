@@ -1517,6 +1517,20 @@ export class Replayer {
    * @param isSync - Whether the mutation should be applied synchronously (while fast-forwarding).
    */
   private applyMutation(d: Readonly<mutationData>, isSync: boolean) {
+    // RRDOM applies input to children before their parent. Commit a pending
+    // single-select value before enabling multiple, or it will overwrite
+    // subsequent option selections when the seek finishes.
+    if (
+      this.usingVirtualDom &&
+      d.attributes.some(({ id, attributes }) => {
+        if (typeof attributes.multiple !== 'string') return false;
+        const target = this.virtualDom.mirror.getNode(id) as RRElement | null;
+        return target?.tagName === 'SELECT' && target.inputData;
+      })
+    ) {
+      this.emitter.emit(ReplayerEvents.Flush);
+    }
+
     // Only apply virtual dom optimization if the fast-forward process has node mutation. Because the cost of creating a virtual dom tree and executing the diff algorithm is usually higher than directly applying other kind of events.
     if (this.config.useVirtualDom && !this.usingVirtualDom && isSync) {
       this.usingVirtualDom = true;
