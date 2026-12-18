@@ -439,7 +439,7 @@ export default class MutationBuffer {
     });
     changedOptions?.forEach((option) => {
       if (this.mirror.has(this.mirror.getId(option)))
-        this.inputRecorder.recordInput(option);
+        this.inputRecorder.recordOptionMutation(option);
     });
   };
 
@@ -520,6 +520,7 @@ export default class MutationBuffer {
         if (attributeName === 'multiple' && tagNameLower === 'select') {
           (this.changedSelects ??= new Set()).add(target as HTMLSelectElement);
         } else if (attributeName === 'selected' && tagNameLower === 'option') {
+          if (this.maskInputOptions.select) return;
           (this.changedOptions ??= new Set()).add(target as HTMLOptionElement);
         }
         if (
@@ -698,9 +699,16 @@ export default class MutationBuffer {
         return;
       }
       this.movedSet.add(n);
-      // Reconcile a reused option ID with its new state, including on seek.
-      if (n.nodeName === 'OPTION')
+      // Only options and groups moved directly can change their owner.
+      if (target && n.nodeName === 'OPTION') {
         (this.changedOptions ??= new Set()).add(n as HTMLOptionElement);
+      } else if (target && n.nodeName === 'OPTGROUP') {
+        (n as HTMLOptGroupElement)
+          .querySelectorAll('option')
+          .forEach((option) => {
+            (this.changedOptions ??= new Set()).add(option);
+          });
+      }
       let targetId: number | null = null;
       if (target && this.mirror.hasNode(target)) {
         targetId = this.mirror.getId(target);

@@ -281,6 +281,99 @@ describe('multiple select recording and replay', () => {
     expect(result.playback.values).toEqual([]);
   });
 
+  it.each(['duplicate', 'rename'])(
+    'reconciles a %s value after rapid toggles',
+    async (scenario) => {
+      await start(
+        '<select><option value="a">A</option><option value="a">B</option></select>',
+      );
+      await page.evaluate(async (scenario) => {
+        const { select } = window as TestWindow;
+        select.selectedIndex = scenario === 'duplicate' ? 1 : 0;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (scenario === 'rename') select.options[0].value = 'new';
+        select.multiple = true;
+        select.multiple = false;
+        select.multiple = true;
+      }, scenario);
+      expect((await replay('label')).playback.values).toEqual([
+        scenario === 'duplicate' ? 'B' : 'A',
+      ]);
+    },
+  );
+
+  it('reselects a moved option after its new owner becomes multiple', async () => {
+    await start(
+      '<select><option>D</option><option>E</option></select><select multiple><option>X</option></select>',
+    );
+    await page.evaluate(async () => {
+      const { select } = window as TestWindow;
+      const option = document.querySelectorAll('select')[1].options[0];
+      const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+      option.selected = true;
+      await tick();
+      select.add(option);
+      await tick();
+      select.value = 'E';
+      await tick();
+      select.multiple = true;
+      await tick();
+      option.selected = true;
+    });
+    expect((await replay()).playback.values).toEqual(['E', 'X']);
+  });
+
+  it('preserves explicit deselection when defaultSelected changes', async () => {
+    await start('<select multiple><option>A</option></select>');
+    await page.evaluate(async () => {
+      const option = (window as TestWindow).select.options[0];
+      option.selected = true;
+      option.selected = false;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      option.defaultSelected = true;
+    });
+    expect((await replay()).playback.values).toEqual([]);
+  });
+
+  it('omits selected attribute mutations for masked selects', async () => {
+    await start('<select multiple><option>A</option></select>', { mask: true });
+    await page.evaluate(() => {
+      (window as TestWindow).select.options[0].defaultSelected = true;
+    });
+    const result = await replay();
+    expect(result.inputs).toEqual([]);
+    expect(result.playback.values).toEqual([]);
+  });
+
+  it('skips option inputs before insertion into the recorded document', async () => {
+    await start('<select multiple></select>');
+    await page.evaluate(async () => {
+      const detached = document.createElement('select');
+      detached.multiple = true;
+      detached.add(new Option('A'));
+      detached.options[0].selected = true;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      (window as TestWindow).select.add(detached.options[0]);
+    });
+    const result = await replay();
+    expect(result.inputs).toEqual([]);
+    expect(result.playback.values).toEqual(['A']);
+  });
+
+  it('avoids option inputs when moving an untouched select with its parent', async () => {
+    await start(
+      '<div><select multiple><option selected>A</option><option>B</option></select></div><section></section>',
+    );
+    await page.evaluate(() => {
+      document
+        .querySelector('section')!
+        .append((window as TestWindow).select.parentElement!);
+    });
+    const result = await replay();
+    expect(result.inputs).toEqual([]);
+    expect(result.playback.values).toEqual(['A']);
+  });
+
   describe('switching modes', () => {
     beforeEach(async () => {
       await start(`<select>

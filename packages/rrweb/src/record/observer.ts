@@ -412,28 +412,29 @@ export function createInputRecorder({
 }: InputRecorderOptions) {
   const flushMutations = new WeakMap<Node, () => void>();
   const emit = callbackWrapper(inputCb);
-  const lastInputValueMap = new WeakMap<
-    Element,
-    inputValue & { selectedOptionId?: number }
-  >();
+  const lastInputValueMap = new WeakMap<Element, inputValue>();
 
   function recordModeChange(select: HTMLSelectElement, addedIds: Set<number>) {
-    // Setter hooks run later. A single-select write before enabling multiple
-    // may already have deselected the last recorded option.
-    const previous = lastInputValueMap.get(select)?.selectedOptionId;
-    if (select.multiple && previous !== undefined && previous !== -1) {
-      // Replay inserts options before applying multiple. Reconcile if a
-      // selected addition could have cleared the previous selection.
-      const selected = select.selectedOptions;
-      let preserved = false;
-      for (let i = 0; i < selected.length; i++) {
-        const id = mirror.getId(selected[i]);
-        if (addedIds.has(id)) return recordOptions(select);
-        if (id === previous) preserved = true;
-      }
-      if (preserved) {
-        lastInputValueMap.delete(select);
-        return;
+    const previous = lastInputValueMap.get(select);
+    if (select.multiple && previous) {
+      // Replay assigns .value, which picks the first matching option. Its
+      // identity can differ after a rename or when values are duplicated.
+      const options = select.options;
+      for (let i = 0; i < options.length; i++) {
+        if (options[i].value !== previous.text) continue;
+        // Replay inserts additions before enabling multiple, so a selected
+        // addition could have cleared the previous selection.
+        if (
+          options[i].selected &&
+          (!addedIds.size ||
+            !Array.from(select.selectedOptions).some((item) =>
+              addedIds.has(mirror.getId(item)),
+            ))
+        ) {
+          lastInputValueMap.delete(select);
+          return;
+        }
+        break;
       }
     }
     recordOptions(select);
@@ -457,14 +458,15 @@ export function createInputRecorder({
       // multiple state. A single-select edit can silently change any option.
       if (!multiple) lastInputValueMap.delete(item);
       if (previous === selected && (multiple || !selected)) continue;
-      if (shouldIgnore(item)) continue;
+      const id = mirror.getId(item);
+      if (id === -1 || !mirror.has(id) || shouldIgnore(item)) continue;
       const value = {
         text: '',
         isChecked: selected,
         ...(userTriggeredOnInput && { userTriggered }),
       };
       if (multiple) lastInputValueMap.set(item, value);
-      emit({ ...value, id: mirror.getId(item) });
+      emit({ ...value, id });
     }
   }
 
@@ -546,19 +548,23 @@ export function createInputRecorder({
       lastInputValue.text !== v.text ||
       lastInputValue.isChecked !== v.isChecked
     ) {
-      if (target.tagName === 'SELECT') {
-        const select = target as HTMLSelectElement;
-        lastInputValueMap.set(target, {
-          ...v,
-          selectedOptionId: mirror.getId(select.selectedOptions[0]),
-        });
-      } else {
-        lastInputValueMap.set(target, v);
-      }
+      lastInputValueMap.set(target, v);
       emit({ ...v, id: mirror.getId(target) });
     }
   }
-  return { recordInput, recordModeChange, flushMutations };
+  function recordOptionMutation(option: HTMLOptionElement) {
+    // Rebuilding an option or changing its selected attribute can override
+    // the last input on replay even if live selectedness stayed the same.
+    lastInputValueMap.delete(option);
+    recordInput(option);
+  }
+
+  return {
+    recordInput,
+    recordModeChange,
+    recordOptionMutation,
+    flushMutations,
+  };
 }
 
 function initInputObserver({
