@@ -1517,15 +1517,18 @@ export class Replayer {
    * @param isSync - Whether the mutation should be applied synchronously (while fast-forwarding).
    */
   private applyMutation(d: Readonly<mutationData>, isSync: boolean) {
-    // RRDOM applies input to children before their parent. Commit a pending
-    // single-select value before enabling multiple, or it will overwrite
-    // subsequent option selections when the seek finishes.
+    // Commit inputs in the mode in which they were recorded. RRDOM applies
+    // child inputs before the parent value, and removing multiple collapses
+    // the current selection before pending option inputs would be applied.
     if (
       this.usingVirtualDom &&
       d.attributes.some(({ id, attributes }) => {
-        if (typeof attributes.multiple !== 'string') return false;
+        if (!('multiple' in attributes)) return false;
         const target = this.virtualDom.mirror.getNode(id) as RRElement | null;
-        return target?.tagName === 'SELECT' && target.inputData;
+        return (
+          target?.tagName === 'SELECT' &&
+          (attributes.multiple === null || target.inputData)
+        );
       })
     ) {
       this.emitter.emit(ReplayerEvents.Flush);

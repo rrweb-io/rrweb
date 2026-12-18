@@ -1,3 +1,4 @@
+import { lastInputValueMap } from './input-value';
 import {
   type MaskInputOptions,
   maskInputValue,
@@ -391,7 +392,6 @@ function initViewportResizeObserver(
 }
 
 export const INPUT_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
-const lastInputValueMap: WeakMap<EventTarget, inputValue> = new WeakMap();
 function initInputObserver({
   inputCb,
   doc,
@@ -434,6 +434,8 @@ function initInputObserver({
     }
 
     if (tagName === 'SELECT' && (target as HTMLSelectElement).multiple) {
+      // The last single value no longer describes the selection.
+      lastInputValueMap.delete(target);
       // Even without a value, the option ID reveals the selection.
       if (maskInputOptions.select) return;
 

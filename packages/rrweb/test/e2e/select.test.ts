@@ -14,7 +14,7 @@ type TestWindow = Window &
     events: eventWithTime[];
   };
 
-describe('changing a single select to a multiple select', () => {
+describe('switching between single and multiple selection', () => {
   let browser: ISuite['browser'];
   let page: ISuite['page'];
   const bundle = path.resolve(__dirname, '../../dist/rrweb.umd.cjs');
@@ -91,50 +91,98 @@ describe('changing a single select to a multiple select', () => {
         if (source === 'option') select.options[2].selected = true;
       }, source);
       if (source === 'select') await page.select('select', 'b', 'c');
-      const events = await page.evaluate(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        return (window as TestWindow).events;
-      });
-      // Replay in a fresh document so the recorder and its DOM are gone.
-      await page.goto('about:blank');
-      await page.addScriptTag({ path: bundle });
-      const result = await page.evaluate(async (events) => {
-        const { Replayer, ReplayerEvents, EventType, IncrementalSource } = (
-          window as TestWindow
-        ).rrweb;
-        const transition = events.findIndex(
-          (event) =>
-            event.type === EventType.IncrementalSnapshot &&
-            event.data.source === IncrementalSource.Mutation &&
-            event.data.attributes.some(
-              ({ attributes }) => 'multiple' in attributes,
-            ),
-        );
-        events.forEach((event, i) => (event.timestamp = 1000 + 20 * i));
-        const replayer = new Replayer(events);
-        const state = () => {
-          const select =
-            replayer.iframe.contentDocument!.querySelector('select')!;
-          return {
-            multiple: select.multiple,
-            values: Array.from(select.selectedOptions, (o) => o.value),
-          };
-        };
-        await new Promise<void>((resolve) => {
-          replayer.on(ReplayerEvents.Finish, () => resolve());
-          replayer.play();
-        });
-        const playback = state();
-        replayer.pause(0);
-        replayer.pause(replayer.getMetaData().totalTime + 1);
-        const seek = state();
-        replayer.pause(transition * 20 - 1);
-        return { playback, seek, before: state() };
-      }, events);
+      const result = await replay();
       const expected = { multiple: true, values: ['b', 'c'] };
       expect(result.playback).toEqual(expected);
       expect(result.seek).toEqual(expected);
       expect(result.before).toEqual({ multiple: false, values: ['b'] });
     },
   );
+
+  it.each([false, true])(
+    'replays disabling multiple (restore previous value: %s)',
+    async (restore) => {
+      await setMultiple(true);
+      await page.select('select', 'a', 'c');
+      await setMultiple(false);
+      if (restore) await page.select('select', 'b');
+      const values = await page.evaluate(() =>
+        Array.from(
+          document.querySelector('select')!.selectedOptions,
+          (option) => option.value,
+        ),
+      );
+      expect(values).toHaveLength(1);
+      const result = await replay();
+      expect(result.before).toEqual({ multiple: true, values: ['a', 'c'] });
+      expect(result.playback).toEqual({ multiple: false, values });
+      expect(result.seek).toEqual({ multiple: false, values });
+    },
+  );
+
+  it('records an option again after switching back to multiple', async () => {
+    await setMultiple(true);
+    await page.select('select', 'a', 'c');
+    await setMultiple(false);
+    await setMultiple(true);
+    await page.select('select', 'a', 'c');
+    const result = await replay();
+    const expected = { multiple: true, values: ['a', 'c'] };
+    expect(result.playback).toEqual(expected);
+    expect(result.seek).toEqual(expected);
+  });
+
+  async function setMultiple(multiple: boolean) {
+    await page.evaluate((multiple) => {
+      document.querySelector('select')!.multiple = multiple;
+    }, multiple);
+  }
+
+  async function replay() {
+    const events = await page.evaluate(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return (window as TestWindow).events;
+    });
+    // Replay in a fresh document so the recorder and its DOM are gone.
+    await page.goto('about:blank');
+    await page.addScriptTag({ path: bundle });
+    return page.evaluate(async (events) => {
+      const { Replayer, ReplayerEvents, EventType, IncrementalSource } = (
+        window as TestWindow
+      ).rrweb;
+      let transition = -1;
+      events.forEach((event, i) => {
+        event.timestamp = 1000 + 20 * i;
+        if (
+          event.type === EventType.IncrementalSnapshot &&
+          event.data.source === IncrementalSource.Mutation &&
+          event.data.attributes.some(
+            ({ attributes }) => 'multiple' in attributes,
+          )
+        ) {
+          transition = i;
+        }
+      });
+      if (transition < 0) throw new Error('Missing multiple mutation');
+      const replayer = new Replayer(events);
+      const state = () => {
+        const select =
+          replayer.iframe.contentDocument!.querySelector('select')!;
+        return {
+          multiple: select.multiple,
+          values: Array.from(select.selectedOptions, (o) => o.value),
+        };
+      };
+      await new Promise<void>((resolve) => {
+        replayer.on(ReplayerEvents.Finish, () => resolve());
+        replayer.play();
+      });
+      const playback = state();
+      replayer.pause(0);
+      replayer.pause(replayer.getMetaData().totalTime + 1);
+      const seek = state();
+      replayer.pause(transition * 20 - 1);
+      return { playback, seek, before: state() };
+    }, events);
+  }
 });

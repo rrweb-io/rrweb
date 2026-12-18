@@ -31,6 +31,7 @@ import {
   closestElementOfNode,
 } from '../utils';
 import dom from '@rrweb/utils';
+import { lastInputValueMap } from './input-value';
 
 const moveKey = (id: number, parentId: number) => `${id}@${parentId}`;
 
@@ -505,6 +506,19 @@ export default class MutationBuffer {
           value === m.oldValue
         ) {
           return;
+        }
+
+        // Removing multiple can deselect options without emitting input.
+        // Do not deduplicate against those stale selections on the next toggle.
+        if (
+          tagNameLower === 'select' &&
+          attributeName === 'multiple' &&
+          value === null
+        ) {
+          const options = (target as HTMLSelectElement).options;
+          for (let i = 0; i < options.length; i++) {
+            lastInputValueMap.delete(options[i]);
+          }
         }
 
         let item = this.attributeMap.get(m.target);
