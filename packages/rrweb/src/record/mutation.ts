@@ -706,15 +706,14 @@ export default class MutationBuffer {
       // while the select was detached and outside the mutation observer.
       if (n.nodeName === 'OPTION' || n.nodeName === 'SELECT')
         this.inputRecorder.invalidateInput(n as Element);
-      // Only options and groups moved directly can change their owner.
-      if (target && n.nodeName === 'OPTION') {
+      // An option can also be moved inside a newly inserted group.
+      if (
+        n.nodeName === 'OPTION' &&
+        (target ||
+          (n.parentNode?.nodeName === 'OPTGROUP' &&
+            !this.movedSet.has(n.parentNode.parentNode as Node)))
+      ) {
         (this.changedOptions ??= new Set()).add(n as HTMLOptionElement);
-      } else if (target && n.nodeName === 'OPTGROUP') {
-        (n as HTMLOptGroupElement)
-          .querySelectorAll('option')
-          .forEach((option) => {
-            (this.changedOptions ??= new Set()).add(option);
-          });
       }
       let targetId: number | null = null;
       if (target && this.mirror.hasNode(target)) {

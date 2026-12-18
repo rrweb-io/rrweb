@@ -216,13 +216,13 @@ describe('multiple select recording and replay', () => {
     expect((await replay()).inputs).toEqual([]);
   });
 
-  it.each([false, true])(
-    'forgets stale option inputs after a round trip through another select (reselect: %s)',
-    async (reselect) => {
+  it.each(['direct', 'reselect', 'group'])(
+    'forgets stale option inputs after a round trip through another select (%s)',
+    async (action) => {
       await start(
         '<select multiple><option>C</option></select><select><option>D</option></select>',
       );
-      await page.evaluate(async (reselect) => {
+      await page.evaluate(async (action) => {
         const { select, rrweb } = window as TestWindow;
         const other = document.querySelectorAll('select')[1];
         const option = select.options[0];
@@ -232,14 +232,20 @@ describe('multiple select recording and replay', () => {
         await Promise.resolve();
         other.value = 'D';
         await new Promise((resolve) => setTimeout(resolve, 0));
-        select.add(option);
+        if (action === 'group') {
+          const group = document.createElement('optgroup');
+          group.append(option);
+          select.add(group);
+        } else select.add(option);
         await Promise.resolve();
         rrweb.addCustomEvent('checkpoint', {});
-        if (reselect) option.selected = true;
-      }, reselect);
+        if (action === 'reselect') option.selected = true;
+      }, action);
       const result = await replay();
       expect(result.checkpoints).toEqual([[]]);
-      expect(result.playback.values).toEqual(reselect ? ['C'] : []);
+      expect(result.playback.values).toEqual(
+        action === 'reselect' ? ['C'] : [],
+      );
     },
   );
 
@@ -436,6 +442,45 @@ describe('multiple select recording and replay', () => {
         { id: optionId, isChecked: true },
       ]);
     });
+
+    it('reconciles a value transferred to a different option before enabling multiple', async () => {
+      await page.evaluate(() => {
+        const { select } = window as TestWindow;
+        select.options[1].value = 'renamed';
+        select.options[2].value = 'b';
+        select.options[2].selected = true;
+        select.multiple = true;
+      });
+      expect((await replay('label')).playback.values).toEqual(['C']);
+    });
+
+    it.each([
+      { edit: 'rename', expected: ['B'] },
+      { edit: 'insert', expected: ['B', 'D'] },
+      { edit: 'group', expected: ['B', 'D'] },
+      { edit: 'replace', expected: ['D', 'E'] },
+    ])(
+      'keeps later option changes during seek ($edit)',
+      async ({ edit, expected }) => {
+        await setMultiple(true);
+        await page.evaluate((edit) => {
+          const { select } = window as TestWindow;
+          if (edit === 'rename') select.options[1].value = 'new';
+          else if (edit === 'replace')
+            select.innerHTML =
+              '<option selected>D</option><option selected>E</option>';
+          else {
+            const option = new Option('D', 'd', true, true);
+            if (edit === 'group') {
+              const group = document.createElement('optgroup');
+              group.append(option);
+              select.add(group);
+            } else select.add(option);
+          }
+        }, edit);
+        expect((await replay('label')).playback.values).toEqual(expected);
+      },
+    );
 
     it('captures a single option write just before enabling multiple', async () => {
       await page.evaluate(() => {

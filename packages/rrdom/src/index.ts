@@ -168,6 +168,39 @@ export class RRElement extends BaseRRElement {
 export class RRSelectElement extends RRElement {
   optionInputs?: Map<number, inputData>;
 
+  override setAttribute(name: string, value: string) {
+    super.setAttribute(name, value);
+    const input = this.inputData;
+    if (name !== 'multiple' || !input) return;
+
+    // Resolve the single value before the options change. Applying .value at
+    // the end of a seek would clear later additions or match renamed options.
+    this.inputData = null;
+    const mirror = (this.ownerDocument as RRDocument).mirror;
+    let matched = false;
+    for (const child of this.childNodes) {
+      const children =
+        child.nodeName === 'OPTGROUP' ? child.childNodes : [child];
+      for (const option of children) {
+        if (!(option instanceof RRElement) || option.tagName !== 'OPTION')
+          continue;
+        const optionValue =
+          option.getAttribute('value') ??
+          option.textContent
+            .replace(/[\t\n\f\r ]+/g, ' ')
+            .replace(/^ | $/g, '');
+        const isChecked = !matched && optionValue === input.text;
+        if (isChecked) matched = true;
+        option.setInput({
+          ...input,
+          id: mirror.getId(option),
+          text: '',
+          isChecked,
+        });
+      }
+    }
+  }
+
   override setInput(data: inputData) {
     // A later select.value replaces any earlier per-option changes.
     this.optionInputs = undefined;

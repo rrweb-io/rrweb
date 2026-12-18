@@ -412,7 +412,10 @@ export function createInputRecorder({
 }: InputRecorderOptions) {
   const flushMutations = new WeakMap<Node, () => void>();
   const emit = callbackWrapper(inputCb);
-  const lastInputValueMap = new WeakMap<Element, inputValue>();
+  const lastInputValueMap = new WeakMap<
+    Element,
+    inputValue & { selectedOptionId?: number }
+  >();
 
   function recordModeChange(select: HTMLSelectElement, addedIds: Set<number>) {
     const previous = lastInputValueMap.get(select);
@@ -426,6 +429,7 @@ export function createInputRecorder({
         // addition could have cleared the previous selection.
         if (
           options[i].selected &&
+          mirror.getId(options[i]) === previous.selectedOptionId &&
           (!addedIds.size ||
             !Array.from(select.selectedOptions).some((item) =>
               addedIds.has(mirror.getId(item)),
@@ -548,7 +552,17 @@ export function createInputRecorder({
       lastInputValue.text !== v.text ||
       lastInputValue.isChecked !== v.isChecked
     ) {
-      lastInputValueMap.set(target, v);
+      lastInputValueMap.set(
+        target,
+        target.tagName === 'SELECT'
+          ? {
+              ...v,
+              selectedOptionId: mirror.getId(
+                (target as HTMLSelectElement).selectedOptions[0],
+              ),
+            }
+          : v,
+      );
       emit({ ...v, id: mirror.getId(target) });
     }
   }

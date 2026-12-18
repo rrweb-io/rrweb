@@ -215,7 +215,7 @@ describe('diff algorithm for rrdom', () => {
       expect(replayer.applyInput).toHaveBeenCalledTimes(1);
     });
 
-    it('applies only the last grouped option input after the select value', () => {
+    it('resolves the single value before later grouped option inputs', () => {
       document.body.innerHTML =
         '<select><optgroup><option>A</option><option>B</option></optgroup></select>';
       const select = document.querySelector('select')!;
@@ -241,7 +241,10 @@ describe('diff algorithm for rrdom', () => {
       rrOption.setInput(change);
       const apply = vi.spyOn(replayer, 'applyInput');
       diff(document, rrdom, replayer);
-      expect(apply.mock.calls).toEqual([[value], [change]]);
+      expect(apply.mock.calls).toEqual([
+        [{ ...change, id: mirror.getId(select.options[0]) }],
+        [change],
+      ]);
     });
 
     it('ignores stale inputs after an option moves to another select', () => {
