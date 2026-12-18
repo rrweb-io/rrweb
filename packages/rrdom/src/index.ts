@@ -95,6 +95,9 @@ export class RRDocument extends BaseRRDocument {
       case 'IFRAME':
         element = new RRIFrameElement(upperTagName, this.mirror);
         break;
+      case 'SELECT':
+        element = new RRSelectElement(upperTagName);
+        break;
       case 'CANVAS':
         element = new RRCanvasElement(upperTagName);
         break;
@@ -148,6 +151,39 @@ export const RRDocumentType = BaseRRDocumentType;
 export class RRElement extends BaseRRElement {
   inputData: inputData | null = null;
   scrollData: scrollData | null = null;
+
+  setInput(data: inputData) {
+    if (this.tagName === 'OPTION') {
+      let owner = this.parentElement;
+      if (owner?.nodeName === 'OPTGROUP') owner = owner.parentElement;
+      if (owner instanceof RRSelectElement) {
+        owner.optionInputs.set(data.id, data);
+        return;
+      }
+    }
+    this.inputData = data;
+  }
+}
+
+export class RRSelectElement extends RRElement {
+  optionInputs = new Map<number, inputData>();
+  collapsedSelections: Map<number, inputData>[] = [];
+
+  override setInput(data: inputData) {
+    // Assigning select.value replaces all previous option selections.
+    this.collapsedSelections.length = 0;
+    this.optionInputs.clear();
+    this.inputData = data;
+  }
+
+  override removeAttribute(name: string) {
+    if (name === 'multiple' && this.getAttribute(name) !== null) {
+      // The browser collapses the current selection when multiple is removed.
+      this.collapsedSelections.push(this.optionInputs);
+      this.optionInputs = new Map();
+    }
+    super.removeAttribute(name);
+  }
 }
 
 export class RRMediaElement extends BaseRRMediaElement {}
@@ -193,6 +229,7 @@ interface RRElementTagNameMap {
   audio: RRMediaElement;
   canvas: RRCanvasElement;
   iframe: RRIFrameElement;
+  select: RRSelectElement;
   style: RRStyleElement;
   video: RRMediaElement;
 }

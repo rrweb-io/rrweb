@@ -24,6 +24,7 @@ import type {
   RRIFrameElement,
   RRMediaElement,
   RRStyleElement,
+  RRSelectElement,
   RRDocument,
   Mirror,
 } from '.';
@@ -117,7 +118,7 @@ export function diff(
 
   diffChildren(oldTree, newTree, replayer, rrnodeMirror);
 
-  diffAfterUpdatingChildren(oldTree, newTree, replayer);
+  diffAfterUpdatingChildren(oldTree, newTree, replayer, rrnodeMirror);
 }
 
 /**
@@ -201,7 +202,12 @@ function diffBeforeUpdatingChildren(
        * by running `diffProps` on the parent node before `diffChildren` is called,
        * we can ensure that the correct attributes (and therefore styles) have applied to parent nodes
        */
-      diffProps(oldElement, newRRElement, rrnodeMirror);
+      // Keep the old mode until pending selections have been collapsed.
+      if (
+        newRRElement.tagName !== 'SELECT' ||
+        !(newRRElement as RRSelectElement).collapsedSelections.length
+      )
+        diffProps(oldElement, newRRElement, rrnodeMirror);
       break;
     }
   }
@@ -215,6 +221,7 @@ function diffAfterUpdatingChildren(
   oldTree: Node,
   newTree: IRRNode,
   replayer: ReplayerHandler,
+  rrnodeMirror: Mirror,
 ) {
   switch (newTree.RRNodeType) {
     case RRNodeType.Document: {
@@ -233,6 +240,19 @@ function diffAfterUpdatingChildren(
        */
       newRRElement.inputData && replayer.applyInput(newRRElement.inputData);
       switch (newRRElement.tagName) {
+        case 'SELECT': {
+          const select = oldElement as HTMLSelectElement;
+          const rrSelect = newRRElement as RRSelectElement;
+          for (const inputs of rrSelect.collapsedSelections) {
+            select.multiple = true;
+            inputs.forEach((input) => replayer.applyInput(input));
+            select.multiple = false;
+          }
+          if (rrSelect.collapsedSelections.length)
+            diffProps(select, rrSelect, rrnodeMirror);
+          rrSelect.optionInputs.forEach((input) => replayer.applyInput(input));
+          break;
+        }
         case 'AUDIO':
         case 'VIDEO': {
           const oldMediaElement = oldTree as HTMLMediaElement;

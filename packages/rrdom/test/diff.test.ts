@@ -12,6 +12,7 @@ import {
   Mirror as RRNodeMirror,
   RRDocument,
   RRMediaElement,
+  type RRElement,
   printRRDom,
 } from '../src';
 import {
@@ -212,6 +213,35 @@ describe('diff algorithm for rrdom', () => {
       replayer.applyInput = vi.fn();
       diff(element, rrNode, replayer);
       expect(replayer.applyInput).toHaveBeenCalledTimes(1);
+    });
+
+    it('applies only the last grouped option input after the select value', () => {
+      document.body.innerHTML =
+        '<select><optgroup><option>A</option><option>B</option></optgroup></select>';
+      const select = document.querySelector('select')!;
+      const option = select.options[1];
+      const rrdom = buildFromDom(document, mirror) as RRDocument;
+      const rrSelect = rrdom.mirror.getNode(mirror.getId(select)) as RRElement;
+      const rrOption = rrdom.mirror.getNode(mirror.getId(option)) as RRElement;
+      const value = {
+        source: IncrementalSource.Input as const,
+        id: mirror.getId(select),
+        text: 'A',
+        isChecked: false,
+      };
+      const change = {
+        ...value,
+        id: mirror.getId(option),
+        text: '',
+        isChecked: true,
+      };
+      rrSelect.setInput(value);
+      rrSelect.setAttribute('multiple', '');
+      rrOption.setInput({ ...change, isChecked: false });
+      rrOption.setInput(change);
+      const apply = vi.spyOn(replayer, 'applyInput');
+      diff(document, rrdom, replayer);
+      expect(apply.mock.calls).toEqual([[value], [change]]);
     });
 
     it('should diff a Text node', () => {

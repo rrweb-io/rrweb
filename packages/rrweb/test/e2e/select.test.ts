@@ -120,6 +120,24 @@ describe('switching between single and multiple selection', () => {
     },
   );
 
+  it('keeps the collapsed selection when multiple is restored without input', async () => {
+    await setMultiple(true);
+    await page.select('select', 'a', 'c');
+    await setMultiple(false);
+    await setMultiple(true);
+    const values = await page.evaluate(() =>
+      Array.from(
+        document.querySelector('select')!.selectedOptions,
+        (option) => option.value,
+      ),
+    );
+    expect(values).toHaveLength(1);
+    const result = await replay();
+    expect(result.before).toEqual({ multiple: false, values });
+    expect(result.playback).toEqual({ multiple: true, values });
+    expect(result.seek).toEqual(result.playback);
+  });
+
   it('records an option again after switching back to multiple', async () => {
     await setMultiple(true);
     await page.select('select', 'a', 'c');

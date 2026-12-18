@@ -1,5 +1,6 @@
 ---
 "rrweb": patch
+"rrdom": patch
 "@rrweb/record": patch
 "@rrweb/replay": patch
 ---

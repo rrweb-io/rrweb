@@ -168,13 +168,6 @@ export class Replayer {
   // Keep the rootNode of the last hovered element. So  when hovering a new element, we can remove the last hovered element's :hover style.
   private lastHoveredRootNode: Document | ShadowRoot;
 
-  // RRDOM applies child inputs before parent inputs. Select values, option
-  // selections and changes to multiple must instead run in recording order.
-  private pendingSelectChanges: (
-    | inputData
-    | { id: number; multiple: string | null }
-  )[] = [];
-
   // In the fast-forward mode, only the last selection data needs to be applied.
   private lastSelectionData: selectionData | null = null;
 
@@ -307,22 +300,6 @@ export class Replayer {
             }
           }
         }
-
-        for (const change of this.pendingSelectChanges) {
-          const target = this.mirror.getNode(change.id);
-          if (!target) continue; // Removed during the seek.
-          if (!('multiple' in change)) {
-            this.applyInput(change, target);
-          } else if (change.multiple === null) {
-            (target as HTMLSelectElement).removeAttribute('multiple');
-          } else {
-            (target as HTMLSelectElement).setAttribute(
-              'multiple',
-              change.multiple,
-            );
-          }
-        }
-        this.pendingSelectChanges.length = 0;
 
         this.constructedStyleMutations.forEach((data) => {
           this.applyStyleSheetMutation(data);
@@ -982,7 +959,6 @@ export class Replayer {
     if (this.usingVirtualDom) {
       this.virtualDom.destroyTree();
       this.usingVirtualDom = false;
-      this.pendingSelectChanges.length = 0;
     }
 
     this.mirror.reset();
@@ -1437,11 +1413,7 @@ export class Replayer {
           if (!target) {
             return this.debugNodeNotFound(d, d.id);
           }
-          if (target.tagName === 'SELECT' || target.tagName === 'OPTION') {
-            this.pendingSelectChanges.push(d);
-          } else {
-            target.inputData = d;
-          }
+          target.setInput(d);
           break;
         }
         this.applyInput(d);
@@ -1941,18 +1913,6 @@ export class Replayer {
             continue;
           }
           const value = mutation.attributes[attributeName];
-          if (
-            attributeName === 'multiple' &&
-            this.usingVirtualDom &&
-            target.nodeName === 'SELECT' &&
-            (typeof value === 'string' || value === null)
-          ) {
-            this.pendingSelectChanges.push({
-              id: mutation.id,
-              multiple: value,
-            });
-            continue;
-          }
           if (value === null) {
             (target as Element | RRElement).removeAttribute(attributeName);
             if (attributeName === 'open')
@@ -2096,7 +2056,8 @@ export class Replayer {
     }
   }
 
-  private applyInput(d: inputData, target = this.mirror.getNode(d.id)) {
+  private applyInput(d: inputData) {
+    const target = this.mirror.getNode(d.id);
     if (!target) {
       return this.debugNodeNotFound(d, d.id);
     }
