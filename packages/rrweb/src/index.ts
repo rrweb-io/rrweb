@@ -26,6 +26,7 @@ export type { recordOptions, ReplayPlugin } from './types';
 
 const { addCustomEvent, addAnnotation } = record;
 const { freezePage } = record;
+const { unfreezePage } = record;
 const { takeFullSnapshot } = record;
 
 export {
@@ -33,6 +34,7 @@ export {
   addCustomEvent,
   addAnnotation,
   freezePage,
+  unfreezePage,
   takeFullSnapshot,
   Replayer,
   type playerConfig,

@@ -215,9 +215,9 @@ describe('recorder lifecycle', () => {
       record.freezePage();
       initialHost.remove();
       await flush();
-      // Any event other than a mutation unfreezes all buffers. Unfreezing the document's buffer emits the
+      // unfreezePage() unfreezes all buffers. Unfreezing the document's buffer emits the
       // removal, which releases the buffer of the removed shadow root.
-      record.addCustomEvent('unfreeze', {});
+      record.unfreezePage();
       events = [];
 
       laterHost.shadowRoot!.querySelector('span')!.textContent = 'changed';
@@ -263,7 +263,7 @@ describe('recorder lifecycle', () => {
       document.body.appendChild(host);
       await flush();
 
-      record.addCustomEvent('unfreeze', {});
+      record.unfreezePage();
       await flush();
 
       const captured = events.some((e) =>
