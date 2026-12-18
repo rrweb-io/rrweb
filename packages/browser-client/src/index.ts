@@ -568,6 +568,15 @@ export function start(
     } catch (e) {
       initialPayload.language = 'unknown';
     }
+    // browser, OS and device type are derived from these server side, so
+    // that the parsing can improve without customers updating this script.
+    // Chromium freezes the OS version in its user agent (Windows 11 reads
+    // as 10), so only the OS family is reliable
+    try {
+      initialPayload.userAgent = navigator.userAgent;
+    } catch (e) {
+      initialPayload.userAgent = 'unknown';
+    }
     try {
       userAgentData = (
         navigator as Navigator & { userAgentData?: UserAgentData }
@@ -594,6 +603,26 @@ export function start(
       }
     } catch {
       // Client hints are optional.
+    }
+    try {
+      // 0 without a touchscreen; also tells an iPad from the Mac it claims
+      // to be in its user agent
+      const maxTouchPoints = navigator.maxTouchPoints;
+      if (typeof maxTouchPoints === 'number') {
+        initialPayload.maxTouchPoints = maxTouchPoints;
+      }
+    } catch (e) {
+      // leave unset rather than claim there's no touchscreen
+    }
+    try {
+      // whether the main input is touch-like; a touchscreen laptop has
+      // touch points but a 'fine' primary pointer
+      initialPayload.primaryPointer =
+        ['coarse', 'fine', 'none'].find(
+          (accuracy) => window.matchMedia(`(pointer: ${accuracy})`).matches,
+        ) ?? 'unknown';
+    } catch (e) {
+      initialPayload.primaryPointer = 'unknown';
     }
     // the following is different to EventType.Meta width/height
     // which is used in replay; it's more about what size screen
