@@ -435,6 +435,40 @@ describe('multiple select recording and replay', () => {
     },
   );
 
+  it.each(['move', 'mode change'])(
+    'seeks forward across reattachment after a %s',
+    async (action) => {
+      await start(
+        `<select ${
+          action === 'move' ? 'multiple' : ''
+        }><option>A</option><option>B</option></select>`,
+      );
+      await page.evaluate(async (action) => {
+        const { select, rrweb } = window as TestWindow;
+        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+        const option = select.options[1];
+        if (action === 'move') option.selected = true;
+        else select.value = 'B';
+        await tick();
+        if (action === 'mode change') select.multiple = true;
+        await tick();
+        rrweb.addCustomEvent('checkpoint', {});
+        if (action === 'move') document.body.append(select);
+        await tick();
+        select.remove();
+        await tick();
+        option.selected = false;
+        await tick();
+        document.body.append(select);
+        await tick();
+        rrweb.addCustomEvent('end', {});
+      }, action);
+      const result = await replay();
+      expect(result.checkpoints[0]).toEqual(['B']);
+      expect(result.playback.values).toEqual([]);
+    },
+  );
+
   it('avoids option inputs when moving an untouched select with its parent', async () => {
     await start(
       '<div><select multiple><option selected>A</option><option>B</option></select></div><section></section>',
@@ -717,7 +751,9 @@ describe('multiple select recording and replay', () => {
           replayer.pause(time);
           return state().values;
         });
+        replayer.pause(replayer.getMetaData().totalTime + 1);
         return {
+          forwardSeek: state(),
           playback,
           seek,
           before,
@@ -728,6 +764,7 @@ describe('multiple select recording and replay', () => {
       { events, field, beforeTime: transition * 20 - 1, checkpoints },
     );
     expect(result.seek).toEqual(result.playback);
+    expect(result.forwardSeek).toEqual(result.playback);
     expect(result.seekFlushes).toBe(1);
     return { ...result, changes, inputs };
   }

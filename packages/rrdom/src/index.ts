@@ -152,14 +152,18 @@ export class RRElement extends BaseRRElement {
   inputData: inputData | null = null;
   scrollData: scrollData | null = null;
 
+  get optionOwner(): RRSelectElement | null {
+    if (this.tagName !== 'OPTION') return null;
+    let owner = this.parentElement;
+    if (owner?.nodeName === 'OPTGROUP') owner = owner.parentElement;
+    return owner instanceof RRSelectElement ? owner : null;
+  }
+
   setInput(data: inputData) {
-    if (this.tagName === 'OPTION') {
-      let owner = this.parentElement;
-      if (owner?.nodeName === 'OPTGROUP') owner = owner.parentElement;
-      if (owner instanceof RRSelectElement) {
-        (owner.optionInputs ??= new Map()).set(data.id, data);
-        return;
-      }
+    const owner = this.optionOwner;
+    if (owner) {
+      (owner.optionInputs ??= new Map()).set(data.id, data);
+      return;
     }
     this.inputData = data;
   }

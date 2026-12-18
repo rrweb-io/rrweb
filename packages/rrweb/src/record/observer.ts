@@ -571,11 +571,7 @@ export function createInputRecorder({
   return {
     recordInput,
     recordModeChange,
-    invalidateInput(element: Element) {
-      const previous = lastInputValueMap.get(element);
-      lastInputValueMap.delete(element);
-      return previous;
-    },
+    invalidateInput: (element: Element) => lastInputValueMap.delete(element),
     flushMutations,
   };
 }

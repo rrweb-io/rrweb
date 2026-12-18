@@ -704,21 +704,8 @@ export default class MutationBuffer {
       this.movedSet.add(n);
       // The new serialization replaces replay state, including edits made
       // while the select was detached and outside the mutation observer.
-      if (n.nodeName === 'SELECT')
+      if (n.nodeName === 'SELECT' || n.nodeName === 'OPTION')
         this.inputRecorder.invalidateInput(n as Element);
-      if (n.nodeName === 'OPTION') {
-        const option = n as HTMLOptionElement;
-        const previous = this.inputRecorder.invalidateInput(option);
-        // A seek may reuse the old DOM option, including its dirty selectedness.
-        if (
-          target ||
-          (previous && previous.isChecked !== option.selected) ||
-          (option.parentNode?.nodeName === 'OPTGROUP' &&
-            !this.movedSet.has(option.parentNode.parentNode as Node))
-        ) {
-          (this.changedOptions ??= new Set()).add(option);
-        }
-      }
       let targetId: number | null = null;
       if (target && this.mirror.hasNode(target)) {
         targetId = this.mirror.getId(target);
