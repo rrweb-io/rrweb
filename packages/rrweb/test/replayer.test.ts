@@ -137,6 +137,61 @@ describe('replayer', function () {
     expect(result.middle).toEqual([true, true]);
   });
 
+  it.each([
+    { change: 'select', initial: false, selected: true },
+    { change: 'deselect', initial: true, selected: false },
+  ])(
+    'can $change an optgroup option without changing other selections',
+    async ({ initial, selected }) => {
+      const result = await page.evaluate(
+        async ({ initial, selected }) => {
+          const { record, Replayer, EventType, IncrementalSource } = (
+            window as IWindow
+          ).rrweb;
+          document.body.innerHTML = `<select multiple>
+            <optgroup label="First">
+              <option selected>A</option>
+              <option ${initial ? 'selected' : ''}>B</option>
+            </optgroup>
+            <optgroup label="Second"><option selected>C</option></optgroup>
+          </select>`;
+          const option = document.querySelector('select')!.options[1];
+          const events: eventWithTime[] = [];
+          const stop = record({ emit: (event) => events.push(event) })!;
+          const id = record.mirror.getId(option);
+          // Exercise the option setter alone, without a select-level input event.
+          option.selected = selected;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          stop();
+
+          const inputs = events.flatMap(({ type, data }) =>
+            type === EventType.IncrementalSnapshot &&
+            data.source === IncrementalSource.Input
+              ? [[data.id, data.isChecked]]
+              : [],
+          );
+          const replayer = new Replayer(events);
+          replayer.pause(replayer.getMetaData().totalTime + 1);
+          const options =
+            replayer.iframe.contentDocument!.querySelectorAll(
+              'optgroup option',
+            );
+          return {
+            id,
+            inputs,
+            states: Array.from(
+              options,
+              (item) => (item as HTMLOptionElement).selected,
+            ),
+          };
+        },
+        { initial, selected },
+      );
+      expect(result.inputs).toEqual([[result.id, selected]]);
+      expect(result.states).toEqual([true, selected, true]);
+    },
+  );
+
   it('omits masked multiple selections from input events', async () => {
     const inputs = await page.evaluate(async () => {
       const { record, EventType, IncrementalSource } = (window as IWindow)
