@@ -4,6 +4,8 @@ Capture only in a local/test environment with synthetic accounts and data. Never
 
 Prefer an existing application integration only when the test can access `start`, `getRecordingId`, `addAnnotation`, `addCustomEvent`, and `stop`, and can verify `includePii: false` and `maskAllInputs: true`. Use the fallback only when no recorder is active. If an active integration cannot prove those settings, stop and report capture unavailable. Never run two recorders.
 
+For every skill capture, set `jsEntrypoint: 'skill'` and pass `meta.skill` and `meta.agent` as shown below. Set `agent` to the running agent's stable product slug (e.g. `codex` or `claude-code`), or `unknown` if unavailable. Never include model versions, user names, prompts or session IDs. Configure an existing integration before it starts or use a fresh test page with autostart disabled. Keep the same attribution on reload.
+
 ## Load the public capture key
 
 Resolve the helper relative to this installed skill's `SKILL.md`. It is a dependency-free Node.js module and does not depend on a Git checkout or package installation:
@@ -29,6 +31,8 @@ Use an annotation-capable official browser-client bundle. The current release is
 type RrwebBrowserClient = {
   start(options: {
     publicApiKey: string;
+    jsEntrypoint: 'skill';
+    meta: { skill: 'rrweb-frontend-replay-proof'; agent: string };
     includePii: boolean;
     maskAllInputs: boolean;
   }): void;
@@ -42,6 +46,7 @@ type RrwebBrowserClient = {
   stop(resetSession: boolean): void;
 };
 
+// Supply agentSlug from the test runner as described above.
 const context = await browser.newContext();
 const page = await context.newPage();
 let started = false;
@@ -56,7 +61,7 @@ try {
     url: 'https://cdn.rrweb.com/browser-client/current/browser-client.umd.min.cjs',
   });
   await page.evaluate(
-    ({ apiKey }) => {
+    ({ apiKey, agent }) => {
       const client = (
         window as typeof window & {
           rrwebBrowserClient: RrwebBrowserClient;
@@ -69,11 +74,13 @@ try {
       }
       client.start({
         publicApiKey: apiKey,
+        jsEntrypoint: 'skill',
+        meta: { skill: 'rrweb-frontend-replay-proof', agent },
         includePii: false,
         maskAllInputs: true,
       });
     },
-    { apiKey: publicApiKey },
+    { apiKey: publicApiKey, agent: agentSlug },
   );
   started = true;
 

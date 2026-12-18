@@ -320,6 +320,23 @@ describe('@rrweb/browser-client load diagnostics', () => {
     expect(payload).not.toHaveProperty('jsSource');
   });
 
+  it('keeps skill and agent metadata alongside the explicit entrypoint', async () => {
+    const client = await importFreshClient();
+    const meta = { skill: 'rrweb-frontend-replay-proof', agent: 'codex' };
+    client.start({
+      publicApiKey: 'public_key_rr_test',
+      includePii: false,
+      maskAllInputs: true,
+      jsEntrypoint: 'skill',
+      meta,
+      emit: () => undefined,
+    });
+    expect(latestRecordingMetaPayload()).toMatchObject({
+      jsEntrypoint: 'skill',
+      ...meta,
+    });
+  });
+
   it('uses the default api.rrweb.com endpoint for programmatic start without serverUrl', async () => {
     const client = await importFreshClient();
 
