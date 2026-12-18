@@ -202,12 +202,19 @@ describe('player customization', () => {
     player.goto(4000, false);
     expect(arrow(document.body, '.')).toBe(false);
     expect(player.getReplayer().getCurrentTime()).toBe(5000);
-    const slider = target.querySelector<HTMLElement>('[role="slider"].rr-progress__slider')!;
+    const slider = target.querySelector<HTMLElement>(
+      '[role="slider"].rr-progress__slider',
+    )!;
     expect(arrow(slider, ',')).toBe(false);
     expect(player.getReplayer().getCurrentTime()).toBe(4000);
     expect(
       document.body.dispatchEvent(
-        new KeyboardEvent('keydown', { key: '.', ctrlKey: true, bubbles: true, cancelable: true }),
+        new KeyboardEvent('keydown', {
+          key: '.',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
       ),
     ).toBe(true);
     expect(player.getReplayer().getCurrentTime()).toBe(4000);
@@ -2452,7 +2459,9 @@ describe('player annotations', () => {
   it('marks the speed button while the speed is not 1×', async () => {
     const player = await mountToolbar({ speedOption: [0.5, 0.996, 1, 2] });
     const button = () =>
-      target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="speed"]')!;
+      target.querySelector<HTMLElement>(
+        '.rr-toolbar__control[data-rr-panel="speed"]',
+      )!;
     const description = () => {
       const id = button().getAttribute('aria-describedby');
       return id ? target.querySelector(`#${id}`)?.textContent : null;
@@ -2479,7 +2488,9 @@ describe('player annotations', () => {
   it('leaves the speed button unmarked at the speed the host set', async () => {
     const player = await mountToolbar({ speed: 2, speedOption: [1, 2, 2.004] });
     const button = () =>
-      target.querySelector<HTMLElement>('.rr-toolbar__control[data-rr-panel="speed"]')!;
+      target.querySelector<HTMLElement>(
+        '.rr-toolbar__control[data-rr-panel="speed"]',
+      )!;
     const description = () => {
       const id = button().getAttribute('aria-describedby');
       return id ? target.querySelector(`#${id}`)?.textContent : null;
