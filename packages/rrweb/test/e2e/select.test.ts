@@ -127,6 +127,7 @@ describe('switching between single and multiple selection', () => {
     await setMultiple(true);
     await page.select('select', 'a', 'c');
     const result = await replay();
+    expect(result.seekFlushes).toBe(1);
     const expected = { multiple: true, values: ['a', 'c'] };
     expect(result.playback).toEqual(expected);
     expect(result.seek).toEqual(expected);
@@ -179,10 +180,13 @@ describe('switching between single and multiple selection', () => {
       });
       const playback = state();
       replayer.pause(0);
+      let flushes = 0;
+      replayer.on(ReplayerEvents.Flush, () => flushes++);
       replayer.pause(replayer.getMetaData().totalTime + 1);
+      const seekFlushes = flushes;
       const seek = state();
       replayer.pause(transition * 20 - 1);
-      return { playback, seek, before: state() };
+      return { playback, seek, before: state(), seekFlushes };
     }, events);
   }
 });
