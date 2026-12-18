@@ -360,6 +360,41 @@ describe('multiple select recording and replay', () => {
     expect(result.playback.values).toEqual(['A']);
   });
 
+  it.each([
+    { property: 'selected', reattached: [], final: ['A'] },
+    { property: 'value', reattached: ['B'], final: ['A', 'B'] },
+    { property: 'defaultSelected', reattached: ['A'], final: [] },
+  ])(
+    'refreshes option state after a detached select changes via $property',
+    async ({ property, reattached, final }) => {
+      await start(
+        '<select multiple><option>A</option><option>B</option></select>',
+      );
+      await page.evaluate(async (property) => {
+        const { select } = window as TestWindow;
+        const option = select.options[0];
+        const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+        if (property === 'defaultSelected')
+          select.dispatchEvent(new Event('change'));
+        else option.selected = true;
+        await tick();
+        select.remove();
+        await tick();
+        if (property === 'value') select.value = 'B';
+        else if (property === 'defaultSelected') option.defaultSelected = true;
+        else option.selected = false;
+        await tick();
+        document.body.append(select);
+        await tick();
+        (window as TestWindow).rrweb.addCustomEvent('checkpoint', {});
+        option.selected = property !== 'defaultSelected';
+      }, property);
+      const result = await replay();
+      expect(result.checkpoints).toEqual([reattached]);
+      expect(result.playback.values).toEqual(final);
+    },
+  );
+
   it('avoids option inputs when moving an untouched select with its parent', async () => {
     await start(
       '<div><select multiple><option selected>A</option><option>B</option></select></div><section></section>',

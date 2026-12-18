@@ -439,7 +439,7 @@ export default class MutationBuffer {
     });
     changedOptions?.forEach((option) => {
       if (this.mirror.has(this.mirror.getId(option)))
-        this.inputRecorder.recordOptionMutation(option);
+        this.inputRecorder.recordInput(option);
     });
   };
 
@@ -521,6 +521,9 @@ export default class MutationBuffer {
           (this.changedSelects ??= new Set()).add(target as HTMLSelectElement);
         } else if (attributeName === 'selected' && tagNameLower === 'option') {
           if (this.maskInputOptions.select) return;
+          // Replay may apply the attribute even if a prior setter made the
+          // live option ignore it. Always record its actual selectedness.
+          this.inputRecorder.invalidateInput(target);
           (this.changedOptions ??= new Set()).add(target as HTMLOptionElement);
         }
         if (
@@ -699,6 +702,10 @@ export default class MutationBuffer {
         return;
       }
       this.movedSet.add(n);
+      // The new serialization replaces replay state, including edits made
+      // while the select was detached and outside the mutation observer.
+      if (n.nodeName === 'OPTION' || n.nodeName === 'SELECT')
+        this.inputRecorder.invalidateInput(n as Element);
       // Only options and groups moved directly can change their owner.
       if (target && n.nodeName === 'OPTION') {
         (this.changedOptions ??= new Set()).add(n as HTMLOptionElement);

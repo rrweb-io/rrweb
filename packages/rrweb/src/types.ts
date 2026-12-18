@@ -97,7 +97,7 @@ export type InputRecorderOptions = {
 export type observerParam = {
   inputRecorder: {
     recordInput: (target: HTMLElement | null, event?: Event) => void;
-    recordOptionMutation: (option: HTMLOptionElement) => void;
+    invalidateInput: (element: Element) => void;
     recordModeChange: (
       select: HTMLSelectElement,
       addedIds: Set<number>,

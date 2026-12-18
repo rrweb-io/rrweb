@@ -552,17 +552,10 @@ export function createInputRecorder({
       emit({ ...v, id: mirror.getId(target) });
     }
   }
-  function recordOptionMutation(option: HTMLOptionElement) {
-    // Rebuilding an option or changing its selected attribute can override
-    // the last input on replay even if live selectedness stayed the same.
-    lastInputValueMap.delete(option);
-    recordInput(option);
-  }
-
   return {
     recordInput,
     recordModeChange,
-    recordOptionMutation,
+    invalidateInput: (element: Element) => lastInputValueMap.delete(element),
     flushMutations,
   };
 }
