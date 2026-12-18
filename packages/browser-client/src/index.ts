@@ -81,6 +81,8 @@ let defaultClientConfig: clientConfig = {
 const sessionStorageName = 'rrweb-browser-client-recording-id';
 const sequenceStoragePrefix = 'rrweb-browser-client-sequence-id:';
 const webdriverStoragePrefix = 'rrweb-browser-client-webdriver:';
+// A new start() can reuse the recording ID before the previous POST settles.
+const pendingWebdriverUploads = new Set<string>();
 const wsLimit = 10e5; // this is approximate and depends on the browser, also on how unicode is encoded (we are comparing against the length of a javascript string)
 const wsReadyStateOpen = 1; // WebSocket.OPEN
 const fallbackPostDelay = 5 * 1000;
@@ -461,8 +463,22 @@ export function start(
     events.forEach((eventStr) => socket.send(eventStr));
     markWebdriverSent(events);
   };
-  const postBuffer = (unloading = false) =>
-    postData(postUrl, publicApiKey, buffer, unloading, markWebdriverSent);
+  const postBuffer = async (unloading = false) => {
+    const uploadingWebdriver =
+      webdriverEvent !== undefined && !pendingWebdriverUploads.has(recordingId);
+    if (uploadingWebdriver) pendingWebdriverUploads.add(recordingId);
+    try {
+      await postData(
+        postUrl,
+        publicApiKey,
+        buffer,
+        unloading,
+        markWebdriverSent,
+      );
+    } finally {
+      if (uploadingWebdriver) pendingWebdriverUploads.delete(recordingId);
+    }
+  };
 
   const handleMessage = (_: Websocket, ev: MessageEvent) => {
     const parsedEvent: unknown = JSON.parse(String(ev.data));
@@ -705,6 +721,7 @@ export function start(
       try {
         if (
           navigator.webdriver === true &&
+          !pendingWebdriverUploads.has(recordingId) &&
           sessionStorage.getItem(webdriverStorageKey) === null
         ) {
           initialPayload.webdriver = true;
