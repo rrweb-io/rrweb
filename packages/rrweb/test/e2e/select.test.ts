@@ -28,20 +28,25 @@ describe('multiple select recording and replay', () => {
     await page.addScriptTag({ path: bundle });
   });
 
-  async function start(html: string, mask = false) {
+  async function start(html: string, { mask = false, shadow = false } = {}) {
     await page.evaluate(
-      ({ html, mask }) => {
+      ({ html, mask, shadow }) => {
         const win = window as TestWindow;
-        document.body.innerHTML = html;
+        const root = shadow
+          ? document.body
+              .appendChild(document.createElement('div'))
+              .attachShadow({ mode: 'open' })
+          : document.body;
+        root.innerHTML = html;
         win.events = [];
         win.rrweb.record({
           emit: (event) => win.events.push(event),
           maskInputOptions: { select: mask },
         });
         // Start virtual DOM replay before the first input during a seek.
-        document.querySelector('select')!.setAttribute('aria-label', 'Choices');
+        root.querySelector('select')!.setAttribute('aria-label', 'Choices');
       },
-      { html, mask },
+      { html, mask, shadow },
     );
   }
 
@@ -107,11 +112,57 @@ describe('multiple select recording and replay', () => {
   it('omits masked option inputs even when multiple is removed', async () => {
     await start(
       '<select multiple><option>A</option><option>B</option></select>',
-      true,
+      { mask: true },
     );
     await page.select('select', 'A', 'B');
     await setMultiple(false);
     expect((await replay()).inputs).toEqual([]);
+  });
+
+  describe('shadow DOM', () => {
+    const html = `<select multiple>
+      <option selected>A</option>
+      <optgroup label="Group"><option>B</option><option>C</option></optgroup>
+    </select>`;
+
+    it('records keyboard selection across the shadow boundary', async () => {
+      await start(html, { shadow: true });
+      await page.focus('pierce/select');
+      await page.keyboard.press('Home');
+      await page.keyboard.down('Shift');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.up('Shift');
+      const result = await replay();
+      expect(result.playback).toEqual({ multiple: true, values: ['A', 'B'] });
+      expect(result.seek).toEqual(result.playback);
+    });
+
+    it.each([false, true])(
+      'captures grouped option changes and removal of multiple (masked: %s)',
+      async (mask) => {
+        await start(html, { shadow: true, mask });
+        const id = await page.evaluate(async () => {
+          const select = document
+            .querySelector('div')!
+            .shadowRoot!.querySelector('select')!;
+          const option = select.options[2];
+          option.selected = true;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          select.multiple = false;
+          return (window as TestWindow).rrweb.record.mirror.getId(option);
+        });
+        const result = await replay();
+        if (mask) {
+          expect(result.inputs).toEqual([]);
+          return;
+        }
+        expect(result.inputs).toContainEqual([id, true, '']);
+        expect(result.inputs).toContainEqual([id, false, '']);
+        expect(result.before).toEqual({ multiple: true, values: ['A', 'C'] });
+        expect(result.playback).toEqual({ multiple: false, values: ['A'] });
+        expect(result.seek).toEqual(result.playback);
+      },
+    );
   });
 
   describe('switching modes', () => {
@@ -279,8 +330,9 @@ describe('multiple select recording and replay', () => {
         );
         const replayer = new Replayer(events);
         const state = () => {
-          const select =
-            replayer.iframe.contentDocument!.querySelector('select')!;
+          const doc = replayer.iframe.contentDocument!;
+          const root = doc.body.firstElementChild?.shadowRoot ?? doc;
+          const select = root.querySelector('select')!;
           return {
             multiple: select.multiple,
             values: Array.from(select.selectedOptions, (o) => o[field]),
