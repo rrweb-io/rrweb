@@ -1,4 +1,3 @@
-import { mediaSelectorPlugin, pseudoClassPlugin } from './css';
 import {
   type serializedNodeWithId,
   type serializedElementNodeWithId,
@@ -7,13 +6,13 @@ import {
   type legacyAttributes,
 } from '@rrweb/types';
 import { type tagMap, type BuildCache } from './types';
+import { type CssRewriteCache, rewriteCss } from './css-rewrite-cache';
 import {
   isElement,
   Mirror,
   isNodeMetaEqual,
   extractFileExtension,
 } from './rebuild-utils';
-import postcss from 'postcss';
 
 const tagMap: tagMap = {
   script: 'noscript',
@@ -64,28 +63,21 @@ function getTagName(n: elementNode): string {
 }
 
 export function adaptCssForReplay(cssText: string, cache: BuildCache): string {
+  const cssRewriteCache = cache?.cssRewriteCache;
+  if (cssRewriteCache) return cssRewriteCache.rewrite(cssText);
+
   const cachedStyle = cache?.stylesWithHoverClass.get(cssText);
-  if (cachedStyle) return cachedStyle;
+  if (cachedStyle !== undefined) return cachedStyle;
 
-  let result = cssText;
-  try {
-    const ast: { css: string } = postcss([
-      mediaSelectorPlugin,
-      pseudoClassPlugin,
-    ]).process(cssText);
-    result = ast.css;
-  } catch (error) {
-    console.warn('Failed to adapt css for replay', error);
-  }
-
+  const result = rewriteCss(cssText);
   cache?.stylesWithHoverClass.set(cssText, result);
   return result;
 }
 
-export function createCache(): BuildCache {
-  const stylesWithHoverClass: Map<string, string> = new Map();
+export function createCache(cssRewriteCache?: CssRewriteCache): BuildCache {
   return {
-    stylesWithHoverClass,
+    stylesWithHoverClass: new Map(),
+    cssRewriteCache,
   };
 }
 
