@@ -20,7 +20,7 @@ Install Node.js 22 or later. The skill uses the project’s rrweb CLI or runs it
 npx --yes @rrweb/cli replay share --check --skill-protocol 1
 ```
 
-Create or sign in to an rrweb Cloud account, then sign in the CLI. It prints a URL and a code; open the URL in any browser, enter the code, choose an organization and approve access. This works even when the agent runs on another machine. Create a public API key in your organization if it has none. [Create an account](https://app.rrweb.com/signup) · [Manage API keys](https://app.rrweb.com/api-keys)
+Sign in to rrweb Cloud through the CLI. Open the URL it prints in any browser, enter the code, choose an organization and approve access. This works even when the agent runs on another machine. Create a public API key in your organization if it has none. [Create an account](https://app.rrweb.com/signup) · [Manage API keys](https://app.rrweb.com/api-keys)
 
 ```sh
 npx --yes @rrweb/cli auth login --device
@@ -30,7 +30,7 @@ Anyone with the replay link can watch. For a public PR or trail, the recording o
 
 The agent needs access to a local or test build, browser automation, and permission to update the review description.
 
-Agents can discover the skill from a frontend task. You can also request it by name with `rrweb-proof`.
+To require replay proof for frontend changes, add the [optional rule](#require-proof-in-your-repository) to your repository’s `AGENTS.md`.
 
 ## Codex discovery
 
@@ -65,7 +65,7 @@ over the repository setting. Recording retention stays the same.
 
 ## Require proof in your repository
 
-Skill discovery helps agents find the workflow. To require it on applicable changes, add this optional rule to your repository's `AGENTS.md` or the agent instructions for the relevant package.
+Add this rule to the root `AGENTS.md` or scope it to the relevant package.
 
 ```markdown
 If a change affects what people see or do in the browser, including admin
