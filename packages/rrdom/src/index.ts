@@ -165,6 +165,13 @@ export class RRElement extends BaseRRElement {
   }
 }
 
+// Implicit option values include descendant text, excluding comments and scripts.
+function optionText(node: IRRNode): string {
+  if (node.nodeType === NodeType.TEXT_NODE) return node.textContent ?? '';
+  if (node.nodeName === 'SCRIPT') return '';
+  return node.childNodes.map(optionText).join('');
+}
+
 export class RRSelectElement extends RRElement {
   optionInputs?: Map<number, inputData>;
 
@@ -186,7 +193,7 @@ export class RRSelectElement extends RRElement {
           continue;
         const optionValue =
           option.getAttribute('value') ??
-          option.textContent
+          optionText(option)
             .replace(/[\t\n\f\r ]+/g, ' ')
             .replace(/^ | $/g, '');
         const isChecked = !matched && optionValue === input.text;

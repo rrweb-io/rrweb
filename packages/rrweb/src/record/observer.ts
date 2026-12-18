@@ -414,31 +414,33 @@ export function createInputRecorder({
   const emit = callbackWrapper(inputCb);
   const lastInputValueMap = new WeakMap<
     Element,
-    inputValue & { selectedOptionId?: number }
+    inputValue & { replayOptionId?: number }
   >();
+
+  // .value selects the first match, which may differ from selectedIndex.
+  function firstMatch(select: HTMLSelectElement, value: string) {
+    const options = select.options;
+    for (let i = 0; i < options.length; i++) {
+      if (options[i].value === value) return options[i];
+    }
+  }
 
   function recordModeChange(select: HTMLSelectElement, addedIds: Set<number>) {
     const previous = lastInputValueMap.get(select);
     if (select.multiple && previous) {
-      // Replay assigns .value, which picks the first matching option. Its
-      // identity can differ after a rename or when values are duplicated.
-      const options = select.options;
-      for (let i = 0; i < options.length; i++) {
-        if (options[i].value !== previous.text) continue;
-        // Replay inserts additions before enabling multiple, so a selected
-        // addition could have cleared the previous selection.
-        if (
-          options[i].selected &&
-          mirror.getId(options[i]) === previous.selectedOptionId &&
-          (!addedIds.size ||
-            !Array.from(select.selectedOptions).some((item) =>
-              addedIds.has(mirror.getId(item)),
-            ))
-        ) {
-          lastInputValueMap.delete(select);
-          return;
-        }
-        break;
+      // Forward playback matched at input time. A seek resolves the value
+      // at the mode change, after this batch's additions and renames.
+      const match = firstMatch(select, previous.text);
+      if (
+        match?.selected &&
+        mirror.getId(match) === previous.replayOptionId &&
+        (!addedIds.size ||
+          !Array.from(select.selectedOptions).some((item) =>
+            addedIds.has(mirror.getId(item)),
+          ))
+      ) {
+        lastInputValueMap.delete(select);
+        return;
       }
     }
     recordOptions(select);
@@ -557,8 +559,8 @@ export function createInputRecorder({
         target.tagName === 'SELECT'
           ? {
               ...v,
-              selectedOptionId: mirror.getId(
-                (target as HTMLSelectElement).selectedOptions[0],
+              replayOptionId: mirror.getId(
+                firstMatch(target as HTMLSelectElement, v.text),
               ),
             }
           : v,
@@ -569,7 +571,11 @@ export function createInputRecorder({
   return {
     recordInput,
     recordModeChange,
-    invalidateInput: (element: Element) => lastInputValueMap.delete(element),
+    invalidateInput(element: Element) {
+      const previous = lastInputValueMap.get(element);
+      lastInputValueMap.delete(element);
+      return previous;
+    },
     flushMutations,
   };
 }

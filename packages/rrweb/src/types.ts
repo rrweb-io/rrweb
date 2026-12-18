@@ -21,6 +21,7 @@ import type {
   fontCallback,
   hooksParam,
   inputCallback,
+  inputValue,
   IWindow,
   KeepIframeSrcFn,
   listenerHandler,
@@ -97,7 +98,7 @@ export type InputRecorderOptions = {
 export type observerParam = {
   inputRecorder: {
     recordInput: (target: HTMLElement | null, event?: Event) => void;
-    invalidateInput: (element: Element) => void;
+    invalidateInput: (element: Element) => inputValue | undefined;
     recordModeChange: (
       select: HTMLSelectElement,
       addedIds: Set<number>,
