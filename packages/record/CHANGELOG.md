@@ -1,5 +1,16 @@
 # @rrweb/record
 
+## 2.4.1
+
+### Patch Changes
+
+- [#2001](https://github.com/rrweb-io/rrweb/pull/2001) [`ec5822d`](https://github.com/rrweb-io/rrweb/commit/ec5822dada059cef9826c0665e2d0bb46d30de59) Thanks [@roggernaut](https://github.com/roggernaut)! - Record TouchCancel when a touch is cancelled by the browser (e.g. a swipe that scrolls the page)
+
+- Updated dependencies [[`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706), [`b54d246`](https://github.com/rrweb-io/rrweb/commit/b54d2467068cb99bdc25d53e79f0d035e2cadb00), [`ec5822d`](https://github.com/rrweb-io/rrweb/commit/ec5822dada059cef9826c0665e2d0bb46d30de59)]:
+  - rrweb@2.4.1
+  - @rrweb/types@2.4.1
+  - @rrweb/utils@2.4.1
+
 ## 2.4.0
 
 ### Patch Changes

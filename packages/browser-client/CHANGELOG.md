@@ -1,5 +1,16 @@
 # @rrweb/browser-client
 
+## 2.4.1
+
+### Patch Changes
+
+- Updated dependencies [[`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706), [`b54d246`](https://github.com/rrweb-io/rrweb/commit/b54d2467068cb99bdc25d53e79f0d035e2cadb00), [`ec5822d`](https://github.com/rrweb-io/rrweb/commit/ec5822dada059cef9826c0665e2d0bb46d30de59)]:
+  - rrweb@2.4.1
+  - @rrweb/record@2.4.1
+  - @rrweb/types@2.4.1
+  - @rrweb/utils@2.4.1
+  - @rrweb/rrweb-plugin-sequential-id-record@2.4.1
+
 ## 2.4.0
 
 ### Patch Changes

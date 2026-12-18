@@ -1,5 +1,12 @@
 # rrdom
 
+## 2.4.1
+
+### Patch Changes
+
+- Updated dependencies [[`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706)]:
+  - rrweb-snapshot@2.4.1
+
 ## 2.4.0
 
 ### Patch Changes
