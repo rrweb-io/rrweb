@@ -55,6 +55,35 @@ describe('absolute url to stylesheet', () => {
     );
   });
 
+  it('can handle brackets in filename', () => {
+    expect(absolutifyURLs('url( "aa().css" )', href)).toEqual(
+      `url("http://localhost/css/aa().css")`,
+    );
+  });
+
+  it.each(['"', "'", ''])(
+    'ignores surrounding CSS whitespace with quote %j',
+    (quote) => {
+      const padding = ' \t\n\r\f';
+      const url = `url(${padding}${quote}a.jpg${quote}${padding})`;
+      expect(absolutifyURLs(url, href)).toEqual(
+        `url(${quote}http://localhost/css/a.jpg${quote})`,
+      );
+    },
+  );
+
+  it('preserves whitespace inside quotes and non-breaking spaces in paths', () => {
+    expect(absolutifyURLs('url(" a.jpg ")', href)).toEqual(
+      'url("http://localhost/css/ a.jpg ")',
+    );
+    expect(absolutifyURLs('url(\u00a0a.jpg\u00a0)', href)).toEqual(
+      'url(http://localhost/css/\u00a0a.jpg\u00a0)',
+    );
+    expect(absolutifyURLs('url(\u00a0"a.jpg")', href)).toEqual(
+      'url(\u00a0"a.jpg")',
+    );
+  });
+
   it('leaves fragment-only references alone', () => {
     expect(absolutifyURLs('url(#filter)', href)).toEqual(`url(#filter)`);
     expect(absolutifyURLs(`url('#filter')`, href)).toEqual(`url('#filter')`);
