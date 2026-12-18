@@ -20,6 +20,10 @@ function validateModules(features: Props['features'], modules: PlayerModules) {
     throw new Error(
       "Import toolbar from 'rrweb-player/toolbar' and pass it in modules.",
     );
+  if (features?.zoom && !modules.zoom)
+    throw new Error(
+      "Import zoom from 'rrweb-player/zoom' and pass it in modules.",
+    );
 }
 
 export class Player extends ComponentType {

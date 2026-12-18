@@ -25,6 +25,43 @@
     }
     return route;
   }
+
+  export type Ownership =
+    | { kind: 'owned'; player: HTMLElement }
+    | { kind: 'outside-player' };
+
+  export function playerOf(node: Node): Ownership {
+    for (
+      let current: Node | null = node;
+      current;
+      current =
+        current.parentNode ??
+        ((current as ShadowRoot).host as Node | undefined) ??
+        null
+    ) {
+      if (current instanceof HTMLElement && players.has(current))
+        return { kind: 'owned', player: current };
+    }
+    return { kind: 'outside-player' };
+  }
+
+  export function keyOwner(event: Event): Ownership {
+    const owner = routes.get(event)?.owner;
+    if (owner?.kind === 'player') return { kind: 'owned', player: owner.element };
+    const nearest = event
+      .composedPath()
+      .find(
+        (node): node is HTMLElement =>
+          node instanceof HTMLElement && players.has(node),
+      );
+    return nearest
+      ? { kind: 'owned', player: nearest }
+      : { kind: 'outside-player' };
+  }
+
+  export function owns(ownership: Ownership, player: HTMLElement) {
+    return ownership.kind === 'owned' && ownership.player === player;
+  }
 </script>
 
 <script lang="ts">
@@ -117,6 +154,13 @@
   const dispatch = createEventDispatcher();
 
   export let replayer: Replayer;
+  export let maxZoom = 1;
+  export let zoom = 1;
+  export let trueZoom = 1;
+  export let trueSize = false;
+  export let zoomAtStart = true;
+  export let trueSizeMark = true;
+  export let followCursor = true;
   export let showCaptions = true;
   const updateTimeline = createTimelineIndex();
   let timeline = updateTimeline(replayer.events, replayer.config.inactivePeriodThreshold);
@@ -178,6 +222,8 @@
   export let speedOption: number[];
   // Classic controls show the last speed chosen there. The toolbar follows the Replayer.
   export let speed = speedOption.length ? speedOption[0] : 1;
+  /** The speed the host set, which the toolbar treats as unchanged. */
+  export let defaultSpeed = 1;
   let replaySpeed = replayer.config.speed;
   export let fullscreen = false;
   export let tags: Record<string, string> = {};
@@ -612,6 +658,17 @@
     highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
   }
 
+  // Comma and period jump half the interval, for finer steps.
+  const isHalfJumpKey = (key: string) => key === ',' || key === '.';
+
+  function jumpWithKey(key: string) {
+    const direction = key === 'ArrowLeft' || key === ',' ? -1 : 1;
+    jump(direction, 'keyboard', isHalfJumpKey(key) ? seconds / 2 : seconds);
+    highlightShortcut(
+      controls?.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`),
+    );
+  }
+
   function handlePageKeydown(event: KeyboardEvent) {
     dismissTimelineMarkersOnEscape(event);
     if (
@@ -629,7 +686,8 @@
       event.shiftKey ||
       (event.key !== 'ArrowLeft' &&
         event.key !== 'ArrowRight' &&
-        event.key !== ' ')
+        event.key !== ' ' &&
+        !isHalfJumpKey(event.key))
     ) {
       return;
     }
@@ -685,9 +743,7 @@
       return;
     }
     event.preventDefault();
-    const direction = event.key === 'ArrowLeft' ? -1 : 1;
-    jump(direction, 'keyboard');
-    highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
+    jumpWithKey(event.key);
   }
 
   const handleProgressClick = (event: MouseEvent) => {
@@ -710,10 +766,16 @@
   const handleProgressKeydown = (event: KeyboardEvent) => { 
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
-    if (event.key === ' ') {
-      if (jumpOptions.keyboard !== 'off' && !isLive() && !event.defaultPrevented &&
-        !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+    if (event.key === ' ' || isHalfJumpKey(event.key)) {
+      if (jumpOptions.keyboard === 'off' || isLive() || event.defaultPrevented ||
+        event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+      if (event.key === ' ') {
         toggleWithSpace(event);
+      } else {
+        event.preventDefault();
+        jumpWithKey(event.key);
+      }
       return;
     }
     if (speedState === 'skipping') {
@@ -1073,6 +1135,7 @@
     {#if toolbar.kind === 'compact' && modules.toolbar}
       <svelte:component this={modules.toolbar}
         bind:visible={toolbarVisible}
+        zoomControl={modules.zoom?.Control}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
         jumpShortcuts={jumpOptions.keyboard !== 'off' && !live}
@@ -1090,7 +1153,16 @@
         canJump={!live}
         {hasAnnotations}
         speed={replaySpeed}
+        {defaultSpeed}
         {speedOption}
+        {maxZoom}
+        {trueZoom}
+        {zoom}
+        {trueSize}
+        {zoomAtStart}
+        {trueSizeMark}
+        on:zoom
+        bind:followCursor
         annotations={toolbarShowsAnnotations}
         bind:skipInactive
         on:toggle={toggle}

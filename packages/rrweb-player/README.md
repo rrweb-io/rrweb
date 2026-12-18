@@ -36,7 +36,20 @@ new rrwebPlayer({
 });
 ```
 
-The browser builds below include the toolbar.
+The browser builds below include the toolbar and zoom.
+
+Import zoom separately and pass it in `modules` when you enable
+`features.zoom`. Include the toolbar module if you want its zoom controls.
+
+```js
+import { zoom } from 'rrweb-player/zoom';
+
+new rrwebPlayer({
+  target: document.body,
+  modules: { zoom },
+  props: { events, features: { zoom: true } },
+});
+```
 
 ### 2) Browser Without Bundler (ESM)
 
@@ -104,10 +117,10 @@ These features are off unless you turn them on, so upgrading changes nothing
 for an existing player.
 
 - `features.jump` adds back and forward buttons that jump by `seconds`
-  (default 10). Its `keyboard` option lets the left and right arrows jump and
-  Space play or pause: `'player'` while focus is in the player, or `'page'`
+  (default 10). Its `keyboard` option lets the left and right arrows jump,
+  comma and period jump half as far, and Space play or pause: `'player'` while focus is in the player, or `'page'`
   from anywhere on the page when this is the only visible player with page
-  shortcuts. Inputs, sliders, dialogs and other players keep their arrow keys,
+  shortcuts. Inputs, sliders, dialogs and other players keep these keys,
   and buttons, links and other controls keep Space. These keys need the
   controller.
 - The `clickToPlay` prop lets a click on the replay play or pause it, with or
@@ -145,14 +158,20 @@ toolbar. It is off unless you turn it on.
 - Play or pause, the jump buttons when `features.jump` is set, and the
   current and total time.
 - A speed panel with a slider over the `speedOption` range and a button for
-  each `speedOption` value.
+  each `speedOption` value. Its button is marked while the speed differs
+  from `speed`.
 - A settings panel with Skip inactive and, when the recording has captions
   or timeline notes, an Annotations switch that shows or hides both together.
   It starts in the state `showCaptions` gives it.
 - Fullscreen.
 
 The panels open on hover and stay open on click. They keep keyboard focus,
-including inside a shadow root, and close with Escape.
+including inside a shadow root, and close with Escape. A panel opens below
+its button when the page leaves too little room above it.
+
+When the player is too narrow for every control, the panels fold into a
+More replay controls menu. Play, the jump buttons, the time and Fullscreen
+stay in the row, and the settings switches move onto the menu.
 
 Four CSS custom properties on the mounting element set the toolbar's colors:
 `--rrweb-player-surface`, `--rrweb-player-text`, `--rrweb-player-accent` and
@@ -240,8 +259,8 @@ Two props adjust the toolbar. Neither does anything without it.
   The toolbar row collapses when all its controls are hidden.
 - `icons` replaces built-in icons. Each entry is a function that receives
   `{ name, seconds, document }` and returns an SVG element. The names are
-  `play`, `pause`, `jump-back`, `jump-forward`, `speed`, `settings`, `download`,
-  `enter-fullscreen` and `exit-fullscreen`. Create the SVG with `document`,
+  `play`, `pause`, `jump-back`, `jump-forward`, `speed`, `zoom`, `settings`,
+  `download`, `enter-fullscreen` and `exit-fullscreen`. Create the SVG with `document`,
   which may be the player's own, and give it a size: the built-in icons are
   16 pixels.
 
@@ -273,6 +292,37 @@ Both can be changed later with `player.$set`.
 
 The built-in toolbar icons come from [Lucide](https://lucide.dev) (ISC
 license, see `LICENSE-lucide`).
+
+### Zoom
+
+`features.zoom` lets viewers zoom into the replay. It is off unless you set
+it.
+
+```js
+const player = new rrwebPlayer({
+  target: document.body,
+  props: { events, features: { toolbar: true, zoom: { max: 3 } } },
+});
+player.setZoom(2);
+player.fit();
+```
+
+The scale is relative to the fitted replay, from 1 up to `max` (default 4).
+A zoomed replay can be dragged or moved with the arrow keys, and Escape
+returns it to the fitted size. Dragging or panning turns cursor following
+off; the toolbar's Follow cursor switch turns it back on. While zoomed, the view follows the recorded
+cursor; set `follow: false` to start with that off. With `features.toolbar`,
+a Zoom panel has a Fit button, a slider and a Follow cursor switch. When the
+recording is shown smaller than it was recorded and its recorded size is within
+`max`, a mark on the slider shows where the recorded size falls, and its True
+size label shows the replay at that size and keeps it there when the player
+resizes. A drag that ends near the mark snaps to it. `trueSize: false` leaves
+the mark out.
+`player.trueSize()` makes the same choice as the True size label.
+`start` sets the zoom the replay opens at: `'fit'` (the default),
+`'true-size'`, or a scale such as `2`. The Zoom button is marked while the
+zoom differs from it.
+`controls: { zoom: false }` leaves that panel out, and `icons.zoom` replaces its icon.
 
 ## Captions and timeline markers
 

@@ -60,6 +60,16 @@
         "types": "./dist/toolbar.d.cts",
         "default": "./dist/toolbar.cjs"
       }
+    },
+    "./zoom": {
+      "import": {
+        "types": "./dist/zoom.d.ts",
+        "default": "./dist/zoom.js"
+      },
+      "require": {
+        "types": "./dist/zoom.d.cts",
+        "default": "./dist/zoom.cjs"
+      }
     }
   },
   "files": [
