@@ -266,6 +266,35 @@ describe('multiple select recording and replay', () => {
       ]);
     });
 
+    it.each(['input', 'change', 'option change', 'insert'])(
+      'keeps the previous selection when enabling multiple and triggering %s synchronously',
+      async (action) => {
+        await page.evaluate((action) => {
+          const select = document.querySelector('select')!;
+          select.multiple = true;
+          if (action === 'insert') {
+            select.add(new Option('D', 'd', false, true));
+          } else {
+            select.options[2].selected = true;
+            if (action === 'option change') {
+              select.options[2].dispatchEvent(
+                new Event('change', { bubbles: true }),
+              );
+            } else {
+              select.dispatchEvent(new Event(action, { bubbles: true }));
+            }
+          }
+        }, action);
+        const result = await replay();
+        const expected = {
+          multiple: true,
+          values: ['b', action === 'insert' ? 'd' : 'c'],
+        };
+        expect(result.playback).toEqual(expected);
+        expect(result.seek).toEqual(expected);
+      },
+    );
+
     it.each(['select', 'option'])(
       'replays changes from the %s after enabling multiple',
       async (source) => {

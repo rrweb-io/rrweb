@@ -50,7 +50,7 @@ import type {
   selectionCallback,
   customElementCallback,
 } from '@rrweb/types';
-import MutationBuffer, { selectObservers } from './mutation';
+import MutationBuffer from './mutation';
 import { callbackWrapper } from './error-handler';
 import dom, { mutationObserverCtor } from '@rrweb/utils';
 
@@ -101,7 +101,12 @@ export function initMutationObserver(
     childList: true,
     subtree: true,
   });
+  options.selectObservers?.flush.set(rootEl, () => {
+    const records = observer.takeRecords();
+    if (records.length) mutationBuffer.processMutations(records);
+  });
   const stop = () => {
+    options.selectObservers?.flush.delete(rootEl);
     observer.disconnect();
     mutationBuffers.delete(mutationBuffer);
     releaseObserverConstructor();
@@ -392,6 +397,7 @@ function initViewportResizeObserver(
 
 export const INPUT_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
 function initInputObserver({
+  selectObservers,
   inputCb,
   doc,
   mirror,
@@ -414,17 +420,23 @@ function initInputObserver({
     lastInputValueMap.delete(select);
     // Even without a value, the option ID reveals the selection.
     if (maskInputOptions.select || shouldIgnore(select)) return;
+    const { multiple } = select;
     const options = option ? [option] : select.options;
     for (let i = 0; i < options.length; i++) {
       const item = options[i];
+      if (multiple && lastInputValueMap.get(item)?.isChecked === item.selected)
+        continue;
       if (shouldIgnore(item)) continue;
+      // Record the surviving option too, even if the replay browser would
+      // choose a different one when multiple is removed.
+      if (!multiple && item.selected) lastInputValueMap.delete(item);
       cbWithDedup(item, {
         text: '',
         isChecked: item.selected,
         ...(userTriggeredOnInput && { userTriggered }),
       });
       // A later single-select edit can change this option without its own event.
-      if (!select.multiple) lastInputValueMap.delete(item);
+      if (!multiple) lastInputValueMap.delete(item);
     }
   }
 
@@ -441,15 +453,20 @@ function initInputObserver({
     const userTriggered = event.isTrusted;
     const tagName = target?.tagName;
     if (!target || !tagName) return;
-    if (tagName === 'OPTION') {
-      const select = target.closest('select');
-      if (select?.multiple)
-        recordOptions(select, userTriggered, target as HTMLOptionElement);
-      return;
-    }
-    if (tagName === 'SELECT' && (target as HTMLSelectElement).multiple) {
-      recordOptions(target as HTMLSelectElement, userTriggered);
-      return;
+    if (tagName === 'SELECT' || tagName === 'OPTION') {
+      const option =
+        tagName === 'OPTION' ? (target as HTMLOptionElement) : undefined;
+      const select = option
+        ? option.closest('select')
+        : (target as HTMLSelectElement);
+      if (!select) return;
+      // A synthetic input can run before the multiple mutation is delivered.
+      if (!userTriggered && event.type)
+        selectObservers?.flush.get(select.getRootNode())?.();
+      if (select.multiple) {
+        recordOptions(select, userTriggered, option);
+        return;
+      }
     }
     if (INPUT_TAGS.indexOf(tagName) < 0 || shouldIgnore(target)) return;
     let text = (target as HTMLInputElement).value;
@@ -555,9 +572,9 @@ function initInputObserver({
       ),
     );
   }
-  selectObservers.set(doc, recordOptions);
+  selectObservers?.record.set(doc, recordOptions);
   return callbackWrapper(() => {
-    selectObservers.delete(doc);
+    selectObservers?.record.delete(doc);
     handlers.forEach((h) => h());
   });
 }

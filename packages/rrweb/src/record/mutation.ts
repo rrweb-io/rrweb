@@ -32,19 +32,13 @@ import {
 } from '../utils';
 import dom from '@rrweb/utils';
 
-// The input observer is shared by the document and its shadow roots.
-export const selectObservers = new WeakMap<
-  Document,
-  (select: HTMLSelectElement) => void
->();
-
 const moveKey = (id: number, parentId: number) => `${id}@${parentId}`;
 
 /**
  * controls behaviour of a MutationObserver
  */
 export default class MutationBuffer {
-  private changedSelects?: Set<HTMLSelectElement>;
+  private changedSelects?: Map<HTMLSelectElement, boolean>;
   private frozen = false;
   private locked = false;
 
@@ -78,6 +72,7 @@ export default class MutationBuffer {
   private droppedSet = new Set<Node>();
   private removesSubTreeCache = new Set<Node>();
 
+  private selectObservers: observerParam['selectObservers'];
   private mutationCb: observerParam['mutationCb'];
   private blockClass: observerParam['blockClass'];
   private blockSelector: observerParam['blockSelector'];
@@ -105,6 +100,7 @@ export default class MutationBuffer {
     (
       [
         'mutationCb',
+        'selectObservers',
         'blockClass',
         'blockSelector',
         'maskTextClass',
@@ -435,8 +431,11 @@ export default class MutationBuffer {
 
     this.mutationCb(payload);
     if (changedSelects) {
-      const recordSelection = selectObservers.get(this.doc);
-      for (const select of changedSelects) {
+      const recordSelection = this.selectObservers?.record.get(this.doc);
+      for (const [select, wasMultiple] of changedSelects) {
+        // Added options are replayed before attributes. A selected addition
+        // can clear the old selection while the control is still single.
+        if (!wasMultiple && !adds.length) continue;
         if (this.mirror.has(this.mirror.getId(select)))
           recordSelection?.(select);
       }
@@ -516,14 +515,12 @@ export default class MutationBuffer {
             maskInputFn: this.maskInputFn,
           });
         }
-        // Removing multiple can silently deselect options. A same-turn
-        // re-add hides the removal from getAttribute, but not from oldValue.
-        if (
-          attributeName === 'multiple' &&
-          tagNameLower === 'select' &&
-          m.oldValue !== null
-        ) {
-          (this.changedSelects ??= new Set()).add(target as HTMLSelectElement);
+        // An intermediate removal can silently deselect options even if
+        // multiple is restored before the observer runs.
+        if (attributeName === 'multiple' && tagNameLower === 'select') {
+          const select = target as HTMLSelectElement;
+          const selects = (this.changedSelects ??= new Map());
+          selects.set(select, m.oldValue !== null || !!selects.get(select));
         }
         if (
           isBlocked(m.target, this.blockClass, this.blockSelector, false) ||

@@ -157,7 +157,7 @@ export class RRElement extends BaseRRElement {
       let owner = this.parentElement;
       if (owner?.nodeName === 'OPTGROUP') owner = owner.parentElement;
       if (owner instanceof RRSelectElement) {
-        owner.optionInputs.set(data.id, data);
+        (owner.optionInputs ??= new Map()).set(data.id, data);
         return;
       }
     }
@@ -166,11 +166,11 @@ export class RRElement extends BaseRRElement {
 }
 
 export class RRSelectElement extends RRElement {
-  optionInputs = new Map<number, inputData>();
+  optionInputs?: Map<number, inputData>;
 
   override setInput(data: inputData) {
     // A later select.value replaces any earlier per-option changes.
-    this.optionInputs.clear();
+    this.optionInputs = undefined;
     this.inputData = data;
   }
 }

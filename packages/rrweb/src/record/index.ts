@@ -315,10 +315,16 @@ function record<T = eventWithTime>(
     dataURLOptions,
   });
 
+  // Share select callbacks with this recording's iframe and shadow observers.
+  const selectObservers = {
+    record: new WeakMap<Document, (select: HTMLSelectElement) => void>(),
+    flush: new WeakMap<Node, () => void>(),
+  };
   const shadowDomManager = new ShadowDomManager({
     mutationCb: wrappedMutationEmit,
     scrollCb: wrappedScrollEmit,
     bypassOptions: {
+      selectObservers,
       blockClass,
       blockSelector,
       maskTextClass,
@@ -431,6 +437,7 @@ function record<T = eventWithTime>(
     const observe = (doc: Document) => {
       return callbackWrapper(initObservers)(
         {
+          selectObservers,
           mutationCb: wrappedMutationEmit,
           mousemoveCb: (positions, source) =>
             wrappedEmit({

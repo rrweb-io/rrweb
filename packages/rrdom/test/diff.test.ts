@@ -244,6 +244,30 @@ describe('diff algorithm for rrdom', () => {
       expect(apply.mock.calls).toEqual([[value], [change]]);
     });
 
+    it('ignores stale inputs after an option moves to another select', () => {
+      document.body.innerHTML =
+        '<select multiple></select><select multiple><option>A</option></select>';
+      const rrdom = buildFromDom(document, mirror) as RRDocument;
+      const option = document.querySelector('option')!;
+      const id = mirror.getId(option);
+      const rrOption = rrdom.mirror.getNode(id) as RRElement;
+      const destination = rrdom.mirror.getNode(
+        mirror.getId(document.querySelector('select')!),
+      ) as RRElement;
+      const input = {
+        source: IncrementalSource.Input as const,
+        id,
+        text: '',
+        isChecked: false,
+      };
+      rrOption.setInput({ ...input, isChecked: true });
+      destination.appendChild(rrOption);
+      rrOption.setInput(input);
+      const apply = vi.spyOn(replayer, 'applyInput');
+      diff(document, rrdom, replayer);
+      expect(apply.mock.calls).toEqual([[input]]);
+    });
+
     it('should diff a Text node', () => {
       const node = document.createTextNode('old text');
       expect(node.textContent).toEqual('old text');

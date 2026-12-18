@@ -85,6 +85,10 @@ export type recordOptions<T> = {
 };
 
 export type observerParam = {
+  selectObservers?: {
+    record: WeakMap<Document, (select: HTMLSelectElement) => void>;
+    flush: WeakMap<Node, () => void>;
+  };
   mutationCb: mutationCallBack;
   mousemoveCb: mousemoveCallBack;
   mouseInteractionCb: mouseInteractionCallBack;
@@ -139,6 +143,7 @@ export type observerParam = {
 export type MutationBufferParam = Pick<
   observerParam,
   | 'mutationCb'
+  | 'selectObservers'
   | 'blockClass'
   | 'blockSelector'
   | 'maskTextClass'

@@ -235,9 +235,14 @@ function diffAfterUpdatingChildren(
       newRRElement.inputData && replayer.applyInput(newRRElement.inputData);
       switch (newRRElement.tagName) {
         case 'SELECT':
-          (newRRElement as RRSelectElement).optionInputs.forEach((input) =>
-            replayer.applyInput(input),
-          );
+          (newRRElement as RRSelectElement).optionInputs?.forEach((input) => {
+            // A later mutation may have removed or reparented this option.
+            const option = replayer.mirror.getNode(
+              input.id,
+            ) as HTMLOptionElement | null;
+            if (option?.closest('select') === oldElement)
+              replayer.applyInput(input);
+          });
           break;
         case 'AUDIO':
         case 'VIDEO': {
