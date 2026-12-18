@@ -2062,6 +2062,10 @@ export class Replayer {
       return this.debugNodeNotFound(d, d.id);
     }
     try {
+      if (target.nodeName === 'OPTION') {
+        (target as HTMLOptionElement).selected = d.isChecked;
+        return;
+      }
       (target as HTMLInputElement).checked = d.isChecked;
       (target as HTMLInputElement).value = d.text;
     } catch (error) {

@@ -36,7 +36,7 @@ import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
 import removeNodeEvents from './events/remove-node';
 import autocompleteMutationEvents from './events/autocomplete-mutation';
-import { ReplayerEvents } from '@rrweb/types';
+import { ReplayerEvents, type eventWithTime } from '@rrweb/types';
 
 interface ISuite {
   code: string;
@@ -76,6 +76,93 @@ describe('replayer', function () {
 
   afterAll(async () => {
     await browser.close();
+  });
+
+  it('replays multiple selections during playback and seeking', async () => {
+    const result = await page.evaluate(async () => {
+      const { record, Replayer, ReplayerEvents, EventType, IncrementalSource } =
+        (window as IWindow).rrweb;
+      document.body.innerHTML = `<select multiple>
+        <optgroup label="Group"><option selected value="same">A</option></optgroup>
+        <option value="same">B</option>
+      </select>`;
+      const select = document.querySelector('select')!;
+      const events: eventWithTime[] = [];
+      const stop = record({ emit: (event) => events.push(event) })!;
+      const [first, second] = Array.from(select.options);
+      second.selected = true;
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const checkpoint = events.length;
+      first.selected = false;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      record.addCustomEvent('end', {});
+      stop();
+
+      // Separate the input events even when the browser clock ticks only once.
+      events.forEach((event, i) => (event.timestamp = 1000 + i * 20));
+      const inputs = events.flatMap(({ type, data }) =>
+        type === EventType.IncrementalSnapshot &&
+        data.source === IncrementalSource.Input
+          ? [[data.id, data.isChecked, data.text]]
+          : [],
+      );
+      const replayer = new Replayer(events);
+      const selected = () =>
+        Array.from(
+          replayer.iframe.contentDocument!.querySelectorAll('option'),
+          (option) => option.selected,
+        );
+      await new Promise<void>((resolve) => {
+        replayer.on(ReplayerEvents.Finish, () => resolve());
+        replayer.play();
+      });
+      const end = selected();
+      replayer.pause(checkpoint * 20 - 1);
+      return {
+        inputs,
+        end,
+        middle: selected(),
+        ids: [record.mirror.getId(first), record.mirror.getId(second)],
+      };
+    });
+    const [first, second] = result.ids;
+    expect(result.inputs).toEqual([
+      [first, true, ''],
+      [second, true, ''],
+      [first, false, ''],
+    ]);
+    expect(result.end).toEqual([false, true]);
+    expect(result.middle).toEqual([true, true]);
+  });
+
+  it('omits masked multiple selections from input events', async () => {
+    const inputs = await page.evaluate(async () => {
+      const { record, EventType, IncrementalSource } = (window as IWindow)
+        .rrweb;
+      document.body.innerHTML =
+        '<select multiple><option>Private</option></select>';
+      const ids: number[] = [];
+      const stop = record({
+        maskInputOptions: { select: true },
+        emit(event) {
+          if (
+            event.type === EventType.IncrementalSnapshot &&
+            event.data.source === IncrementalSource.Input
+          )
+            ids.push(event.data.id);
+        },
+      })!;
+      document.querySelector('option')!.selected = true;
+      document
+        .querySelector('select')!
+        .dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      stop();
+      return ids;
+    });
+    expect(inputs).toEqual([]);
   });
 
   it('can get meta data', async () => {

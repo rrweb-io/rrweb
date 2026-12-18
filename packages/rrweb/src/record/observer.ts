@@ -405,31 +405,50 @@ function initInputObserver({
   sampling,
   userTriggeredOnInput,
 }: observerParam): listenerHandler {
+  function shouldIgnore(element: HTMLElement) {
+    return (
+      isBlocked(element, blockClass, blockSelector, true) ||
+      element.classList.contains(ignoreClass) ||
+      (ignoreSelector && element.matches(ignoreSelector))
+    );
+  }
+
   function eventHandler(event: Event) {
     let target = getEventTarget(event) as HTMLElement | null;
     const userTriggered = event.isTrusted;
-    const tagName = target && target.tagName;
-
-    /**
-     * If a site changes the value 'selected' of an option element, the value of its parent element, usually a select element, will be changed as well.
-     * We can treat this change as a value change of the select element the current target belongs to.
-     */
-    if (target && tagName === 'OPTION') {
-      target = dom.parentElement(target);
+    const option =
+      target?.tagName === 'OPTION' ? (target as HTMLOptionElement) : null;
+    if (option) {
+      const select = option.closest('select');
+      if (!select?.multiple) return;
+      target = select;
     }
+    const tagName = target?.tagName;
     if (
       !target ||
       !tagName ||
       INPUT_TAGS.indexOf(tagName) < 0 ||
-      isBlocked(target as Node, blockClass, blockSelector, true)
+      shouldIgnore(target)
     ) {
       return;
     }
 
-    if (
-      target.classList.contains(ignoreClass) ||
-      (ignoreSelector && target.matches(ignoreSelector))
-    ) {
+    if (tagName === 'SELECT' && (target as HTMLSelectElement).multiple) {
+      // Even without a value, the option ID reveals the selection.
+      if (maskInputOptions.select) return;
+
+      // A setter identifies the changed option. Native input and change
+      // events only identify the select, so compare all of its options.
+      const options = option ? [option] : (target as HTMLSelectElement).options;
+      for (let i = 0; i < options.length; i++) {
+        const item = options[i];
+        if (shouldIgnore(item)) continue;
+        cbWithDedup(item, {
+          text: '',
+          isChecked: item.selected,
+          ...(userTriggeredOnInput && { userTriggered }),
+        });
+      }
       return;
     }
     let text = (target as HTMLInputElement).value;
