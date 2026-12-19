@@ -1,6 +1,6 @@
 {
   "name": "@rrweb/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Authenticate with rrweb Cloud and publish replay links to GitHub pull requests",
   "homepage": "https://github.com/rrweb-io/rrweb/tree/main/packages/cli#readme",
   "repository": {

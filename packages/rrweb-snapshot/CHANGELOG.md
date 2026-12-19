@@ -1,5 +1,11 @@
 # rrweb-snapshot
 
+## 2.4.1
+
+### Patch Changes
+
+- [#2084](https://github.com/rrweb-io/rrweb/pull/2084) [`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706) Thanks [@narobertson42](https://github.com/narobertson42)! - Speed up `adaptCssForReplay` on large stylesheets: the hover-class postcss plugin tracked visited rules in an array, so each rule's `indexOf` check made the pass quadratic in the number of rules. It now uses a `WeakSet`; output is unchanged.
+
 ## 2.4.0
 
 ### Patch Changes

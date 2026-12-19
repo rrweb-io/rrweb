@@ -1,5 +1,7 @@
 # @rrweb/rrweb-plugin-sequential-id-record
 
+## 2.4.1
+
 ## 2.4.0
 
 ### Minor Changes
