@@ -320,6 +320,183 @@ describe('@rrweb/browser-client load diagnostics', () => {
     expect(payload).not.toHaveProperty('jsSource');
   });
 
+  it.each([false, undefined])(
+    'omits webdriver metadata when navigator.webdriver is %s',
+    async (webdriver) => {
+      const client = await importFreshClient();
+      vi.stubGlobal('navigator', { webdriver });
+      try {
+        client.start({
+          publicApiKey: 'public_key_rr_test',
+          includePii: false,
+          meta: { webdriver: true },
+        });
+
+        expect(latestRecordingMetaPayload()).not.toHaveProperty('webdriver');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each([202, 503])(
+    'resumes a recording after metadata POST returns %s',
+    async (status) => {
+      let client = await importFreshClient();
+      const options = { publicApiKey: 'public_key_rr_test', includePii: false };
+      vi.stubGlobal('navigator', { webdriver: true });
+      const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
+      fetchMock.mockResolvedValueOnce(new Response(null, { status }));
+      vi.stubGlobal('fetch', fetchMock);
+      const consoleError = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      try {
+        client.start(options);
+        const recordingId = storedRecordingId();
+        expect(latestRecordingMetaPayload()).toMatchObject({
+          includePii: false,
+          webdriver: true,
+        });
+        client.stop(false);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+        client = await importFreshClient();
+        client.start(options);
+        expect(storedRecordingId()).toBe(recordingId);
+        if (status === 202) {
+          expect(latestRecordingMetaPayload()).not.toHaveProperty('webdriver');
+        } else {
+          expect(latestRecordingMetaPayload()).toHaveProperty(
+            'webdriver',
+            true,
+          );
+        }
+        client.stop(true);
+        expect(
+          sessionStorage.getItem(
+            `rrweb-browser-client-webdriver:${recordingId}`,
+          ),
+        ).toBeNull();
+
+        client = await importFreshClient();
+        client.start(options);
+        expect(storedRecordingId()).not.toBe(recordingId);
+        expect(latestRecordingMetaPayload()).toHaveProperty('webdriver', true);
+      } finally {
+        client.stop(true);
+        consoleError.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each([
+    'enabled',
+    'disabled',
+    'denied',
+    'stopped',
+    'partial',
+    'unsupported',
+    'empty',
+    'overridden',
+  ] as const)(
+    'handles user-agent client hints when recording is %s',
+    async (scenario) => {
+      const client = await importFreshClient();
+      const hints = {
+        model: 'Pixel 8',
+        platformVersion: '15.0.0',
+        architecture: 'arm',
+      };
+      const userAgentData = {
+        brands: [{ brand: 'Chromium', version: '130' }],
+        mobile: false,
+        platform: 'Android',
+      };
+      const getHighEntropyValues = vi.fn(async () => {
+        if (scenario === 'denied') throw new Error('Client hints denied');
+        if (scenario === 'partial') {
+          return { ...userAgentData, model: hints.model, architecture: '' };
+        }
+        if (scenario === 'empty') {
+          return { model: '', platformVersion: '', architecture: '' };
+        }
+        return { ...userAgentData, ...hints };
+      });
+      vi.stubGlobal('navigator', {
+        language: 'en',
+        userAgentData: {
+          ...userAgentData,
+          getHighEntropyValues:
+            scenario === 'unsupported' ? undefined : getHighEntropyValues,
+        },
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(null, { status: 202 })),
+      );
+      try {
+        client.start({
+          publicApiKey: 'public_key_rr_test',
+          includePii: scenario !== 'disabled',
+          meta:
+            scenario === 'overridden' ? { model: 'Custom model' } : undefined,
+        });
+        const initialPayload = latestRecordingMetaPayload();
+        for (const key of Object.keys(hints)) {
+          if (scenario === 'overridden' && key === 'model') {
+            expect(initialPayload).toHaveProperty(key, 'Custom model');
+          } else {
+            expect(initialPayload).not.toHaveProperty(key);
+          }
+        }
+        if (scenario === 'disabled') {
+          for (const key of Object.keys(userAgentData)) {
+            expect(initialPayload).not.toHaveProperty(key);
+          }
+        } else {
+          expect(initialPayload).toMatchObject(userAgentData);
+        }
+        if (scenario === 'unsupported' || scenario === 'disabled') {
+          expect(getHighEntropyValues).not.toHaveBeenCalled();
+        } else {
+          expect(getHighEntropyValues).toHaveBeenCalledTimes(1);
+          expect(getHighEntropyValues).toHaveBeenCalledWith([
+            'model',
+            'platformVersion',
+            'architecture',
+          ]);
+        }
+        if (scenario === 'stopped') client.stop(true);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+        const updates = mockState.send.mock.calls
+          .map(([event]) => JSON.parse(event))
+          .filter((event) => event.data.tag === 'recording-meta');
+        const expectedPayloads = [];
+        if (scenario === 'enabled') expectedPayloads.push(hints);
+        if (scenario === 'partial')
+          expectedPayloads.push({ model: hints.model });
+        if (scenario === 'overridden') {
+          expectedPayloads.push({
+            platformVersion: hints.platformVersion,
+            architecture: hints.architecture,
+          });
+        }
+        expect(updates.map((event) => event.data.payload)).toEqual(
+          expectedPayloads,
+        );
+        if (updates.length) expect(updates[0]).not.toHaveProperty('sequenceId');
+        if (scenario === 'stopped')
+          expect(mockState.buffers[0].items).toEqual([]);
+      } finally {
+        client.stop(true);
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it('uses the default api.rrweb.com endpoint for programmatic start without serverUrl', async () => {
     const client = await importFreshClient();
 
@@ -441,6 +618,212 @@ describe('@rrweb/browser-client load diagnostics', () => {
       jsSource: 'https://example.com/right.js',
       jsEntrypoint: 'programmatic',
     });
+  });
+});
+
+describe('@rrweb/browser-client device metadata', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const chromeUA =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+  const firefoxUA =
+    'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0';
+  // what Safari on iPadOS sends by default, identical to Safari on a Mac
+  const macSafariUA =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15';
+  const androidUA =
+    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+  const chromeBrands = [
+    { brand: 'Not?A_Brand', version: '99' },
+    { brand: 'Chromium', version: '130' },
+    { brand: 'Google Chrome', version: '130' },
+  ];
+  const throws = () => {
+    throw new Error('blocked');
+  };
+
+  type Device = {
+    userAgent?: unknown;
+    userAgentData?: unknown;
+    maxTouchPoints?: unknown;
+    // the value of the `pointer` media feature, or a matchMedia replacement
+    pointer?: 'coarse' | 'fine' | 'none' | (() => never) | null;
+  };
+
+  function stubDevice({ pointer, ...navigatorProps }: Device) {
+    const stub = Object.create(navigator) as Navigator;
+    for (const name of ['userAgent', 'userAgentData', 'maxTouchPoints']) {
+      const value = navigatorProps[name as keyof typeof navigatorProps];
+      Object.defineProperty(
+        stub,
+        name,
+        typeof value === 'function'
+          ? { get: value as () => unknown }
+          : { value },
+      );
+    }
+    vi.stubGlobal('navigator', stub);
+    vi.stubGlobal(
+      'matchMedia',
+      typeof pointer === 'string'
+        ? (query: string) => ({ matches: query === `(pointer: ${pointer})` })
+        : pointer ?? undefined,
+    );
+  }
+
+  async function startedPayload(config: Record<string, unknown> = {}) {
+    const client = await importFreshClient();
+    client.start({
+      serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+      publicApiKey: 'public_key_rr_test',
+      includePii: true,
+      emit: () => undefined,
+      ...config,
+    });
+    return latestRecordingMetaPayload();
+  }
+
+  const deviceKeys = [
+    'userAgent',
+    'brands',
+    'mobile',
+    'platform',
+    'maxTouchPoints',
+    'primaryPointer',
+  ];
+
+  function devicePayload(payload: Record<string, unknown>) {
+    return Object.fromEntries(
+      Object.entries(payload).filter(([key]) => deviceKeys.includes(key)),
+    );
+  }
+
+  it.each<[string, Device, Record<string, unknown>]>([
+    [
+      'Chromium with userAgentData, mouse only',
+      {
+        userAgent: chromeUA,
+        userAgentData: { brands: chromeBrands, mobile: false },
+        maxTouchPoints: 0,
+        pointer: 'fine',
+      },
+      {
+        userAgent: chromeUA,
+        brands: chromeBrands,
+        mobile: false,
+        maxTouchPoints: 0,
+        primaryPointer: 'fine',
+      },
+    ],
+    [
+      'Firefox, which has no userAgentData',
+      { userAgent: firefoxUA, maxTouchPoints: 0, pointer: 'fine' },
+      { userAgent: firefoxUA, maxTouchPoints: 0, primaryPointer: 'fine' },
+    ],
+    [
+      'a Mac running Safari',
+      { userAgent: macSafariUA, maxTouchPoints: 0, pointer: 'fine' },
+      { userAgent: macSafariUA, maxTouchPoints: 0, primaryPointer: 'fine' },
+    ],
+    [
+      'an iPad reporting as a Mac, told apart by its touch points',
+      { userAgent: macSafariUA, maxTouchPoints: 5, pointer: 'coarse' },
+      { userAgent: macSafariUA, maxTouchPoints: 5, primaryPointer: 'coarse' },
+    ],
+    [
+      'a touchscreen laptop, whose primary pointer is still fine',
+      {
+        userAgent: chromeUA,
+        userAgentData: { brands: chromeBrands, mobile: false },
+        maxTouchPoints: 10,
+        pointer: 'fine',
+      },
+      {
+        userAgent: chromeUA,
+        brands: chromeBrands,
+        mobile: false,
+        maxTouchPoints: 10,
+        primaryPointer: 'fine',
+      },
+    ],
+    [
+      'an Android phone',
+      {
+        userAgent: androidUA,
+        userAgentData: { brands: chromeBrands, mobile: true },
+        maxTouchPoints: 5,
+        pointer: 'coarse',
+      },
+      {
+        userAgent: androidUA,
+        brands: chromeBrands,
+        mobile: true,
+        maxTouchPoints: 5,
+        primaryPointer: 'coarse',
+      },
+    ],
+    [
+      'a device with no pointer',
+      { userAgent: chromeUA, maxTouchPoints: 0, pointer: 'none' },
+      { userAgent: chromeUA, maxTouchPoints: 0, primaryPointer: 'none' },
+    ],
+    [
+      'userAgentData without brands',
+      {
+        userAgent: chromeUA,
+        userAgentData: { brands: [] },
+        maxTouchPoints: 0,
+        pointer: 'fine',
+      },
+      { userAgent: chromeUA, maxTouchPoints: 0, primaryPointer: 'fine' },
+    ],
+    [
+      'every API missing',
+      {},
+      // undefined is dropped from the JSON that is sent
+      { primaryPointer: 'unknown' },
+    ],
+    [
+      'every API throwing',
+      {
+        userAgent: throws,
+        userAgentData: throws,
+        maxTouchPoints: throws,
+        pointer: throws,
+      },
+      { userAgent: 'unknown', primaryPointer: 'unknown' },
+    ],
+  ])('describes %s', async (_, device, expected) => {
+    stubDevice(device);
+
+    const payload = await startedPayload();
+
+    expect(devicePayload(payload)).toEqual(expected);
+    // the rest of the metadata is unaffected and recording has started
+    expect(payload).toMatchObject({ screenWidth: screen.width });
+    expect(mockState.lastRecordOptions).toBeDefined();
+  });
+
+  it('lets options.meta override the device metadata', async () => {
+    stubDevice({ userAgent: firefoxUA, maxTouchPoints: 0, pointer: 'fine' });
+    const meta = { userAgent: 'custom', maxTouchPoints: 2 };
+
+    expect(await startedPayload({ meta })).toMatchObject(meta);
+  });
+
+  it('sends no device metadata without includePii', async () => {
+    stubDevice({
+      userAgent: chromeUA,
+      userAgentData: { brands: chromeBrands },
+      maxTouchPoints: 10,
+      pointer: 'fine',
+    });
+
+    const payload = await startedPayload({ includePii: false });
+
+    expect(devicePayload(payload)).toEqual({});
   });
 });
 

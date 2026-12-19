@@ -176,6 +176,44 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
     vi.restoreAllMocks();
   });
 
+  it('marks webdriver only after the socket hands off the metadata', async () => {
+    sessionStorage.clear();
+    vi.stubGlobal('navigator', { webdriver: true });
+    const { client, socket } = await startClient();
+    const key = `rrweb-browser-client-webdriver:${client.getRecordingId()}`;
+    try {
+      expect(sessionStorage.getItem(key)).toBeNull();
+      socket.reopen();
+      expect(JSON.parse(socket.sent[0]).data.payload).toHaveProperty(
+        'webdriver',
+        true,
+      );
+      expect(sessionStorage.getItem(key)).toBe('true');
+    } finally {
+      client.stop(true);
+    }
+  });
+
+  it('omits webdriver on restart while the previous upload is pending', async () => {
+    sessionStorage.clear();
+    vi.stubGlobal('navigator', { webdriver: true });
+    const post = deferredFetch();
+    const { client } = await startClient();
+    client.stop(false);
+    expect(post.bodies()[0]).toContain('"webdriver":true');
+
+    client.start({ publicApiKey: 'public_key_rr_test' });
+    mockState.emit!(event(2));
+    const second = mockState.sockets[1];
+    second.reopen();
+    post.resolve(new Response(null, { status: 202 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(second.sent[0]).data.payload).not.toHaveProperty(
+      'webdriver',
+    );
+    client.stop(true);
+  });
+
   it('sends events live again once a dropped socket reopens', async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
     vi.stubGlobal('fetch', fetchMock);
