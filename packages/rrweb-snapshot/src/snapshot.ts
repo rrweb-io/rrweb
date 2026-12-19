@@ -604,9 +604,23 @@ function serializeElementNode(
     }
   }
   if (tagName === 'style' && (n as HTMLStyleElement).sheet) {
-    let cssText = stringifyStylesheet(
-      (n as HTMLStyleElement).sheet as CSSStyleSheet,
-    );
+    const sheet = (n as HTMLStyleElement).sheet as CSSStyleSheet;
+    let cssText = stringifyStylesheet(sheet);
+    if (cssText?.includes(': ;') && n.textContent) {
+      // .cssText can drop a var() shorthand (#1667); the source text still
+      // has it, so use that if nothing has changed the sheet since
+      try {
+        const parsed = new CSSStyleSheet();
+        parsed.replaceSync(n.textContent);
+        const rules = (s: CSSStyleSheet) =>
+          Array.from(s.cssRules, (r) => r.cssText).join('');
+        if (rules(parsed) === rules(sheet)) {
+          cssText = absolutifyURLs(n.textContent, getHref(doc));
+        }
+      } catch {
+        // no constructable stylesheets
+      }
+    }
     if (cssText) {
       if (n.childNodes.length > 1) {
         cssText = markCssSplits(cssText, n as HTMLStyleElement);
