@@ -193,6 +193,39 @@ export class Mirror implements IMirror<Node> {
   private idNodeMap: idNodeMap = new Map();
   private nodeMetaMap: nodeMetaMap = new WeakMap();
 
+  private passwordInputIds: Set<string> = new Set();
+  private passwordInputNames: Set<string> = new Set();
+
+  rememberPasswordInput({ id, name }: HTMLInputElement) {
+    if (id) {
+      this.passwordInputIds.add(id);
+    }
+    if (name) {
+      this.passwordInputNames.add(name);
+    }
+  }
+
+  isRememberedPasswordInput({ id, name }: HTMLInputElement) {
+    return this.passwordInputIds.has(id) || this.passwordInputNames.has(name);
+  }
+
+  /** Wraps getInputType for remembered password input identifiers. */
+  getInputType(
+    element: HTMLElement,
+    maskInputOptions: MaskInputOptions,
+  ): Lowercase<string> | null {
+    if (element?.tagName !== 'INPUT' || !maskInputOptions.password)
+      return getInputType(element);
+
+    const inputElement = element as HTMLInputElement;
+
+    if (this.isRememberedPasswordInput(inputElement)) {
+      return 'password';
+    }
+
+    return getInputType(element);
+  }
+
   getId(n: Node | undefined | null): number {
     if (!n) return -1;
 
@@ -257,6 +290,8 @@ export class Mirror implements IMirror<Node> {
   reset() {
     this.idNodeMap = new Map();
     this.nodeMetaMap = new WeakMap();
+    this.passwordInputIds.clear();
+    this.passwordInputNames.clear();
   }
 }
 
@@ -369,19 +404,34 @@ export function isNodeMetaEqual(a: serializedNode, b: serializedNode): boolean {
 /**
  * Get the type of an input element.
  * This takes care of the case where a password input is changed to a text input.
- * In this case, we continue to consider this of type password, in order to avoid leaking sensitive data
- * where passwords should be masked.
+ * Autocomplete hints also identify password and one-time-code fields rendered as text inputs.
+ * These inputs continue to use password masking to avoid leaking sensitive data.
  */
 export function getInputType(element: HTMLElement): Lowercase<string> | null {
   // when omitting the type of input element(e.g. <input />), the type is treated as text
   const type = (element as HTMLInputElement).type;
 
-  return element.hasAttribute('data-rr-is-password')
-    ? 'password'
-    : type
-    ? // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-      toLowerCase(type)
-    : null;
+  // We set this attribute to identify password fields when the tyoe might have changed to text
+  if (element.hasAttribute('data-rr-is-password')) {
+    return 'password';
+  }
+
+  // Autocomplete attribute can signify this is a password field
+  if (element.tagName === 'INPUT') {
+    const autocomplete = element.getAttribute('autocomplete');
+    const sensitiveTokens = ['current-password', 'new-password', 'password'];
+    if (
+      autocomplete &&
+      autocomplete
+        .toLowerCase()
+        .split(/\s+/)
+        .some((token) => sensitiveTokens.includes(token))
+    ) {
+      return 'password';
+    }
+  }
+
+  return type ? toLowerCase(type) : null;
 }
 
 /**
