@@ -12,6 +12,7 @@ import {
   Mirror as RRNodeMirror,
   RRDocument,
   RRMediaElement,
+  type RRElement,
   printRRDom,
 } from '../src';
 import {
@@ -212,6 +213,62 @@ describe('diff algorithm for rrdom', () => {
       replayer.applyInput = vi.fn();
       diff(element, rrNode, replayer);
       expect(replayer.applyInput).toHaveBeenCalledTimes(1);
+    });
+
+    it('resolves the single value before later grouped option inputs', () => {
+      document.body.innerHTML =
+        '<select><optgroup><option>A</option><option>B</option></optgroup></select>';
+      const select = document.querySelector('select')!;
+      const option = select.options[1];
+      const rrdom = buildFromDom(document, mirror) as RRDocument;
+      const rrSelect = rrdom.mirror.getNode(mirror.getId(select)) as RRElement;
+      const rrOption = rrdom.mirror.getNode(mirror.getId(option)) as RRElement;
+      const value = {
+        source: IncrementalSource.Input as const,
+        id: mirror.getId(select),
+        text: 'A',
+        isChecked: false,
+      };
+      const change = {
+        ...value,
+        id: mirror.getId(option),
+        text: '',
+        isChecked: true,
+      };
+      rrSelect.setInput(value);
+      rrSelect.setAttribute('multiple', '');
+      rrOption.setInput({ ...change, isChecked: false });
+      rrOption.setInput(change);
+      const apply = vi.spyOn(replayer, 'applyInput');
+      diff(document, rrdom, replayer);
+      expect(apply.mock.calls).toEqual([
+        [{ ...change, id: mirror.getId(select.options[0]) }],
+        [change],
+      ]);
+    });
+
+    it('ignores stale inputs after an option moves to another select', () => {
+      document.body.innerHTML =
+        '<select multiple></select><select multiple><option>A</option></select>';
+      const rrdom = buildFromDom(document, mirror) as RRDocument;
+      const option = document.querySelector('option')!;
+      const id = mirror.getId(option);
+      const rrOption = rrdom.mirror.getNode(id) as RRElement;
+      const destination = rrdom.mirror.getNode(
+        mirror.getId(document.querySelector('select')!),
+      ) as RRElement;
+      const input = {
+        source: IncrementalSource.Input as const,
+        id,
+        text: '',
+        isChecked: false,
+      };
+      rrOption.setInput({ ...input, isChecked: true });
+      destination.appendChild(rrOption);
+      rrOption.setInput(input);
+      const apply = vi.spyOn(replayer, 'applyInput');
+      diff(document, rrdom, replayer);
+      expect(apply.mock.calls).toEqual([[input]]);
     });
 
     it('should diff a Text node', () => {

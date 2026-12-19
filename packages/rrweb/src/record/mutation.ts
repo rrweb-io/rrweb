@@ -38,6 +38,8 @@ const moveKey = (id: number, parentId: number) => `${id}@${parentId}`;
  * controls behaviour of a MutationObserver
  */
 export default class MutationBuffer {
+  private changedSelects?: Set<HTMLSelectElement>;
+  private changedOptions?: Set<HTMLOptionElement>;
   private frozen = false;
   private locked = false;
 
@@ -71,6 +73,7 @@ export default class MutationBuffer {
   private droppedSet = new Set<Node>();
   private removesSubTreeCache = new Set<Node>();
 
+  private inputRecorder: observerParam['inputRecorder'];
   private mutationCb: observerParam['mutationCb'];
   private blockClass: observerParam['blockClass'];
   private blockSelector: observerParam['blockSelector'];
@@ -98,6 +101,7 @@ export default class MutationBuffer {
     (
       [
         'mutationCb',
+        'inputRecorder',
         'blockClass',
         'blockSelector',
         'maskTextClass',
@@ -403,6 +407,10 @@ export default class MutationBuffer {
       removes: this.removes,
       adds,
     };
+    const changedSelects = this.changedSelects;
+    this.changedSelects = undefined;
+    const changedOptions = this.changedOptions;
+    this.changedOptions = undefined;
     // payload may be empty if the mutations happened in some blocked elements
     if (
       !payload.texts.length &&
@@ -425,6 +433,14 @@ export default class MutationBuffer {
     this.movedMap = {};
 
     this.mutationCb(payload);
+    changedSelects?.forEach((select) => {
+      if (this.mirror.has(this.mirror.getId(select)))
+        this.inputRecorder.recordModeChange(select, addedIds);
+    });
+    changedOptions?.forEach((option) => {
+      if (this.mirror.has(this.mirror.getId(option)))
+        this.inputRecorder.recordInput(option);
+    });
   };
 
   private genTextAreaValueMutation = (textarea: HTMLTextAreaElement) => {
@@ -500,11 +516,28 @@ export default class MutationBuffer {
             maskInputFn: this.maskInputFn,
           });
         }
+        // Even an intermediate change can silently alter the selection.
+        if (attributeName === 'multiple' && tagNameLower === 'select') {
+          (this.changedSelects ??= new Set()).add(target as HTMLSelectElement);
+        } else if (attributeName === 'selected' && tagNameLower === 'option') {
+          if (this.maskInputOptions.select) return;
+          // Replay may apply the attribute even if a prior setter made the
+          // live option ignore it. Always record its actual selectedness.
+          this.inputRecorder.invalidateInput(target);
+          (this.changedOptions ??= new Set()).add(target as HTMLOptionElement);
+        }
         if (
           isBlocked(m.target, this.blockClass, this.blockSelector, false) ||
           value === m.oldValue
         ) {
           return;
+        }
+
+        // A seek can resolve the single value before a same-batch rename.
+        // Reconcile by option ID even if the final value still matches.
+        if (attributeName === 'value' && tagNameLower === 'option') {
+          const select = target.closest('select');
+          if (select?.multiple) this.inputRecorder.invalidateInput(select);
         }
 
         let item = this.attributeMap.get(m.target);
@@ -676,6 +709,10 @@ export default class MutationBuffer {
         return;
       }
       this.movedSet.add(n);
+      // The new serialization replaces replay state, including edits made
+      // while the select was detached and outside the mutation observer.
+      if (n.nodeName === 'SELECT' || n.nodeName === 'OPTION')
+        this.inputRecorder.invalidateInput(n as Element);
       let targetId: number | null = null;
       if (target && this.mirror.hasNode(target)) {
         targetId = this.mirror.getId(target);
