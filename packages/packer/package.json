@@ -81,7 +81,7 @@
     "typescript": "^5.4.5"
   },
   "dependencies": {
-    "fflate": "^0.4.9",
+    "fflate": "^0.8.4",
     "@rrweb/types": "^2.4.0"
   },
   "browserslist": [
