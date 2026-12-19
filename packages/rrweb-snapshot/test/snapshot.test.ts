@@ -55,6 +55,51 @@ describe('absolute url to stylesheet', () => {
     );
   });
 
+  it('can handle brackets in filename', () => {
+    expect(absolutifyURLs('url( "aa().css" )', href)).toEqual(
+      `url("http://localhost/css/aa().css")`,
+    );
+  });
+
+  it.each(['"', "'", ''])(
+    'ignores surrounding CSS whitespace with quote %j',
+    (quote) => {
+      const padding = ' \t\n\r\f';
+      const url = `url(${padding}${quote}a.jpg${quote}${padding})`;
+      expect(absolutifyURLs(url, href)).toEqual(
+        `url(${quote}http://localhost/css/a.jpg${quote})`,
+      );
+    },
+  );
+
+  it('preserves whitespace inside quotes and non-breaking spaces in paths', () => {
+    expect(absolutifyURLs('url(" a.jpg ")', href)).toEqual(
+      'url("http://localhost/css/ a.jpg ")',
+    );
+    expect(absolutifyURLs('url(\u00a0a.jpg\u00a0)', href)).toEqual(
+      'url(http://localhost/css/\u00a0a.jpg\u00a0)',
+    );
+    expect(absolutifyURLs('url(\u00a0"a.jpg")', href)).toEqual(
+      'url(\u00a0"a.jpg")',
+    );
+  });
+
+  it.each([
+    ['url(  "../a.jpg"  )', 'url("http://localhost/a.jpg")'],
+    ["url(\n  '/a.jpg'\n)", "url('http://localhost/a.jpg')"],
+    ['url( ./a.jpg )', 'url(http://localhost/css/a.jpg)'],
+    ["url( 'http://example.com/a.jpg' )", "url('http://example.com/a.jpg')"],
+    ["url( '' )", "url( '' )"],
+    ['url( )', 'url( )'],
+  ])('handles whitespace in %j', (input, expected) => {
+    expect(absolutifyURLs(input, href)).toBe(expected);
+  });
+
+  it('leaves an unterminated url with long padding unchanged', () => {
+    const input = 'url(' + ' '.repeat(5000);
+    expect(absolutifyURLs(input, href)).toBe(input);
+  });
+
   it('leaves fragment-only references alone', () => {
     expect(absolutifyURLs('url(#filter)', href)).toEqual(`url(#filter)`);
     expect(absolutifyURLs(`url('#filter')`, href)).toEqual(`url('#filter')`);
@@ -323,6 +368,21 @@ describe('ignoreAttribute()', () => {
   it('does not ignore other attributes or other elements', () => {
     expect(ignoreAttribute('video', 'src', '')).toEqual(false);
     expect(ignoreAttribute('div', 'autoplay', '')).toEqual(false);
+  });
+});
+
+describe('style attributes', () => {
+  it('absolutifies urls with whitespace inside url()', () => {
+    const el = document.createElement('div');
+    el.setAttribute('style', "background-image: url( 'img/a.png' );");
+    expect(serializeNode(el)).toMatchObject({
+      attributes: {
+        style: `background-image: url('${new URL(
+          'img/a.png',
+          document.baseURI,
+        )}');`,
+      },
+    });
   });
 });
 
