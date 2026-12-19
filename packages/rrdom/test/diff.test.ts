@@ -517,6 +517,130 @@ describe('diff algorithm for rrdom', () => {
   });
 
   describe('diff children', () => {
+    it('keeps ordered head children in place around moves, inserts and removals', () => {
+      const documentIds = Array.from({ length: 120 }, (_, index) => index + 10);
+      const rrDocument = new RRDocument();
+      const retainedStyles = documentIds.map(
+        (id): ElementType => ({ tagName: 'style', id }),
+      );
+      const head: ElementType = {
+        tagName: 'head',
+        id: 1,
+        children: [
+          { tagName: 'meta', id: 2 },
+          ...retainedStyles,
+          { tagName: 'style', id: 3 },
+        ],
+      };
+      const actual = createTree(head, undefined, mirror) as HTMLElement;
+      const obsoleteStyleText = document.createTextNode('p { color: black; }');
+      actual.lastChild!.appendChild(obsoleteStyleText);
+      mirror.add(obsoleteStyleText, {
+        type: RRNodeType.Text,
+        textContent: obsoleteStyleText.data,
+        id: 7,
+      });
+      const expected = createTree(
+        {
+          ...head,
+          children: [
+            { tagName: 'meta', id: 4 },
+            ...retainedStyles,
+            { tagName: 'meta', id: 2 },
+            {
+              tagName: 'noscript',
+              id: 5,
+              children: [{ tagName: 'link', id: 6 }],
+            },
+          ],
+        },
+        rrDocument,
+      ) as IRRNode;
+      const originalStyles = Array.from(actual.querySelectorAll('style')).slice(
+        0,
+        -1,
+      );
+      const moved: number[] = [];
+      const insertBefore = actual.insertBefore.bind(actual);
+      vi.spyOn(actual, 'insertBefore').mockImplementation((node, next) => {
+        if (node.parentNode === actual) moved.push(mirror.getId(node));
+        return insertBefore(node, next);
+      });
+      const afterAppend = vi.spyOn(replayer, 'afterAppend');
+      diff(actual, expected, replayer);
+
+      expect(
+        Array.from(actual.childNodes, (node) => mirror.getId(node)),
+      ).toEqual([4, ...documentIds, 2, 5]);
+      originalStyles.forEach((style, index) => {
+        expect(actual.childNodes[index + 1]).toBe(style);
+      });
+      expect(moved).toEqual([2]);
+      expect(mirror.getNode(3)).toBeNull();
+      expect(mirror.getNode(7)).toBeNull();
+      expect(afterAppend.mock.calls.map(([, id]) => id)).toEqual([4, 6, 5]);
+    });
+
+    it('preserves CSSOM rules when reordering could move a style element', async () => {
+      const browser = await puppeteer.launch({
+        args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      });
+      try {
+        const page = await browser.newPage();
+        await page.addScriptTag({
+          path: path.resolve(__dirname, '../dist/rrdom.umd.cjs'),
+        });
+        await page.addScriptTag({
+          path: path.resolve(
+            __dirname,
+            '../../rrweb-snapshot/dist/rrweb-snapshot.umd.cjs',
+          ),
+        });
+        const result = await page.evaluate(() => {
+          const { rrdom, rrwebSnapshot } = window as unknown as {
+            rrdom: typeof import('../src');
+            rrwebSnapshot: typeof import('rrweb-snapshot');
+          };
+          document.head.innerHTML =
+            '<meta>'.repeat(100) + '<link rel="icon"><style></style>';
+          const style = document.querySelector('style')!;
+          style.sheet!.insertRule('p { color: red; }');
+          const mirror = rrwebSnapshot.createMirror();
+          rrwebSnapshot.snapshot(document, { mirror });
+          const virtualDocument = rrdom.buildFromDom(document, mirror);
+          const head = virtualDocument.head!;
+          head.appendChild(head.lastChild!.previousSibling!);
+          const trailing = virtualDocument.createElement('meta');
+          virtualDocument.mirror.add(
+            trailing,
+            rrdom.getDefaultSN(trailing, 1000),
+          );
+          head.appendChild(trailing);
+
+          rrdom.diff(document.head, head, {
+            mirror,
+            applyCanvas: () => {},
+            applyInput: () => {},
+            applyScroll: () => {},
+            applyStyleSheetMutation: () => {},
+          });
+
+          return {
+            lastChildren: Array.from(document.head.children)
+              .slice(-3)
+              .map((node) => node.tagName),
+            rules: Array.from(style.sheet!.cssRules, (rule) => rule.cssText),
+          };
+        });
+        expect(result).toEqual({
+          lastChildren: ['STYLE', 'LINK', 'META'],
+          rules: ['p { color: red; }'],
+        });
+      } finally {
+        await browser.close();
+      }
+    });
+
     it('append elements', () => {
       const node = createTree(
         {
