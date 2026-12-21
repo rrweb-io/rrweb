@@ -1545,6 +1545,63 @@ describe('replayer', function () {
     expect(displayValue).toEqual('block');
   });
 
+  it.each([true, false])(
+    'repairs legacy textarea text without scanning body children (virtual dom: %s)',
+    async (useVirtualDom) => {
+      const result = await page.evaluate(
+        (events, useVirtualDom) => {
+          const { rrweb } = window as IWindow;
+          const replayer = new rrweb.Replayer(events, { useVirtualDom });
+          replayer.pause(100);
+          const body = replayer.iframe.contentDocument!.body;
+          const append = (
+            parent: Element,
+            offset: number,
+            textContent: string,
+          ) =>
+            replayer.addEvent({
+              timestamp: events[0].timestamp + offset,
+              type: rrweb.EventType.IncrementalSnapshot,
+              data: {
+                source: rrweb.IncrementalSource.Mutation,
+                adds: [
+                  {
+                    parentId: replayer.getMirror().getId(parent),
+                    nextId: null,
+                    node: { id: offset, type: 3, textContent },
+                  },
+                ],
+                removes: [],
+                attributes: [],
+                texts: [],
+              },
+            });
+
+          // Catch-up events before the playhead are applied synchronously.
+          // This first mutation also initializes RRDOM when enabled.
+          append(body.querySelector('textarea')!, 60, 'new');
+          const target = useVirtualDom ? replayer.virtualDom.body! : body;
+          const prototype = Object.getPrototypeOf(target);
+          let reads = 0;
+          Object.defineProperty(target, 'childNodes', {
+            configurable: true,
+            get() {
+              reads++;
+              return Reflect.get(prototype, 'childNodes', this);
+            },
+          });
+          append(body, 70, ' body');
+          append(body, 80, ' text');
+          Reflect.deleteProperty(target, 'childNodes');
+          return { reads, text: target.textContent };
+        },
+        badTextareaEvents,
+        useVirtualDom,
+      );
+      expect(result).toEqual({ reads: 0, text: 'new body text' });
+    },
+  );
+
   it('can deal with legacy duplicate/conflicting values on textareas', async () => {
     await page.evaluate(`events = ${JSON.stringify(badTextareaEvents)}`);
 
