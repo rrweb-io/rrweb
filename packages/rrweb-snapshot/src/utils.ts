@@ -453,10 +453,9 @@ export function absolutifyURLs(cssText: string | null, href: string): string {
       }
       const filePathNoHash = filePath.split('#')[0];
       const maybeHash = filePath.substring(filePathNoHash.length);
-      // the query is not part of the base path, even when it contains a `/`
       const base = href.split('#')[0].split('?')[0];
       const stack = base.split('/');
-      // keep `scheme://host`: like `new URL(rel, base)`, a `..` at the root stays at the root
+      // the first 3 items are `https:`, an empty string and the host, `..` must not remove them
       const minLength = 3;
       const parts = filePathNoHash.split('/');
       if (stack.length > minLength) {
