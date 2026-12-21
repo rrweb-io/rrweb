@@ -117,11 +117,8 @@ export function createPlayerService(
         });
         return; // don't schedule events after a stall marker
       }
-      const castFn = getCastFn(event, false);
       timer.addAction({
-        doAction: () => {
-          castFn();
-        },
+        doAction: getCastFn(event, false),
         delay: event.delay!,
       });
     }

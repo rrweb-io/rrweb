@@ -36,7 +36,7 @@ import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
 import removeNodeEvents from './events/remove-node';
 import autocompleteMutationEvents from './events/autocomplete-mutation';
-import { ReplayerEvents } from '@rrweb/types';
+import { ReplayerEvents, type eventWithTime } from '@rrweb/types';
 
 interface ISuite {
   code: string;
@@ -240,6 +240,43 @@ describe('replayer', function () {
       replayer['timer']['actions'].length;
     `);
     expect(actionLength).toEqual(events.length);
+  });
+
+  it('casts custom events once and in order when playing from an offset', async () => {
+    const calls = await page.evaluate(async () => {
+      const { rrweb } = window as IWindow;
+      const log: string[] = [];
+      const events = [1000, 1002].map<eventWithTime>((timestamp) => ({
+        type: rrweb.EventType.Custom,
+        timestamp,
+        data: { tag: 'test', payload: null },
+      }));
+      const replayer = new rrweb.Replayer(events, {
+        plugins: [
+          {
+            handler: (event, isSync) =>
+              log.push((isSync ? 'sync ' : 'timed ') + event.timestamp),
+          },
+        ],
+      });
+      replayer.on(rrweb.ReplayerEvents.CustomEvent, () => log.push('custom'));
+      replayer.on(rrweb.ReplayerEvents.EventCast, () => log.push('cast'));
+      const finished = new Promise<void>((resolve) =>
+        replayer.on(rrweb.ReplayerEvents.Finish, () => resolve()),
+      );
+      // The first event is applied synchronously and the second by the timer.
+      replayer.play(1);
+      await finished;
+      return log;
+    });
+    expect(calls).toEqual([
+      'custom',
+      'sync 1000',
+      'cast',
+      'custom',
+      'timed 1002',
+      'cast',
+    ]);
   });
 
   it('will clean actions when pause', async () => {
