@@ -2,7 +2,6 @@ import {
   type MaskInputOptions,
   maskInputValue,
   Mirror,
-  getInputType,
   toLowerCase,
 } from 'rrweb-snapshot';
 import type { FontFaceSet } from 'css-font-loading-module';
@@ -432,9 +431,18 @@ function initInputObserver({
     ) {
       return;
     }
-    let text = (target as HTMLInputElement).value;
+    const input = target as HTMLInputElement;
+    if (
+      tagName === 'INPUT' &&
+      input.type === 'password' &&
+      maskInputOptions.password
+    ) {
+      mirror.rememberPasswordInput(input);
+    }
+    let text = input.value;
     let isChecked = false;
-    const type: Lowercase<string> = getInputType(target) || '';
+    const type: Lowercase<string> =
+      mirror.getInputType(target, maskInputOptions) || '';
 
     if (type === 'radio' || type === 'checkbox') {
       isChecked = (target as HTMLInputElement).checked;
