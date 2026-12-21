@@ -101,8 +101,12 @@ export class ShadowDomManager {
     }, 0);
   }
 
+  public get hasShadowRoots() {
+    return this.shadowDoms.size > 0;
+  }
+
   public removeShadowRootsIn(n: Node) {
-    if (this.shadowDoms.size === 0) return;
+    if (!this.hasShadowRoots) return;
     const shadowRoot = dom.shadowRoot(n);
     if (shadowRoot) {
       if (this.shadowDoms.has(shadowRoot)) {

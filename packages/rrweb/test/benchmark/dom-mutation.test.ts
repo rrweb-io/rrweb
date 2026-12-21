@@ -60,6 +60,11 @@ const suites: Array<
     times: 5,
   },
   {
+    title: 'remove 50000 existing DOM nodes in one mutation',
+    html: 'benchmark-dom-mutation-remove.html',
+    eval: 'window.workload()',
+  },
+  {
     title: 'modify attributes on 10000 DOM nodes',
     html: 'benchmark-dom-mutation-attributes.html',
     eval: 'window.workload()',
