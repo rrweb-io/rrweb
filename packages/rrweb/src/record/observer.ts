@@ -3,6 +3,7 @@ import {
   maskInputValue,
   Mirror,
   getInputType,
+  needMaskingText,
   toLowerCase,
 } from 'rrweb-snapshot';
 import type { FontFaceSet } from 'css-font-loading-module';
@@ -1135,8 +1136,20 @@ function initFontObserver({ fontCb, doc }: observerParam): listenerHandler {
 }
 
 function initSelectionObserver(param: observerParam): listenerHandler {
-  const { doc, mirror, blockClass, blockSelector, selectionCb } = param;
+  const {
+    doc,
+    mirror,
+    blockClass,
+    blockSelector,
+    maskTextClass,
+    maskTextSelector,
+    selectionCb,
+  } = param;
   let collapsed = true;
+
+  const isPrivate = (node: Node) =>
+    isBlocked(node, blockClass, blockSelector, true) ||
+    needMaskingText(node, maskTextClass, maskTextSelector, true);
 
   const updateSelection = callbackWrapper(() => {
     const selection = doc.getSelection();
@@ -1153,11 +1166,7 @@ function initSelectionObserver(param: observerParam): listenerHandler {
 
       const { startContainer, startOffset, endContainer, endOffset } = range;
 
-      const blocked =
-        isBlocked(startContainer, blockClass, blockSelector, true) ||
-        isBlocked(endContainer, blockClass, blockSelector, true);
-
-      if (blocked) continue;
+      if (isPrivate(startContainer) || isPrivate(endContainer)) continue;
 
       ranges.push({
         start: mirror.getId(startContainer),

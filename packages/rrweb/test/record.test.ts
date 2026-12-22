@@ -269,6 +269,48 @@ describe('record', function (this: ISuite) {
     expect(selectionData[0].ranges[0].endOffset).toEqual(2);
   });
 
+  it('does not record selections that start or end in masked text', async () => {
+    await ctx.page.evaluate(async () => {
+      document.body.innerHTML = `<p>public</p><p class="rr-mask">masked</p><p data-mask>masked</p><p>public</p>`;
+      const { record } = (window as unknown as IWindow).rrweb;
+      record({
+        emit: (window as unknown as IWindow).emit,
+        maskTextSelector: '[data-mask]',
+      });
+      const texts = Array.from(
+        document.querySelectorAll('p'),
+        (p) => p.firstChild!,
+      );
+      for (const [start, end] of [
+        [1, 1],
+        [2, 2],
+        [0, 1],
+        [1, 3],
+        [0, 3], // both ends public
+      ]) {
+        const changed = new Promise((resolve) =>
+          document.addEventListener('selectionchange', resolve, { once: true }),
+        );
+        getSelection()!.setBaseAndExtent(
+          texts[start],
+          start,
+          texts[end],
+          end + 1,
+        );
+        await changed;
+      }
+    });
+    await waitForRAF(ctx.page);
+
+    const offsets = ctx.events.flatMap((e) =>
+      e.type === EventType.IncrementalSnapshot &&
+      e.data.source === IncrementalSource.Selection
+        ? e.data.ranges.map((r) => [r.startOffset, r.endOffset])
+        : [],
+    );
+    expect(offsets).toEqual([[0, 4]]);
+  });
+
   it('records annotations separately from custom events and requires an active recording', async () => {
     const result = await ctx.page.evaluate(() => {
       const { record } = (window as unknown as IWindow).rrweb;
