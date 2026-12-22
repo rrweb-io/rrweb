@@ -463,6 +463,22 @@ describe('form', () => {
   });
 });
 
+describe('maskAllInputs', () => {
+  it('should mask hidden and file inputs', () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.body.innerHTML = `<input type="hidden" value="id"><input type="file"><input type="submit" value="Send">`;
+    // only the user can set the value of a file input
+    Object.defineProperty(doc.querySelector('[type=file]'), 'value', {
+      value: 'cv.pdf',
+    });
+
+    const json = JSON.stringify(snapshot(doc, { maskAllInputs: true }));
+    expect(json).toContain('"type":"hidden","value":"**"');
+    expect(json).toContain('"type":"file","value":"******"');
+    expect(json).toContain('"type":"submit","value":"Send"');
+  });
+});
+
 describe('jsdom snapshot', () => {
   const render = (html: string): Document => {
     document.write(html);

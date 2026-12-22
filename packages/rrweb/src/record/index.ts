@@ -156,6 +156,8 @@ function record<T = eventWithTime>(
           textarea: true,
           select: true,
           password: true,
+          hidden: true,
+          file: true,
         }
       : _maskInputOptions !== undefined
       ? _maskInputOptions
