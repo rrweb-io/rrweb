@@ -11,6 +11,7 @@ import snapshot, {
 } from '../src/snapshot';
 import { elementNode, serializedNodeWithId } from '../src/types';
 import { Mirror, absolutifyURLs } from '../src/utils';
+import { NodeType } from '@rrweb/types';
 
 const serializeNode = (node: Node): serializedNodeWithId | null => {
   return serializeNodeWithId(node, {
@@ -446,10 +447,19 @@ describe('masked text', () => {
     const el = document.createElement('div');
     el.innerHTML = `<!--public--><div class="maskmask"><!--secret--><p><!--secret-->text</p></div>`;
 
-    const json = JSON.stringify(serializeNode(el));
-    expect(json).toContain('public');
-    expect(json).toContain('****');
-    expect(json).not.toContain('secret');
+    const comment = (textContent: string) => ({
+      type: NodeType.Comment,
+      textContent,
+    });
+    expect((serializeNode(el) as elementNode).childNodes).toMatchObject([
+      comment('public'),
+      {
+        childNodes: [
+          comment(''),
+          { childNodes: [comment(''), { textContent: '****' }] },
+        ],
+      },
+    ]);
   });
 });
 
