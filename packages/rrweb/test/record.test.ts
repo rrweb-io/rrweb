@@ -267,65 +267,74 @@ describe('record', function (this: ISuite) {
         : [],
     );
     expect(scrolls).toEqual([13, 14, 16]);
-    expect(JSON.stringify(ctx.events).match(/rr_scrollLeft":\d+/g)).toEqual([
+    expect(JSON.stringify(ctx.events).match(/rr_scroll\w+":\d+/g)).toEqual([
       'rr_scrollLeft":13',
       'rr_scrollLeft":14',
+      'rr_scrollTop":14',
       'rr_scrollLeft":16',
     ]);
   });
 
-  it('does not record the horizontal scroll position of masked editable text', async () => {
-    await ctx.page.evaluate(async () => {
-      const long = 'long value '.repeat(20) + '\n'.repeat(20);
-      document.body.innerHTML = [
-        `<div class="rr-mask" contenteditable>${long}</div>`,
-        `<div class="rr-mask" contenteditable><b>${long}</b></div>`,
-        `<div class="rr-mask">${long}</div>`,
-        `<div contenteditable>${long}</div>`,
-      ].join('');
-      const { record } = (window as unknown as IWindow).rrweb;
-      record({
-        emit: (window as unknown as IWindow).emit,
-        maskTextFn: (text, el) => (el?.tagName === 'B' ? text : '***'),
-        sampling: { scroll: 1 },
-      });
-      for (const [i, el] of Array.from(document.body.children).entries()) {
-        (el as HTMLElement).style.cssText =
-          'width: 20px; height: 20px; overflow: auto; white-space: pre';
-        const scrolled = new Promise((resolve) =>
-          el.addEventListener('scroll', resolve, { once: true }),
-        );
-        el.scrollTo(11 + i, 11 + i);
-        await scrolled;
-        // outlast the 1ms scroll throttle
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      record.takeFullSnapshot();
-    });
-    await waitForRAF(ctx.page);
+  it.each([
+    ['', 0],
+    [' that maskTextFn does not leave readable', 12],
+  ])(
+    'does not record the horizontal scroll position of masked editable text%s',
+    async (withFn, readableX) => {
+      await ctx.page.evaluate(async (withFn) => {
+        const long = 'long value '.repeat(20) + '\n'.repeat(20);
+        document.body.innerHTML = [
+          `<div class="rr-mask" contenteditable><b>Public</b>${long}</div>`,
+          `<div class="rr-mask" contenteditable><b>${long}</b></div>`,
+          `<div class="rr-mask">${long}</div>`,
+          `<div contenteditable>${long}</div>`,
+        ].join('');
+        const { record } = (window as unknown as IWindow).rrweb;
+        record({
+          emit: (window as unknown as IWindow).emit,
+          maskTextFn: withFn
+            ? (text, el) => (el?.tagName === 'B' ? text : '***')
+            : undefined,
+          sampling: { scroll: 1 },
+        });
+        for (const [i, el] of Array.from(document.body.children).entries()) {
+          (el as HTMLElement).style.cssText =
+            'width: 20px; height: 20px; overflow: auto; white-space: pre';
+          const scrolled = new Promise((resolve) =>
+            el.addEventListener('scroll', resolve, { once: true }),
+          );
+          el.scrollTo(11 + i, 21 + i);
+          await scrolled;
+          // outlast the 1ms scroll throttle
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        record.takeFullSnapshot();
+      }, withFn);
+      await waitForRAF(ctx.page);
 
-    const scrolls = ctx.events.flatMap((e) =>
-      e.type === EventType.IncrementalSnapshot &&
-      e.data.source === IncrementalSource.Scroll
-        ? [[e.data.x, e.data.y]]
-        : [],
-    );
-    expect(scrolls).toEqual([
-      [0, 11],
-      [12, 12],
-      [13, 13],
-      [14, 14],
-    ]);
-    expect(JSON.stringify(ctx.events).match(/rr_scroll\w+":\d+/g)).toEqual([
-      'rr_scrollTop":11',
-      'rr_scrollLeft":12',
-      'rr_scrollTop":12',
-      'rr_scrollLeft":13',
-      'rr_scrollTop":13',
-      'rr_scrollLeft":14',
-      'rr_scrollTop":14',
-    ]);
-  });
+      const scrolls = ctx.events.flatMap((e) =>
+        e.type === EventType.IncrementalSnapshot &&
+        e.data.source === IncrementalSource.Scroll
+          ? [[e.data.x, e.data.y]]
+          : [],
+      );
+      expect(scrolls).toEqual([
+        [0, 21],
+        [readableX, 22],
+        [13, 23],
+        [14, 24],
+      ]);
+      expect(JSON.stringify(ctx.events).match(/rr_scroll\w+":\d+/g)).toEqual([
+        'rr_scrollTop":21',
+        ...(readableX ? ['rr_scrollLeft":12'] : []),
+        'rr_scrollTop":22',
+        'rr_scrollLeft":13',
+        'rr_scrollTop":23',
+        'rr_scrollLeft":14',
+        'rr_scrollTop":24',
+      ]);
+    },
+  );
 
   it('should record selection event', async () => {
     await ctx.page.evaluate(() => {
