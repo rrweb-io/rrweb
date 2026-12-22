@@ -82,7 +82,7 @@ const sessionStorageName = 'rrweb-browser-client-recording-id';
 const sequenceStoragePrefix = 'rrweb-browser-client-sequence-id:';
 const webdriverStoragePrefix = 'rrweb-browser-client-webdriver:';
 // A new start() can reuse the recording ID before the previous POST settles.
-type WebdriverUpload = { retry?: () => void };
+type WebdriverUpload = { pending: number; retry?: () => void };
 const pendingWebdriverUploads = new Map<string, WebdriverUpload>();
 const hintKeys = ['model', 'platformVersion', 'architecture'] as const;
 const overriddenHints = new Set<keyof HighEntropyHints>();
@@ -470,13 +470,18 @@ export function start(
   const postBuffer = async (unloading = false) => {
     const post = () =>
       postData(postUrl, publicApiKey, buffer, unloading, markWebdriverSent);
-    if (!webdriverEvent || pendingWebdriverUploads.has(recordingId)) {
-      return post();
-    }
-    const upload: WebdriverUpload = {};
+    if (!webdriverEvent) return post();
+    // Concurrent POSTs drain the same queue. Any of them can pick up the
+    // metadata after a failed batch puts it back.
+    const upload = pendingWebdriverUploads.get(recordingId) ?? { pending: 0 };
+    upload.pending++;
     pendingWebdriverUploads.set(recordingId, upload);
+    let finished = false;
     const finish = () => {
-      if (pendingWebdriverUploads.get(recordingId) !== upload) return;
+      if (finished) return;
+      finished = true;
+      upload.pending--;
+      if (upload.pending > 0) return;
       pendingWebdriverUploads.delete(recordingId);
       // A stopped recorder cannot drain its requeued events. Its replacement
       // can still report the flag without replaying the old metadata.

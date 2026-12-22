@@ -271,6 +271,42 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
     },
   );
 
+  it.each(['slow error body', 'multiple batches'])(
+    'waits for the stop POST to deliver requeued webdriver metadata with %s',
+    async (scenario) => {
+      sessionStorage.clear();
+      vi.stubGlobal('navigator', { webdriver: true });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const first = deferredFetch();
+      const { client, emit } = await startClient();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(first.bodies()[0]).toContain('"webdriver":true');
+      if (scenario === 'slow error body') {
+        const response = new Response(null, { status: 503 });
+        vi.spyOn(response, 'text').mockReturnValue(
+          new Promise<string>(() => {}),
+        );
+        first.resolve(response);
+        await vi.advanceTimersByTimeAsync(0);
+      } else {
+        emit({ ...event(2), pad: 'x'.repeat(70_000) });
+      }
+      const stopping = deferredFetch();
+      client.stop(false);
+      client.start({ publicApiKey: 'public_key_rr_test' });
+      mockState.emit!(event(3));
+      const replacement = mockState.sockets[1];
+      replacement.reopen();
+      if (scenario === 'multiple batches') first.reject(new Error('offline'));
+      await vi.advanceTimersByTimeAsync(2000);
+      stopping.resolve(new Response(null, { status: 202 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stopping.bodies().join('\n')).toContain('"webdriver":true');
+      expect(replacement.sent.join('\n')).not.toContain('"webdriver"');
+      client.stop(true);
+    },
+  );
+
   it('sends events live again once a dropped socket reopens', async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
     vi.stubGlobal('fetch', fetchMock);
