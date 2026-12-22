@@ -22,6 +22,7 @@ import {
   is2DCanvasBlank,
   isElement,
   isShadowRoot,
+  isMaskedInput,
   maskInputValue,
   isNativeShadowDom,
   stringifyStylesheet,
@@ -749,10 +750,10 @@ function serializeElementNode(
     // Since `scrollTop` & `scrollLeft` are always 0 when an element is added to the DOM.
     // And scrolls also get picked up by rrweb's ScrollObserver
     // So we can safely skip the `scrollTop/Left` calls for newly added elements
-    if (n.scrollLeft) {
+    if (n.scrollLeft && !isMaskedInput(n, maskInputOptions, maskInputFn)) {
       attributes.rr_scrollLeft = n.scrollLeft;
     }
-    if (n.scrollTop) {
+    if (n.scrollTop && !isMaskedInput(n, maskInputOptions, maskInputFn)) {
       attributes.rr_scrollTop = n.scrollTop;
     }
   }

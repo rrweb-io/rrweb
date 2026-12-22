@@ -228,6 +228,50 @@ describe('record', function (this: ISuite) {
     await assertSnapshot(ctx.events);
   });
 
+  it('does not record the scroll position of masked inputs', async () => {
+    await ctx.page.evaluate(async () => {
+      const long = 'long value '.repeat(20);
+      // the names shadow the form's own properties
+      document.body.innerHTML = `<input value="${long}">
+        <textarea>${long}</textarea>
+        <input type="search" value="${long}">
+        <form style="overflow:auto">${long}<input name="type"><input name="tagName"></form>
+        <select size="2">${'<option>x</option>'.repeat(20)}</select>
+        <input data-readable value="${long}">`;
+      const { record } = (window as unknown as IWindow).rrweb;
+      record({
+        emit: (window as unknown as IWindow).emit,
+        maskInputOptions: { text: true, textarea: true, select: true },
+        maskInputFn: (text, el) => ('readable' in el.dataset ? text : '***'),
+        sampling: { scroll: 1 },
+      });
+      for (const [i, el] of Array.from(document.body.children).entries()) {
+        (el as HTMLElement).style.width = '20px';
+        (el as HTMLElement).style.height = '20px';
+        const scrolled = new Promise((resolve) =>
+          el.addEventListener('scroll', resolve, { once: true }),
+        );
+        el.scrollTo(11 + i, 11 + i);
+        await scrolled;
+      }
+      record.takeFullSnapshot();
+    });
+    await waitForRAF(ctx.page);
+
+    const scrolls = ctx.events.flatMap((e) =>
+      e.type === EventType.IncrementalSnapshot &&
+      e.data.source === IncrementalSource.Scroll
+        ? e.data.x
+        : [],
+    );
+    expect(scrolls).toEqual([13, 14, 16]);
+    expect(JSON.stringify(ctx.events).match(/rr_scrollLeft":\d+/g)).toEqual([
+      'rr_scrollLeft":13',
+      'rr_scrollLeft":14',
+      'rr_scrollLeft":16',
+    ]);
+  });
+
   it('should record selection event', async () => {
     await ctx.page.evaluate(() => {
       const { record } = (window as unknown as IWindow).rrweb;

@@ -1,5 +1,6 @@
 import {
   type MaskInputOptions,
+  isMaskedInput,
   maskInputValue,
   Mirror,
   getInputType,
@@ -327,10 +328,19 @@ export function initScrollObserver({
   mirror,
   blockClass,
   blockSelector,
+  maskInputOptions,
+  maskInputFn,
   sampling,
 }: Pick<
   observerParam,
-  'scrollCb' | 'doc' | 'mirror' | 'blockClass' | 'blockSelector' | 'sampling'
+  | 'scrollCb'
+  | 'doc'
+  | 'mirror'
+  | 'blockClass'
+  | 'blockSelector'
+  | 'maskInputOptions'
+  | 'maskInputFn'
+  | 'sampling'
 >): listenerHandler {
   const updatePosition = callbackWrapper(
     throttle<UIEvent>(
@@ -338,7 +348,9 @@ export function initScrollObserver({
         const target = getEventTarget(evt);
         if (
           !target ||
-          isBlocked(target as Node, blockClass, blockSelector, true)
+          isBlocked(target as Node, blockClass, blockSelector, true) ||
+          // the scroll position of an input follows the width of its text
+          isMaskedInput(target as HTMLElement, maskInputOptions, maskInputFn)
         ) {
           return;
         }
