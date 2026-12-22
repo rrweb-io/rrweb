@@ -365,15 +365,14 @@ describe('record', function (this: ISuite) {
       document.querySelector('input')!.setAttribute('value', 'LATER SECRET');
     });
     const file = await ctx.page.$('input[type=file]');
-    await (file as puppeteer.ElementHandle<HTMLInputElement>).uploadFile(
-      __filename,
-    );
+    await file!.uploadFile(__filename);
     await waitForRAF(ctx.page);
 
     const json = JSON.stringify(ctx.events);
     expect(json).not.toContain('SECRET');
     expect(json).not.toContain(path.basename(__filename));
     expect(json).toContain('"value":"Send"');
+    expect(json).toContain('"attributes":{"value":"************"}');
     expect(ctx.events).toContainEqual(
       expect.objectContaining({
         data: expect.objectContaining({
