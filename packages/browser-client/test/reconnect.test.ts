@@ -208,11 +208,68 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
     second.reopen();
     post.resolve(new Response(null, { status: 202 }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(JSON.parse(second.sent[0]).data.payload).not.toHaveProperty(
-      'webdriver',
-    );
+    expect(second.sent.join('\n')).not.toContain('"webdriver"');
     client.stop(true);
   });
+
+  it('discards a pending webdriver retry when the replacement stops', async () => {
+    sessionStorage.clear();
+    vi.stubGlobal('navigator', { webdriver: true });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const post = deferredFetch();
+    const { client } = await startClient();
+    client.stop(false);
+    client.start({ publicApiKey: 'public_key_rr_test' });
+    mockState.emit!(event(2));
+    const second = mockState.sockets[1];
+    second.reopen();
+    client.stop(true);
+    post.reject(new TypeError('Network error'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.buffer.length()).toBe(0);
+    expect(second.sent.join('\n')).not.toContain('"webdriver"');
+  });
+
+  it.each(['503', 'network error', 'stall'])(
+    'retries webdriver on the active recorder after a pending POST encounters a %s',
+    async (failure) => {
+      sessionStorage.clear();
+      vi.stubGlobal('navigator', { webdriver: true });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const post = deferredFetch();
+      const { client } = await startClient();
+      client.stop(false);
+      client.start({ publicApiKey: 'public_key_rr_test' });
+      mockState.emit!(event(2));
+      const second = mockState.sockets[1];
+      second.reopen();
+      expect(JSON.parse(second.sent[0]).data.payload).not.toHaveProperty(
+        'webdriver',
+      );
+      if (failure === '503') post.resolve(new Response(null, { status: 503 }));
+      if (failure === 'network error')
+        post.reject(new TypeError('Network error'));
+      if (failure === 'stall') {
+        await vi.advanceTimersByTimeAsync(30_000);
+        post.resolve(new Response(null, { status: 503 }));
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      const retries = second.sent
+        .map((line) => JSON.parse(line))
+        .filter((item) => item.data.tag === 'recording-meta')
+        .slice(1);
+      expect(retries.map((item) => item.data.payload)).toEqual([
+        { webdriver: true },
+      ]);
+      expect(retries[0]).not.toHaveProperty('sequenceId');
+      expect(
+        sessionStorage.getItem(
+          'rrweb-browser-client-webdriver:' + client.getRecordingId(),
+        ),
+      ).toBe('true');
+      client.stop(true);
+    },
+  );
 
   it('sends events live again once a dropped socket reopens', async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));

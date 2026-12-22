@@ -400,6 +400,7 @@ describe('@rrweb/browser-client load diagnostics', () => {
     'unsupported',
     'empty',
     'overridden',
+    'updated',
   ] as const)(
     'handles user-agent client hints when recording is %s',
     async (scenario) => {
@@ -468,6 +469,7 @@ describe('@rrweb/browser-client load diagnostics', () => {
             'architecture',
           ]);
         }
+        if (scenario === 'updated') client.addMeta({ model: 'Custom model' });
         if (scenario === 'stopped') client.stop(true);
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -478,7 +480,7 @@ describe('@rrweb/browser-client load diagnostics', () => {
         if (scenario === 'enabled') expectedPayloads.push(hints);
         if (scenario === 'partial')
           expectedPayloads.push({ model: hints.model });
-        if (scenario === 'overridden') {
+        if (scenario === 'overridden' || scenario === 'updated') {
           expectedPayloads.push({
             platformVersion: hints.platformVersion,
             architecture: hints.architecture,

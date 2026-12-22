@@ -82,7 +82,10 @@ const sessionStorageName = 'rrweb-browser-client-recording-id';
 const sequenceStoragePrefix = 'rrweb-browser-client-sequence-id:';
 const webdriverStoragePrefix = 'rrweb-browser-client-webdriver:';
 // A new start() can reuse the recording ID before the previous POST settles.
-const pendingWebdriverUploads = new Set<string>();
+type WebdriverUpload = { retry?: () => void };
+const pendingWebdriverUploads = new Map<string, WebdriverUpload>();
+const hintKeys = ['model', 'platformVersion', 'architecture'] as const;
+const overriddenHints = new Set<keyof HighEntropyHints>();
 const wsLimit = 10e5; // this is approximate and depends on the browser, also on how unicode is encoded (we are comparing against the length of a javascript string)
 const wsReadyStateOpen = 1; // WebSocket.OPEN
 const fallbackPostDelay = 5 * 1000;
@@ -134,6 +137,7 @@ export function stop(resetRecordingId: boolean) {
   // reset all state so that start() can start afresh
   resetRecordingState();
   pendingEvents.length = 0;
+  overriddenHints.clear();
   if (rrwebStopFn !== undefined) {
     rrwebStopFn();
     rrwebStopFn = undefined;
@@ -464,19 +468,26 @@ export function start(
     markWebdriverSent(events);
   };
   const postBuffer = async (unloading = false) => {
-    const uploadingWebdriver =
-      webdriverEvent !== undefined && !pendingWebdriverUploads.has(recordingId);
-    if (uploadingWebdriver) pendingWebdriverUploads.add(recordingId);
+    const post = () =>
+      postData(postUrl, publicApiKey, buffer, unloading, markWebdriverSent);
+    if (!webdriverEvent || pendingWebdriverUploads.has(recordingId)) {
+      return post();
+    }
+    const upload: WebdriverUpload = {};
+    pendingWebdriverUploads.set(recordingId, upload);
+    const finish = () => {
+      if (pendingWebdriverUploads.get(recordingId) !== upload) return;
+      pendingWebdriverUploads.delete(recordingId);
+      // A stopped recorder cannot drain its requeued events. Its replacement
+      // can still report the flag without replaying the old metadata.
+      if (webdriverEvent) upload.retry?.();
+    };
+    const timeout = setTimeout(finish, fallbackPostStallTimeout);
     try {
-      await postData(
-        postUrl,
-        publicApiKey,
-        buffer,
-        unloading,
-        markWebdriverSent,
-      );
+      await post();
     } finally {
-      if (uploadingWebdriver) pendingWebdriverUploads.delete(recordingId);
+      clearTimeout(timeout);
+      finish();
     }
   };
 
@@ -685,11 +696,7 @@ export function start(
     const stopRecording = activeStop;
     let hints: HighEntropyHints | undefined;
     try {
-      hints = await userAgentData?.getHighEntropyValues?.([
-        'model',
-        'platformVersion',
-        'architecture',
-      ]);
+      hints = await userAgentData?.getHighEntropyValues?.([...hintKeys]);
     } catch {
       // Browsers can refuse access to high-entropy client hints.
       return;
@@ -697,9 +704,14 @@ export function start(
     if (!hints || activeStop !== stopRecording) return;
 
     const payload: HighEntropyHints = {};
-    for (const key of ['model', 'platformVersion', 'architecture'] as const) {
+    for (const key of hintKeys) {
       const value = hints[key];
-      if (typeof value === 'string' && value && !(key in initialPayload)) {
+      if (
+        typeof value === 'string' &&
+        value &&
+        !(key in initialPayload) &&
+        !overriddenHints.has(key)
+      ) {
         payload[key] = value;
       }
     }
@@ -715,16 +727,30 @@ export function start(
     sendEvent(JSON.stringify(update));
   };
 
+  const retryWebdriver = () => {
+    const update: customEventWithTime = {
+      timestamp: nowTimestamp(),
+      type: EventType.Custom,
+      data: { tag: 'recording-meta', payload: { webdriver: true } },
+    };
+    webdriverEvent = JSON.stringify(update);
+    buffer.add(webdriverEvent);
+    if (ws?.readyState === wsReadyStateOpen && !wsRejected) {
+      flushSocketBuffer(ws);
+    }
+  };
+
   const emitEvent = (event: eventWithTime) => {
     if (!recorderEmitted) {
       recorderEmitted = true;
       try {
         if (
           navigator.webdriver === true &&
-          !pendingWebdriverUploads.has(recordingId) &&
           sessionStorage.getItem(webdriverStorageKey) === null
         ) {
-          initialPayload.webdriver = true;
+          const pending = pendingWebdriverUploads.get(recordingId);
+          if (pending) pending.retry = retryWebdriver;
+          else initialPayload.webdriver = true;
         }
       } catch {
         // WebDriver detection is optional.
@@ -818,6 +844,8 @@ export function start(
   const lifecycleListeners: [string, EventListener][] = [];
 
   activeStop = (resetRecordingId: boolean) => {
+    const pending = pendingWebdriverUploads.get(recordingId);
+    if (pending?.retry === retryWebdriver) delete pending.retry;
     cancelFallbackPosting();
     lifecycleListeners.forEach(([type, handler]) =>
       document.removeEventListener(type, handler, false),
@@ -960,6 +988,9 @@ export const addAnnotation = (annotation: annotationData) => {
 };
 
 export function addMeta(payload: nameValues) {
+  for (const key of hintKeys) {
+    if (key in payload) overriddenHints.add(key);
+  }
   addCustomEvent('recording-meta', payload);
 }
 
