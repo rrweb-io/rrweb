@@ -123,6 +123,37 @@ describe('record', function (this: ISuite) {
     ).toEqual(1);
   });
 
+  it('does not record pointer moves over blocked elements', async () => {
+    await ctx.page.evaluate(() => {
+      document.body.innerHTML = ['', 'class="rr-block"', 'data-block']
+        .map(
+          (attr, i) =>
+            `<div ${attr} style="position:fixed;left:0;top:${i * 100}px">
+              <button style="width:100px;height:100px"></button>
+            </div>`,
+        )
+        .join('');
+      const { record } = (window as unknown as IWindow).rrweb;
+      record({
+        emit: (window as unknown as IWindow).emit,
+        blockSelector: '[data-block]',
+        sampling: { mousemove: 0, mousemoveCallback: 0 },
+      });
+    });
+
+    // public, inside rr-block, inside blockSelector, public again
+    for (const y of [50, 150, 250, 60]) await ctx.page.mouse.move(50, y);
+    await waitForRAF(ctx.page);
+
+    const moves = ctx.events.flatMap((e) =>
+      e.type === EventType.IncrementalSnapshot &&
+      e.data.source === IncrementalSource.MouseMove
+        ? e.data.positions.map(({ y }) => y)
+        : [],
+    );
+    expect(moves).toEqual([50, 60]);
+  });
+
   it('can checkout full snapshot by count', async () => {
     await ctx.page.evaluate(() => {
       const { record } = (window as unknown as IWindow).rrweb;

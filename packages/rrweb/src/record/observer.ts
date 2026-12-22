@@ -114,6 +114,8 @@ function initMoveObserver({
   sampling,
   doc,
   mirror,
+  blockClass,
+  blockSelector,
 }: observerParam): listenerHandler {
   if (sampling.mousemove === false) {
     return () => {
@@ -156,6 +158,8 @@ function initMoveObserver({
     throttle<MouseEvent | TouchEvent | DragEvent>(
       callbackWrapper((evt) => {
         const target = getEventTarget(evt);
+        // shortcut: a touch keeps its start target, so one dragged in from outside is still recorded; hit-test if that matters
+        if (isBlocked(target as Node, blockClass, blockSelector, true)) return;
         // 'legacy' here as we could switch to https://developer.mozilla.org/en-US/docs/Web/API/Element/pointermove_event
         const { clientX, clientY } = legacy_isTouchEvent(evt)
           ? evt.changedTouches[0]
