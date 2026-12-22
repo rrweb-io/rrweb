@@ -638,7 +638,16 @@ function serializeElementNode(
     }
   }
   if (tagName === 'option') {
-    if ((n as HTMLOptionElement).selected && !maskInputOptions['select']) {
+    const option = n as HTMLOptionElement;
+    const select = option.selected && option.closest('select');
+    if (
+      option.selected &&
+      (!maskInputOptions['select'] ||
+        // an empty value stays the same when masked, so it doesn't count as unmasked
+        (option.value &&
+          select &&
+          maskInputFn?.(option.value, select) === option.value))
+    ) {
       attributes.selected = true;
     } else {
       // ignore the html attribute (which corresponds to DOM (n as HTMLOptionElement).defaultSelected)
