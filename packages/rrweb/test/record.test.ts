@@ -181,6 +181,7 @@ describe('record', function (this: ISuite) {
       await client.send('Input.dispatchTouchEvent', {
         type,
         touchPoints: [
+          { x: 25, y: 10, id: 0 }, // public, but not moving
           { x: 50, y: 100 + y, id: 1 }, // blocked
           { x: 50, y, id: 2 }, // public
         ],

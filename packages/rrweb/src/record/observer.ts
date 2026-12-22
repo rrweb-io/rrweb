@@ -111,7 +111,7 @@ export function initMutationObserver(
 
 // changedTouches also lists fingers on other, possibly blocked, elements
 function getTargetTouch(evt: TouchEvent): Touch {
-  const ids = Array.from(evt.targetTouches || [], (t) => t.identifier);
+  const ids = Array.from(evt.targetTouches || []).map((t) => t.identifier);
   const changed = Array.from(evt.changedTouches);
   return changed.find((t) => ids.includes(t.identifier)) || changed[0];
 }
