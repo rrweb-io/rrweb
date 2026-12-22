@@ -465,8 +465,8 @@ describe('form', () => {
   it('should only record the selected options of selects that maskInputFn leaves as is', () => {
     const doc = new JSDOM(`
       <select class="public">
-        <option>Price</option>
-        <optgroup><option selected>Name</option></optgroup>
+        <option selected>Price</option>
+        <optgroup><option>Name</option></optgroup>
       </select>
       <select class="public" multiple>
         <option selected>Red</option>
@@ -475,15 +475,22 @@ describe('form', () => {
       </select>
       <select><option>No</option><option selected>Yes</option></select>
       <select><option>Known</option><option value="" selected>Unknown</option></select>
+      <select><option>Some</option><option value="*" selected>All</option></select>
     `).window.document;
+    doc.querySelector('select')!.value = 'Name';
     const selected = (maskAllInputs: boolean, maskInputFn?: MaskInputFn) =>
-      JSON.stringify(
-        snapshot(doc, { mirror: new Mirror(), maskAllInputs, maskInputFn }),
-      ).match(
-        /(?<="selected":true},"childNodes":\[{"type":3,"textContent":")\w+/g,
+      JSON.stringify(snapshot(doc, { maskAllInputs, maskInputFn })).match(
+        /(?<="selected":(?:true|"")},"childNodes":\[{"type":3,"textContent":")\w+/g,
       );
 
-    expect(selected(false)).toEqual(['Name', 'Red', 'Blue', 'Yes', 'Unknown']);
+    expect(selected(false)).toEqual([
+      'Name',
+      'Red',
+      'Blue',
+      'Yes',
+      'Unknown',
+      'All',
+    ]);
     expect(selected(true)).toBeNull();
     expect(
       selected(true, (text, element) =>

@@ -643,10 +643,11 @@ function serializeElementNode(
     if (
       option.selected &&
       (!maskInputOptions['select'] ||
-        // an empty value stays the same when masked, so it doesn't count as unmasked
-        (option.value &&
-          select &&
-          maskInputFn?.(option.value, select) === option.value))
+        // one masked value is enough, others can look the same when masked
+        (select &&
+          Array.from(select.options).every(
+            ({ value }) => maskInputFn?.(value, select) === value,
+          )))
     ) {
       attributes.selected = true;
     } else {

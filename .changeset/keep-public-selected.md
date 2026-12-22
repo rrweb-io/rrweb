@@ -4,4 +4,4 @@
 "@rrweb/record": patch
 ---
 
-Keep the selected option of a `<select>` when `maskInputFn` leaves its value unchanged
+Keep the selected option of a `<select>` when `maskInputFn` leaves all its values unchanged
