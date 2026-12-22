@@ -481,7 +481,7 @@ function serializeNode(
     case n.COMMENT_NODE:
       return {
         type: NodeType.Comment,
-        textContent: dom.textContent(n as Comment) || '',
+        textContent: needsMask ? '' : dom.textContent(n as Comment) || '',
         rootId,
       };
     default:

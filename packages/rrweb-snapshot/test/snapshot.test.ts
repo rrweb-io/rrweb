@@ -441,6 +441,18 @@ describe('scrollTop/scrollLeft', () => {
   });
 });
 
+describe('masked text', () => {
+  it('should not record comments inside it', () => {
+    const el = document.createElement('div');
+    el.innerHTML = `<!--public--><div class="maskmask"><!--secret--><p><!--secret-->text</p></div>`;
+
+    const json = JSON.stringify(serializeNode(el));
+    expect(json).toContain('public');
+    expect(json).toContain('****');
+    expect(json).not.toContain('secret');
+  });
+});
+
 describe('form', () => {
   const render = (html: string): HTMLTextAreaElement => {
     document.write(html);
