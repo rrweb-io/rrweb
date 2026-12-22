@@ -1,6 +1,8 @@
 import {
   type MaskInputOptions,
   isMaskedInput,
+  hasMaskedEditableText,
+  needMaskingText,
   maskInputValue,
   Mirror,
   getInputType,
@@ -328,6 +330,9 @@ export function initScrollObserver({
   mirror,
   blockClass,
   blockSelector,
+  maskTextClass,
+  maskTextSelector,
+  maskTextFn,
   maskInputOptions,
   maskInputFn,
   sampling,
@@ -338,6 +343,9 @@ export function initScrollObserver({
   | 'mirror'
   | 'blockClass'
   | 'blockSelector'
+  | 'maskTextClass'
+  | 'maskTextSelector'
+  | 'maskTextFn'
   | 'maskInputOptions'
   | 'maskInputFn'
   | 'sampling'
@@ -363,10 +371,16 @@ export function initScrollObserver({
             y: scrollLeftTop.top,
           });
         } else {
+          const el = target as HTMLElement;
+          // the horizontal position follows the width of the typed text
+          const hideX =
+            el.scrollLeft !== 0 &&
+            needMaskingText(el, maskTextClass, maskTextSelector, true) &&
+            hasMaskedEditableText(el, maskTextFn);
           scrollCb({
             id,
-            x: (target as HTMLElement).scrollLeft,
-            y: (target as HTMLElement).scrollTop,
+            x: hideX ? 0 : el.scrollLeft,
+            y: el.scrollTop,
           });
         }
       }),
