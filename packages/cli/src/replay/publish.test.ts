@@ -1087,4 +1087,33 @@ describe('revokeReplayArtifact', () => {
       },
     ]);
   });
+
+  it('confirms a missing short share on its own host without credentials', async () => {
+    const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
+    const requested: Array<[string, string, string | null]> = [];
+    await revokeReplayArtifact({
+      artifact: { ...artifact, url: `https://s.rrweb.com/${shortToken}` },
+      apiBaseUrl: 'https://api.rrweb.com',
+      authorization,
+      timeoutMs: 100,
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        requested.push([
+          request.method,
+          request.url,
+          request.headers.get('authorization'),
+        ]);
+        return new Response(null, { status: 404 });
+      },
+    });
+
+    expect(requested).toEqual([
+      [
+        'DELETE',
+        `https://api.rrweb.com/shares/${shortToken}`,
+        `Bearer ${authorization.bearerToken}`,
+      ],
+      ['GET', `https://s.rrweb.com/${shortToken}`, null],
+    ]);
+  });
 });

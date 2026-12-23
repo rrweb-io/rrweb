@@ -953,6 +953,8 @@ describe('secret redaction boundary', () => {
     '\uff53.rrweb.com',
     '%EF%BD%93.rrweb.com',
     'user@s\u3002rrweb.com:443',
+    'user%23@%73.rrweb.com',
+    'user%ZZ@s\u3002rrweb.com',
   ])(
     'redacts tokens when the URL parser reads %s as the share host',
     (host) => {
@@ -981,10 +983,36 @@ describe('secret redaction boundary', () => {
         );
       }
     }
-    expect(redactor.redact(`https://example.com\n/${token}s`)).toContain(token);
+    expect(redactor.redact(`https://s.rrweb.com\n/${token}_x`)).toBe(
+      'https://s.rrweb.com\n/[REDACTED]_x',
+    );
+    expect(redactor.redact(`https://example.com\n/${token}_x`)).toContain(
+      token,
+    );
     expect(
       redactor.redact(`https://example.com\nhttps://s.rrweb.com/${token}`),
     ).toBe('https://example.com\nhttps://s.rrweb.com/[REDACTED]');
+  });
+
+  it.each([
+    'https://s.rrweb.com/',
+    'https://api.rrweb.com/shares/',
+    's.rrweb.com/',
+    'https:\\/\\/s.rrweb.com\\/',
+    'https:\\/\\/api.rrweb.com\\/shares\\/',
+  ])('redacts both token lengths in Markdown emphasis after %s', (prefix) => {
+    const redactor = createSecretRedactor();
+    const shortToken = 'aB3dE5fG7hJ9kL1mN3pQ5r';
+    const legacyToken = `${shortToken}_-${'Z'.repeat(19)}`;
+
+    for (const token of [shortToken, legacyToken]) {
+      expect(redactor.redact(`_${prefix}${token}_`)).toBe(
+        `_${prefix}[REDACTED]_`,
+      );
+      expect(redactor.redact(`__${prefix}${token}__ next`)).toBe(
+        `__${prefix}[REDACTED]__ next`,
+      );
+    }
   });
 
   it('finds a share host nested in another URL and leaves other hosts alone', () => {
@@ -1024,14 +1052,6 @@ describe('secret redaction boundary', () => {
         `https%3A%2F%2Fs.rrweb.com%3A443%2F${shortToken.replace('7', '%37')}`,
       ),
     ).toBe('https%3A%2F%2Fs.rrweb.com%3A443%2F[REDACTED]');
-    expect(
-      redactor.redact(
-        `{"playerUrl":"/${shortToken}","eventsUrl":"/${shortToken}/events"}`,
-      ),
-    ).toBe('{"playerUrl":"/[REDACTED]","eventsUrl":"/[REDACTED]/events"}');
-    expect(redactor.redact(`Failed to load /${shortToken}/events`)).toBe(
-      'Failed to load /[REDACTED]/events',
-    );
     expect(redactor.redact(`s.rrweb.com/foo s.rrweb.com/${shortToken}`)).toBe(
       's.rrweb.com/foo s.rrweb.com/[REDACTED]',
     );
@@ -1041,23 +1061,9 @@ describe('secret redaction boundary', () => {
     expect(
       redactor.redact(`(s.rrweb.com/foo)(s.rrweb.com/${shortToken})`),
     ).toBe('(s.rrweb.com/foo)(s.rrweb.com/[REDACTED])');
-    expect(redactor.redact(`GET /${shortToken}: failed`)).toBe(
-      'GET /[REDACTED]: failed',
-    );
-    const encodedDescriptor = new URLSearchParams({
-      d: JSON.stringify({
-        playerUrl: `/${shortToken}`,
-        eventsUrl: `/${shortToken}/events`,
-      }),
-    }).toString();
-    expect(redactor.redact(encodedDescriptor)).not.toContain(shortToken);
-    expect(redactor.redact(encodedDescriptor)).toContain('[REDACTED]');
     expect(redactor.redact(`_https://s.rrweb.com/${shortToken}_`)).toBe(
       '_https://s.rrweb.com/[REDACTED]_',
     );
-    expect(
-      redactor.redact(`Link%3A%20%3C%2F${shortToken}%3E%3B%20rel%3Dcanonical`),
-    ).toBe('Link%3A%20%3C%2F[REDACTED]%3E%3B%20rel%3Dcanonical');
     expect(
       redactor.redact(
         `Link%3A%20%3Chttps%3A%2F%2Fs.rrweb.com%2F${shortToken}%3E`,
@@ -1068,21 +1074,15 @@ describe('secret redaction boundary', () => {
         `{"url":"https:\\/\\/api.rrweb.com\\/shares\\/${shortToken}"}`,
       ),
     ).not.toContain(shortToken);
-    expect(redactor.redact(`a=/foo=/${shortToken}`)).toBe('a=/foo=/[REDACTED]');
-    expect(redactor.redact(`%2Ffoo%3D%2F${shortToken}`)).toBe(
-      '%2Ffoo%3D%2F[REDACTED]',
-    );
     expect(redactor.redact(`https://s.rrweb.com./${shortToken}`)).toBe(
       'https://s.rrweb.com./[REDACTED]',
     );
     expect(redactor.redact('https://[::1]/OrganizationMembership')).toBe(
       'https://[::1]/OrganizationMembership',
     );
-    expect(redactor.redact(`Link: </${shortToken}>; rel=canonical`)).toBe(
-      'Link: </[REDACTED]>; rel=canonical',
-    );
-    expect(redactor.redact(`Link: </${shortToken}/events>; rel=preload`)).toBe(
-      'Link: </[REDACTED]/events>; rel=preload',
+    // Ordinary paths can be 22 letters long too.
+    expect(redactor.redact('GET /OrganizationMembership')).toBe(
+      'GET /OrganizationMembership',
     );
     expect(redactor.redact('progress: /100%')).toBe('progress: /100%');
     expect(redactor.redact('format="/%s"')).toBe('format="/%s"');

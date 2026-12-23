@@ -88,7 +88,14 @@ function markdownFor(node) {
   }
 }
 
-const sharePattern = /^https:\/\/[a-zA-Z0-9.-]+(?::\d+)?\/shares\/[\w-]{43}$/;
+const shareToken = '(?:[A-Za-z0-9]{22}|[\\w-]{43})';
+const sharePattern = new RegExp(
+  `^https://(?:s\\.rrweb\\.com|[a-zA-Z0-9.-]+(?::\\d+)?/shares)/${shareToken}$`,
+);
+const shareLinkPattern = new RegExp(
+  `\\]\\(https://(?:s\\.rrweb\\.com|[^)]+/shares)/${shareToken}\\)`,
+  'g',
+);
 
 export function withProof(markdown, artifact, summary) {
   const { url, expiresAt } = artifact;
@@ -135,8 +142,7 @@ export function withProof(markdown, artifact, summary) {
     'Multiple replay paragraphs. Resolve the ambiguity first.',
   );
   requireCondition(
-    (section.match(/\]\(https:\/\/[^)]+\/shares\/[\w-]{43}\)/g) ?? [])
-      .length === prior.length,
+    (section.match(shareLinkPattern) ?? []).length === prior.length,
     'Unrecognized replay format. Check the existing Proof section before editing.',
   );
   if (!prior.length)

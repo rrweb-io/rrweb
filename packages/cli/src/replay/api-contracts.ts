@@ -7,7 +7,7 @@ export const CREATE_REPLAY_SHARE_DEFAULT_EXPIRY_SECONDS = 2_592_000;
 
 const tokenPattern = '(?:[A-Za-z0-9]{22}|[A-Za-z0-9_-]{43})';
 const exactTokenPattern = new RegExp(`^${tokenPattern}$`);
-// Checks the link's shape only; parseCanonicalShareUrl decides which origins are trusted.
+// Checks the link's shape only; parseCanonicalArtifact decides which origins are trusted.
 const canonicalShareUrlPattern = new RegExp(
   `^https://[^/?#@\\\\]+/(?:shares/)?${tokenPattern}$`,
 );
@@ -99,7 +99,7 @@ export type ParsedCanonicalShareUrl = {
   mode: 'short' | 'legacy';
 };
 
-export function parseCanonicalShareUrl(
+function parseCanonicalShareUrl(
   url: string,
   apiOrigin: string,
 ): ParsedCanonicalShareUrl | undefined {
