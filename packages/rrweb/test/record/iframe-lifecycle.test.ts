@@ -155,11 +155,17 @@ describe('same-origin iframe observers', function (this: ISuite) {
     await ctx.page.evaluate(() =>
       Promise.all(
         Array.from(document.querySelectorAll('iframe'), (iframe) => {
-          iframe.src = 'about:blank#2';
+          iframe.src = `about:blank#${iframe.sandbox}`;
           iframe.srcdoc += ' changed';
           return new Promise((resolve) => (iframe.onload = resolve));
         }),
       ),
+    );
+    await waitForRAF(ctx.page);
+    await ctx.page.evaluate(() =>
+      document
+        .querySelectorAll('iframe')
+        .forEach((iframe) => iframe.removeAttribute('srcdoc')),
     );
     await waitForRAF(ctx.page);
     await ctx.page.evaluate(() => {
@@ -170,12 +176,17 @@ describe('same-origin iframe observers', function (this: ISuite) {
     await waitForRAF(ctx.page);
 
     const events = JSON.stringify(ctx.events);
-    expect(events.match(/"srcdoc":"[^"]*"/g)).toEqual([
+    expect(events.match(/"srcdoc":(null|"[^"]*")/g)).toEqual([
       '"srcdoc":"sandboxed"',
       '"srcdoc":"sandboxed changed"',
+      '"srcdoc":null',
       '"srcdoc":"now sandboxed"',
     ]);
-    expect(events.match(/"src":"[^"]*"/g)).toEqual(['"src":"about:blank#2"']);
+    expect(events.match(/"src":"[^"]*"/g)).toEqual([
+      '"src":"about:blank#"',
+      // once its srcdoc is removed
+      '"src":"about:blank#allow-same-origin"',
+    ]);
     expect(events).not.toContain('secret');
     expect(events.match(/in iframe/g)).toHaveLength(2);
     expect(events).toContain('"textContent":" changed"');

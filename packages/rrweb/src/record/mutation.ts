@@ -517,6 +517,17 @@ export default class MutationBuffer {
           // the browser ignores src next to srcdoc, but replay would load it
           return;
         }
+        if (
+          tagNameLower === 'iframe' &&
+          attributeName === 'srcdoc' &&
+          value === null &&
+          target.hasAttribute('src') &&
+          (target as HTMLIFrameElement).contentDocument
+        ) {
+          // the browser loads src now, which we left out until here
+          attributeName = 'src';
+          value = target.getAttribute('src');
+        }
 
         let item = this.attributeMap.get(m.target);
         if (
