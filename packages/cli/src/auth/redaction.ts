@@ -11,20 +11,28 @@ const BEARER_CREDENTIAL = /(\bbearer[ \t]+)[^\s,"';}]+/gi;
 const RRWEB_API_KEY =
   /\b(?:(?:test_)?(?:secret|public)_key_rr_|ak_)[A-Za-z0-9._~-]+/g;
 const OPAQUE_OAUTH_TOKEN = /\boat_[A-Za-z0-9._~-]+/g;
-// The router decodes the path before matching, so `/sh%61res/<token>` is served too.
-const SHARES_SEGMENT = [...'shares']
-  .map((letter) => {
-    const lower = letter.charCodeAt(0).toString(16);
-    const upper = letter.toUpperCase().charCodeAt(0).toString(16);
-    return `(?:${letter}|%${lower}|%${upper})`;
-  })
-  .join('');
+// URL parsers percent-decode hosts, and the router decodes paths, so
+// `%73.rrweb.com/<token>` and `/sh%61res/<token>` open the same share.
+function literalOrEncoded(text: string): string {
+  return [...text]
+    .map((character) => {
+      const lower = character.charCodeAt(0).toString(16);
+      const upper = character.toUpperCase().charCodeAt(0).toString(16);
+      const literal = character === '.' ? '\\.' : character;
+      return `(?:${literal}|%${lower}|%${upper})`;
+    })
+    .join('');
+}
+const SHARES_SEGMENT = literalOrEncoded('shares');
+const SHARE_HOST = literalOrEncoded('s.rrweb.com');
 const REPLAY_SHARE_CANDIDATE = new RegExp(
   `(^|/|%2f)(${SHARES_SEGMENT})(/|%2f)([^\\s"'<>},;()[\\]:]*?)(?=/|[?#&\\s"'<>},;()[\\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\\+|$)`,
   'gi',
 );
-const SHORT_REPLAY_SHARE_CANDIDATE =
-  /(^|[^A-Za-z0-9.-]|%2f)(s\.rrweb\.com\.?(?::\d+|%3a\d+)?)(\/|%2f)([^\s"'<>},;()[\]:]*?)(?=\/|[?#&\s"'<>},;()[\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\+|$)/gi;
+const SHORT_REPLAY_SHARE_CANDIDATE = new RegExp(
+  `(^|[^A-Za-z0-9.-]|%2f)(${SHARE_HOST}(?:\\.|%2e)?(?::\\d+|%3a\\d+)?)(/|%2f)([^\\s"'<>},;()[\\]:]*?)(?=/|[?#&\\s"'<>},;()[\\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\\+|$)`,
+  'gi',
+);
 const ROOT_REPLAY_SHARE_CANDIDATE =
   /(^|[^A-Za-z0-9._~%/\]-]|%20|%22|%27|%28|%2c|%3a|%3c|%3d|\+)((?:(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)(?:\s|%20|\+)+)?)(\/|%2f)([^\s"'<>},;()[\]:\\=]*?)(?=\/|[?#&\s,.)"'<>};:[\]\\=]|%3d|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\+|$)/gi;
 const REPLAY_SHARE_TOKEN =

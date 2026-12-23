@@ -942,6 +942,21 @@ describe('secret redaction boundary', () => {
     expect(redactor?.redact('original diagnostic')).toBe('[REDACTED]');
   });
 
+  it.each([
+    '%73.rrweb.com',
+    's%2Errweb.com',
+    's.rrweb%2ecom',
+    '%53.%52rweb.co%6D',
+    's.rrweb.com%2E',
+  ])('redacts tokens on the percent-encoded share host %s', (host) => {
+    const token = 'aB3dE5fG7hJ9kL1mN3pQ5r';
+    const redactor = createSecretRedactor();
+
+    expect(redactor.redact(`https://${host}/${token}`)).toBe(
+      `https://${host}/[REDACTED]`,
+    );
+  });
+
   it('redacts 22-char base62 replay share tokens on s.rrweb.com and /shares', () => {
     const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
     const redactor = createSecretRedactor();
