@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import {
   replayShareCreationResponseSchema,
-  validateCanonicalArtifact,
+  parseCanonicalArtifact,
   type ReplayArtifact,
 } from '../replay/api-contracts.js';
 import {
@@ -134,9 +134,9 @@ export async function runReplayRevokeCommand(
     options,
     dependencies,
   );
-  if (!validateCanonicalArtifact(artifact, apiOrigin))
+  if (!parseCanonicalArtifact(artifact, apiOrigin))
     throw new Error(
-      'arguments: share URL must belong to the configured API origin',
+      'arguments: share URL does not match the configured API origin',
     );
   const authorization = await resolveAuthorization(apiOrigin);
   await (dependencies.revokeArtifact ?? revokeReplayArtifact)({

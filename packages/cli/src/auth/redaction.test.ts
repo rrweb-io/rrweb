@@ -672,6 +672,22 @@ describe('secret redaction boundary', () => {
     ).toBe(`/shares/[REDACTED]${suffix}`);
   });
 
+  it.each(['sh%61res', '%73%68%61%72%65%73', 'SH%41RES'])(
+    'redacts a share token after the encoded path segment %s',
+    (segment) => {
+      for (const token of [
+        '7kP9xM2vQ4nR8wL1tB5cHj',
+        'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde',
+      ]) {
+        expect(
+          createSecretRedactor().redact(
+            `https://api.rrweb.com/${segment}/${token}/events`,
+          ),
+        ).toBe(`https://api.rrweb.com/${segment}/[REDACTED]/events`);
+      }
+    },
+  );
+
   it('preserves share paths that do not contain a valid token', () => {
     const value = '/shares/short-token, still a safe path';
 
@@ -924,5 +940,169 @@ describe('secret redaction boundary', () => {
       redactor = Reflect.apply(createSecretRedactor, undefined, [value]);
     }).not.toThrow();
     expect(redactor?.redact('original diagnostic')).toBe('[REDACTED]');
+  });
+
+  it.each([
+    '%73.rrweb.com',
+    's%2Errweb.com',
+    's.rrweb%2ecom',
+    '%53.%52rweb.co%6D',
+    's.rrweb.com%2E',
+    's\u3002rrweb.com',
+    's.rrweb\uff0ecom',
+    '\uff53.rrweb.com',
+    '%EF%BD%93.rrweb.com',
+    'user@s\u3002rrweb.com:443',
+    'user%23@%73.rrweb.com',
+    'user%ZZ@s\u3002rrweb.com',
+  ])(
+    'redacts tokens when the URL parser reads %s as the share host',
+    (host) => {
+      const token = 'aB3dE5fG7hJ9kL1mN3pQ5r';
+      const redactor = createSecretRedactor();
+
+      expect(redactor.redact(`https://${host}/${token}`)).toBe(
+        `https://${host}/[REDACTED]`,
+      );
+    },
+  );
+
+  it('redacts an intact token when a pasted URL wraps before it', () => {
+    const token = 'aB3dE5fG7hJ9kL1mN3pQ5r';
+    const redactor = createSecretRedactor();
+    const beforeToken = 'https://s.rrweb.com/';
+
+    for (const lineBreak of ['\n', '\r\n', '\t']) {
+      for (let at = 'https:'.length; at <= beforeToken.length; at += 1) {
+        const wrapped = `${beforeToken.slice(
+          0,
+          at,
+        )}${lineBreak}${beforeToken.slice(at)}`;
+        expect(redactor.redact(`${wrapped}${token}`)).toBe(
+          `${wrapped}[REDACTED]`,
+        );
+      }
+    }
+    expect(redactor.redact(`https://s.rrweb.com\n/${token}_x`)).toBe(
+      'https://s.rrweb.com\n/[REDACTED]_x',
+    );
+    expect(redactor.redact(`https://example.com\n/${token}_x`)).toContain(
+      token,
+    );
+    expect(
+      redactor.redact(`https://example.com\nhttps://s.rrweb.com/${token}`),
+    ).toBe('https://example.com\nhttps://s.rrweb.com/[REDACTED]');
+  });
+
+  it.each([
+    'https://s.rrweb.com/',
+    'https://api.rrweb.com/shares/',
+    's.rrweb.com/',
+    'https:\\/\\/s.rrweb.com\\/',
+    'https:\\/\\/api.rrweb.com\\/shares\\/',
+  ])('redacts both token lengths in Markdown emphasis after %s', (prefix) => {
+    const redactor = createSecretRedactor();
+    const shortToken = 'aB3dE5fG7hJ9kL1mN3pQ5r';
+    const legacyToken = `${shortToken}_-${'Z'.repeat(19)}`;
+
+    for (const token of [shortToken, legacyToken]) {
+      expect(redactor.redact(`_${prefix}${token}_`)).toBe(
+        `_${prefix}[REDACTED]_`,
+      );
+      expect(redactor.redact(`__${prefix}${token}__ next`)).toBe(
+        `__${prefix}[REDACTED]__ next`,
+      );
+    }
+  });
+
+  it('finds a share host nested in another URL and leaves other hosts alone', () => {
+    const token = 'aB3dE5fG7hJ9kL1mN3pQ5r';
+    const redactor = createSecretRedactor();
+    const nested = encodeURIComponent(`https://s\u3002rrweb.com/${token}`);
+
+    expect(redactor.redact(`https://example.com/?to=${nested}`)).not.toContain(
+      token,
+    );
+    expect(
+      redactor.redact(
+        `?to=${encodeURIComponent(
+          `https://user@s\u3002rrweb.com:443/${token}`,
+        )}`,
+      ),
+    ).not.toContain(token);
+    expect(redactor.redact(`?q=a%20s.rrweb.com%2F${token}`)).toBe(
+      '?q=a%20s.rrweb.com%2F[REDACTED]',
+    );
+    expect(redactor.redact(`https://example.com/${token}`)).toContain(token);
+  });
+
+  it('redacts 22-char base62 replay share tokens on s.rrweb.com and /shares', () => {
+    const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
+    const redactor = createSecretRedactor();
+
+    expect(redactor.redact(`https://s.rrweb.com/${shortToken}`)).toBe(
+      'https://s.rrweb.com/[REDACTED]',
+    );
+    expect(
+      redactor.redact(`https://s.rrweb.com/${shortToken}/events?x=1`),
+    ).toBe('https://s.rrweb.com/[REDACTED]/events?x=1');
+    expect(
+      redactor.redact(`https://api.rrweb.com/shares/${shortToken}/player`),
+    ).toBe('https://api.rrweb.com/shares/[REDACTED]/player');
+    expect(
+      redactor.redact(
+        `https%3A%2F%2Fs.rrweb.com%2F${shortToken.replace('7', '%37')}`,
+      ),
+    ).toBe('https%3A%2F%2Fs.rrweb.com%2F[REDACTED]');
+    expect(redactor.redact(`https://s.rrweb.com:443/${shortToken}`)).toBe(
+      'https://s.rrweb.com:443/[REDACTED]',
+    );
+    expect(
+      redactor.redact(
+        `https%3A%2F%2Fs.rrweb.com%3A443%2F${shortToken.replace('7', '%37')}`,
+      ),
+    ).toBe('https%3A%2F%2Fs.rrweb.com%3A443%2F[REDACTED]');
+    expect(redactor.redact(`s.rrweb.com/foo s.rrweb.com/${shortToken}`)).toBe(
+      's.rrweb.com/foo s.rrweb.com/[REDACTED]',
+    );
+    expect(
+      redactor.redact(`[s.rrweb.com/foo](s.rrweb.com/${shortToken})`),
+    ).toBe('[s.rrweb.com/foo](s.rrweb.com/[REDACTED])');
+    expect(
+      redactor.redact(`(s.rrweb.com/foo)(s.rrweb.com/${shortToken})`),
+    ).toBe('(s.rrweb.com/foo)(s.rrweb.com/[REDACTED])');
+    expect(redactor.redact(`_https://s.rrweb.com/${shortToken}_`)).toBe(
+      '_https://s.rrweb.com/[REDACTED]_',
+    );
+    expect(
+      redactor.redact(
+        `Link%3A%20%3Chttps%3A%2F%2Fs.rrweb.com%2F${shortToken}%3E`,
+      ),
+    ).toBe('Link%3A%20%3Chttps%3A%2F%2Fs.rrweb.com%2F[REDACTED]%3E');
+    expect(
+      redactor.redact(
+        `{"url":"https:\\/\\/api.rrweb.com\\/shares\\/${shortToken}"}`,
+      ),
+    ).not.toContain(shortToken);
+    expect(redactor.redact(`https://s.rrweb.com./${shortToken}`)).toBe(
+      'https://s.rrweb.com./[REDACTED]',
+    );
+    expect(redactor.redact('https://[::1]/OrganizationMembership')).toBe(
+      'https://[::1]/OrganizationMembership',
+    );
+    // Ordinary paths can be 22 letters long too.
+    expect(redactor.redact('GET /OrganizationMembership')).toBe(
+      'GET /OrganizationMembership',
+    );
+    expect(redactor.redact('progress: /100%')).toBe('progress: /100%');
+    expect(redactor.redact('format="/%s"')).toBe('format="/%s"');
+    expect(redactor.redact('GET /search%ZZ')).toBe('GET /search%ZZ');
+    expect(redactor.redact('ratio=(/50%)')).toBe('ratio=(/50%)');
+    expect(redactor.redact('https://s.rrweb.com/favicon.ico')).toBe(
+      'https://s.rrweb.com/favicon.ico',
+    );
+    expect(redactor.redact(`https://other.example.test/${shortToken}`)).toBe(
+      `https://other.example.test/${shortToken}`,
+    );
   });
 });

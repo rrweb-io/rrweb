@@ -18,6 +18,15 @@ export const RRWEB_API_ORIGINS = Object.freeze([
   'https://api.rrwebcloud.com',
 ] as const);
 
+export const RRWEB_SHARE_ORIGIN = 'https://s.rrweb.com';
+
+/** The short-link origin a trusted API origin issues; none for any other origin. */
+export function shareOriginForApiOrigin(apiOrigin: string): string | undefined {
+  return RRWEB_API_ORIGINS.some((trusted) => trusted === apiOrigin)
+    ? RRWEB_SHARE_ORIGIN
+    : undefined;
+}
+
 export const RRWEB_PRODUCTION_OAUTH_ISSUER = 'https://clerk.rrweb.com';
 export const RRWEB_PRODUCTION_OAUTH_CLIENT_ID = '564FkLcAAP6HJVC8';
 

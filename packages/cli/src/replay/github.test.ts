@@ -659,6 +659,32 @@ describe('updatePullRequestReplay', () => {
     }
   });
 
+  it.each([
+    ['https://s.rrweb.com', true],
+    ['https://example.invalid', false],
+    ['https://api.rrweb.com', false],
+  ])('accepts a root-path share link on %s: %s', async (origin, accepted) => {
+    const directory = await mkdtemp(join(tmpdir(), 'rrweb-pr-update-test-'));
+    const artifactFile = join(directory, 'artifact.json');
+    const url = `${origin}/7kP9xM2vQ4nR8wL1tB5cHj`;
+    await writeFile(artifactFile, JSON.stringify({ ...artifact, url }), {
+      mode: 0o600,
+    });
+    await chmod(artifactFile, 0o600);
+    const { runner } = successfulRunner({ visibility: 'PRIVATE' });
+
+    try {
+      const promise = updatePullRequestReplay(
+        { artifactFile, publicRepositoryApproved: false },
+        { runner },
+      );
+      if (accepted) await expect(promise).resolves.not.toThrow();
+      else await expect(promise).rejects.toThrow(/^artifact:/i);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('rejects malformed artifact content without exposing it', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'rrweb-pr-update-test-'));
     const artifactFile = join(directory, 'artifact.json');
@@ -832,12 +858,14 @@ describe('runProcess', () => {
       execution.catch(() => undefined);
 
       for (let attempt = 0; attempt < 100; attempt += 1) {
-        try {
-          childPid = Number(await readFile(pidFile, 'utf8'));
+        const pid = Number(await readFile(pidFile, 'utf8').catch(() => ''));
+        // The file is empty until the child writes to it, and killing PID 0
+        // would kill this test run's own process group.
+        if (pid > 0) {
+          childPid = pid;
           break;
-        } catch {
-          await new Promise((resolve) => setTimeout(resolve, 10));
         }
+        await new Promise((resolve) => setTimeout(resolve, 10));
       }
       expect(childPid).toBeTypeOf('number');
       controller.abort();

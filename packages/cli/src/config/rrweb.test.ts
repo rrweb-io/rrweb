@@ -4,9 +4,29 @@ import {
   RRWEB_API_ORIGINS,
   createTrustedCliOAuthConfig,
   getRrwebProductionCliOAuthConfig,
+  shareOriginForApiOrigin,
 } from './rrweb.js';
 import { createRrwebCliRuntimeInternal } from '../commands/internal/runtime-config.js';
 import { createRrwebCliRuntime } from '../commands/runtime-config.js';
+
+describe('shareOriginForApiOrigin', () => {
+  it('pairs only the trusted API origins with the share host', () => {
+    expect(shareOriginForApiOrigin('https://api.rrweb.com')).toBe(
+      'https://s.rrweb.com',
+    );
+    expect(shareOriginForApiOrigin('https://api.rrwebcloud.com')).toBe(
+      'https://s.rrweb.com',
+    );
+    for (const origin of [
+      'http://api.rrweb.com',
+      'https://api.rrweb.com:8443',
+      'https://api.rrweb.com.example.com',
+      'https://api.example.com',
+    ]) {
+      expect(shareOriginForApiOrigin(origin)).toBeUndefined();
+    }
+  });
+});
 
 describe('rrweb trusted CLI OAuth configuration', () => {
   it('pins the canonical production API origins, callback path, and exact scopes', () => {
