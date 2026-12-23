@@ -27,7 +27,7 @@ const REPLAY_SHARE_CANDIDATE = new RegExp(
   'gi',
 );
 const SHORT_REPLAY_SHARE_CANDIDATE =
-  /(^|[^A-Za-z0-9.-]|%2f)(s\.rrweb\.com\.?(?::\d+|%3a\d+)?)(\\?\/|%2f)([^\s"'<>},;()[\]:]*?)(?=\/|[?#&\s"'<>},;()[\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\+|$)/gi;
+  /(^|[^A-Za-z0-9.-]|%[0-9a-f]{2})(s\.rrweb\.com\.?(?::\d+|%3a\d+)?)(\\?\/|%2f)([^\s"'<>},;()[\]:]*?)(?=\/|[?#&\s"'<>},;()[\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\+|$)/gi;
 // The URL parser rewrites encoded and Unicode hosts, such as `%73.rrweb.com`, to
 // the share host and drops tabs and line breaks, so hosts in full URLs are
 // compared after parsing.

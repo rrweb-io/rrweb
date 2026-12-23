@@ -1023,6 +1023,16 @@ describe('secret redaction boundary', () => {
     expect(redactor.redact(`https://example.com/?to=${nested}`)).not.toContain(
       token,
     );
+    expect(
+      redactor.redact(
+        `?to=${encodeURIComponent(
+          `https://user@s\u3002rrweb.com:443/${token}`,
+        )}`,
+      ),
+    ).not.toContain(token);
+    expect(redactor.redact(`?q=a%20s.rrweb.com%2F${token}`)).toBe(
+      '?q=a%20s.rrweb.com%2F[REDACTED]',
+    );
     expect(redactor.redact(`https://example.com/${token}`)).toContain(token);
   });
 

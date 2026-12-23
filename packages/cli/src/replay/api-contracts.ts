@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { shareOriginForApiOrigin } from '../config/rrweb.js';
+import {
+  RRWEB_SHARE_ORIGIN,
+  shareOriginForApiOrigin,
+} from '../config/rrweb.js';
 
 export const CREATE_REPLAY_SHARE_MIN_EXPIRY_SECONDS = 3_600;
 export const CREATE_REPLAY_SHARE_MAX_EXPIRY_SECONDS = 2_592_000;
@@ -7,9 +10,13 @@ export const CREATE_REPLAY_SHARE_DEFAULT_EXPIRY_SECONDS = 2_592_000;
 
 const tokenPattern = '(?:[A-Za-z0-9]{22}|[A-Za-z0-9_-]{43})';
 const exactTokenPattern = new RegExp(`^${tokenPattern}$`);
-// Checks the link's shape only; parseCanonicalArtifact decides which origins are trusted.
+// Root-path links exist only on the share host. For `/shares/` links this checks
+// the shape only; parseCanonicalArtifact decides which origins are trusted.
 const canonicalShareUrlPattern = new RegExp(
-  `^https://[^/?#@\\\\]+/(?:shares/)?${tokenPattern}$`,
+  `^(?:${RRWEB_SHARE_ORIGIN.replaceAll(
+    '.',
+    '\\.',
+  )}|https://[^/?#@\\\\]+/shares)/${tokenPattern}$`,
 );
 const shortPlayerUrlPattern = new RegExp(`^/(${tokenPattern})$`);
 const legacyPlayerUrlPattern = new RegExp(`^/shares/(${tokenPattern})/player$`);
