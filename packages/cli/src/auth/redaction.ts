@@ -29,9 +29,10 @@ const REPLAY_SHARE_CANDIDATE = new RegExp(
 const SHORT_REPLAY_SHARE_CANDIDATE =
   /(^|[^A-Za-z0-9.-]|%2f)(s\.rrweb\.com\.?(?::\d+|%3a\d+)?)(\/|%2f)([^\s"'<>},;()[\]:]*?)(?=\/|[?#&\s"'<>},;()[\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\+|$)/gi;
 // The URL parser rewrites encoded and Unicode hosts, such as `%73.rrweb.com`, to
-// the share host, so hosts in full URLs are compared after parsing.
+// the share host and drops tabs and line breaks, so hosts in full URLs are
+// compared after parsing.
 const ABSOLUTE_SHORT_REPLAY_SHARE_CANDIDATE =
-  /(https?(?::|%3a)(?:[/\\]|%2f|%5c)*)((?:(?!%2f|%5c)[^\s"'<>/\\?#]){1,512})([/\\]|%2f|%5c)((?:[A-Za-z0-9_-]|%(?:2d|3[0-9]|[46][1-9a-f]|5[0-9af]|7[0-9a])){22,})/gi;
+  /(https?(?::|%3a)(?:[/\\\t\r\n]|%2f|%5c)*)((?:(?!%2f|%5c)[^\s"'<>/\\?#])(?:(?!%2f|%5c)(?:[\t\r\n]|[^\s"'<>/\\?#])){0,511})((?:[/\\]|%2f|%5c)[\t\r\n]*)((?:[A-Za-z0-9_-]|%(?:2d|3[0-9]|[46][1-9a-f]|5[0-9af]|7[0-9a])){22,})/gi;
 const ROOT_REPLAY_SHARE_CANDIDATE =
   /(^|[^A-Za-z0-9._~%/\]-]|%20|%22|%27|%28|%2c|%3a|%3c|%3d|\+)((?:(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)(?:\s|%20|\+)+)?)(\/|%2f)([^\s"'<>},;()[\]:\\=]*?)(?=\/|[?#&\s,.)"'<>};:[\]\\=]|%3d|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\+|$)/gi;
 const REPLAY_SHARE_TOKEN =

@@ -965,6 +965,28 @@ describe('secret redaction boundary', () => {
     },
   );
 
+  it('redacts an intact token when a pasted URL wraps before it', () => {
+    const token = 'aB3dE5fG7hJ9kL1mN3pQ5r';
+    const redactor = createSecretRedactor();
+    const beforeToken = 'https://s.rrweb.com/';
+
+    for (const lineBreak of ['\n', '\r\n', '\t']) {
+      for (let at = 'https:'.length; at <= beforeToken.length; at += 1) {
+        const wrapped = `${beforeToken.slice(
+          0,
+          at,
+        )}${lineBreak}${beforeToken.slice(at)}`;
+        expect(redactor.redact(`${wrapped}${token}`)).toBe(
+          `${wrapped}[REDACTED]`,
+        );
+      }
+    }
+    expect(redactor.redact(`https://example.com\n/${token}s`)).toContain(token);
+    expect(
+      redactor.redact(`https://example.com\nhttps://s.rrweb.com/${token}`),
+    ).toBe('https://example.com\nhttps://s.rrweb.com/[REDACTED]');
+  });
+
   it('finds a share host nested in another URL and leaves other hosts alone', () => {
     const token = 'aB3dE5fG7hJ9kL1mN3pQ5r';
     const redactor = createSecretRedactor();
