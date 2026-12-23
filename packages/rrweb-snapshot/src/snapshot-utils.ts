@@ -15,7 +15,7 @@ export {
   isNativeShadowDom,
   stringifyStylesheet,
   getInputType,
-  canSeeIntoIframe,
+  canSeeIntoSrcdoc,
   toLowerCase,
   extractFileExtension,
   absolutifyURLs,

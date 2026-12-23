@@ -8,7 +8,7 @@ import {
   maskInputValue,
   isNativeShadowDom,
   getInputType,
-  canSeeIntoIframe,
+  canSeeIntoSrcdoc,
   toLowerCase,
 } from 'rrweb-snapshot';
 import type { observerParam, MutationBufferParam } from '../types';
@@ -510,10 +510,11 @@ export default class MutationBuffer {
 
         if (
           tagNameLower === 'iframe' &&
-          attributeName === 'srcdoc' &&
-          canSeeIntoIframe(target as HTMLIFrameElement)
+          (attributeName === 'srcdoc' || attributeName === 'src') &&
+          canSeeIntoSrcdoc(target as HTMLIFrameElement)
         ) {
           // we record its document instead, with blocking and masking applied
+          // the browser ignores src next to srcdoc, but replay would load it
           return;
         }
 

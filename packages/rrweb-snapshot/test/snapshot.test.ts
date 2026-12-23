@@ -505,4 +505,17 @@ describe('iframe srcdoc', () => {
     expect(serializeNode(iframe)).toMatchObject(kept);
     iframe.remove();
   });
+
+  it('does not affect the src of other iframes', () => {
+    const iframe = document.createElement('iframe');
+    iframe.src = 'about:blank';
+    document.body.append(iframe);
+    expect(
+      serializeNode(iframe, {
+        onIframeLoad: vi.fn(),
+        keepIframeSrcFn: () => true,
+      }),
+    ).toMatchObject({ attributes: { src: 'about:blank' } });
+    iframe.remove();
+  });
 });

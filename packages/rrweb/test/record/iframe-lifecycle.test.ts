@@ -48,7 +48,7 @@ describe('same-origin iframe observers', function (this: ISuite) {
       <!DOCTYPE html>
       <html>
         <body>
-          <iframe sandbox="allow-same-origin" srcdoc="<p>in iframe</p><p class='rr-mask'>secret</p>"></iframe>
+          <iframe src="about:blank#1" sandbox="allow-same-origin" srcdoc="<p>in iframe</p><p class='rr-mask'>secret</p>"></iframe>
         </body>
       </html>
     `);
@@ -63,7 +63,7 @@ describe('same-origin iframe observers', function (this: ISuite) {
     await ctx.page.evaluate(() => {
       const win = window as unknown as IWindow;
       win.iframeDocument = document.querySelector('iframe')!.contentDocument!;
-      win.rrweb.record({ emit: win.emit });
+      win.rrweb.record({ emit: win.emit, keepIframeSrcFn: () => true });
     });
     await waitForRAF(ctx.page);
   });
@@ -143,7 +143,7 @@ describe('same-origin iframe observers', function (this: ISuite) {
     expect(attributeMutations()).toHaveLength(1);
   });
 
-  it('only records srcdoc when it cannot see into the iframe', async () => {
+  it('only records srcdoc and its src when it cannot see into the iframe', async () => {
     await ctx.page.evaluate(() => {
       const iframe = document.createElement('iframe');
       document.body.append(iframe);
@@ -155,6 +155,7 @@ describe('same-origin iframe observers', function (this: ISuite) {
     await ctx.page.evaluate(() =>
       Promise.all(
         Array.from(document.querySelectorAll('iframe'), (iframe) => {
+          iframe.src = 'about:blank#2';
           iframe.srcdoc += ' changed';
           return new Promise((resolve) => (iframe.onload = resolve));
         }),
@@ -174,6 +175,7 @@ describe('same-origin iframe observers', function (this: ISuite) {
       '"srcdoc":"sandboxed changed"',
       '"srcdoc":"now sandboxed"',
     ]);
+    expect(events.match(/"src":"[^"]*"/g)).toEqual(['"src":"about:blank#2"']);
     expect(events).not.toContain('secret');
     expect(events.match(/in iframe/g)).toHaveLength(2);
     expect(events).toContain('"textContent":" changed"');
