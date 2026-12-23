@@ -26,6 +26,7 @@ import {
   isNativeShadowDom,
   stringifyStylesheet,
   getInputType,
+  canSeeIntoIframe,
   toLowerCase,
   extractFileExtension,
   absolutifyURLs,
@@ -1139,6 +1140,10 @@ export function serializeNodeWithId(
     serializedNode.tagName === 'iframe' &&
     !_isBlockedElement(n as HTMLElement, blockClass, blockSelector)
   ) {
+    if (onIframeLoad && canSeeIntoIframe(n as HTMLIFrameElement)) {
+      // we record its document instead, with blocking and masking applied
+      delete serializedNode.attributes.srcdoc;
+    }
     onceIframeLoaded(
       n as HTMLIFrameElement,
       () => {

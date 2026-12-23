@@ -367,6 +367,17 @@ export function isNodeMetaEqual(a: serializedNode, b: serializedNode): boolean {
 }
 
 /**
+ * Whether we can see into an iframe, and so record its document.
+ * An empty iframe can still be visible when `sandbox` was only just added.
+ */
+export function canSeeIntoIframe(iframe: HTMLIFrameElement): boolean {
+  return (
+    !!iframe.contentDocument &&
+    !iframe.matches('[sandbox]:not([sandbox~="allow-same-origin" i])')
+  );
+}
+
+/**
  * Get the type of an input element.
  * This takes care of the case where a password input is changed to a text input.
  * In this case, we continue to consider this of type password, in order to avoid leaking sensitive data

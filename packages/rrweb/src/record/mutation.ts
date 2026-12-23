@@ -8,6 +8,7 @@ import {
   maskInputValue,
   isNativeShadowDom,
   getInputType,
+  canSeeIntoIframe,
   toLowerCase,
 } from 'rrweb-snapshot';
 import type { observerParam, MutationBufferParam } from '../types';
@@ -504,6 +505,15 @@ export default class MutationBuffer {
           isBlocked(m.target, this.blockClass, this.blockSelector, false) ||
           value === m.oldValue
         ) {
+          return;
+        }
+
+        if (
+          tagNameLower === 'iframe' &&
+          attributeName === 'srcdoc' &&
+          canSeeIntoIframe(target as HTMLIFrameElement)
+        ) {
+          // we record its document instead, with blocking and masking applied
           return;
         }
 

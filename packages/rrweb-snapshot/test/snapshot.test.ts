@@ -12,7 +12,10 @@ import snapshot, {
 import { elementNode, serializedNodeWithId } from '../src/types';
 import { Mirror, absolutifyURLs } from '../src/utils';
 
-const serializeNode = (node: Node): serializedNodeWithId | null => {
+const serializeNode = (
+  node: Node,
+  options?: Partial<Parameters<typeof serializeNodeWithId>[1]>,
+): serializedNodeWithId | null => {
   return serializeNodeWithId(node, {
     doc: document,
     mirror: new Mirror(),
@@ -25,6 +28,7 @@ const serializeNode = (node: Node): serializedNodeWithId | null => {
     maskTextFn: undefined,
     maskInputFn: undefined,
     slimDOMOptions: {},
+    ...options,
   });
 };
 
@@ -484,5 +488,21 @@ describe('jsdom snapshot', () => {
     expect(sn).toMatchObject({
       type: 0,
     });
+  });
+});
+
+describe('iframe srcdoc', () => {
+  it('is kept when the content of the iframe is not recorded', () => {
+    const iframe = document.createElement('iframe');
+    iframe.srcdoc = 'content';
+    const kept = { attributes: { srcdoc: 'content' } };
+    // it has no document
+    expect(serializeNode(iframe, { onIframeLoad: vi.fn() })).toMatchObject(
+      kept,
+    );
+    // it has one, but nobody asked for it
+    document.body.append(iframe);
+    expect(serializeNode(iframe)).toMatchObject(kept);
+    iframe.remove();
   });
 });
