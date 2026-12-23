@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
+import { parseCanonicalShareUrl } from './api-contracts.js';
 import { createReplayArtifact, validateShare } from './replay-api.js';
 
 const recordingId = '550e8400-e29b-41d4-a716-446655440000';
@@ -1350,5 +1351,95 @@ describe('createReplayArtifact API origin policy', () => {
 
     expectSafeStageError(message, 'readiness', 401);
     expect(requestUrl).toBe(`${base}/recordings/${recordingId}/shareability`);
+  });
+
+  it('validates a short https://s.rrweb.com/{22-char} share directly without a 303 redirect on live API hosts', async () => {
+    const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
+    const shortUrl = `https://s.rrweb.com/${shortToken}`;
+    const shortArtifact = { recordingId, url: shortUrl, expiresAt };
+    const scripted = createScriptedFetch([
+      () => jsonResponse({ status: 'ready' }),
+      () =>
+        jsonResponse(shortArtifact, {
+          status: 201,
+          headers: { location: shortUrl },
+        }),
+      (request) => {
+        expect(request.url).toBe(shortUrl);
+        expect(request.headers.get('accept')).toBe('application/json');
+        return jsonResponse({
+          recordingId,
+          expiresAt,
+          playerUrl: `/${shortToken}`,
+          events: { status: 'inline', eventsUrl: `/${shortToken}/events` },
+        });
+      },
+      (request) => {
+        expect(request.url).toBe(shortUrl);
+        expect(request.headers.get('accept')).toBe('text/html');
+        return new Response('<!doctype html><html><body>player</body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      },
+      (request) => {
+        expect(request.url).toBe(`https://s.rrweb.com/${shortToken}/events`);
+        return jsonResponse(readyEvents());
+      },
+    ]);
+
+    const result = await createReplayArtifact({
+      ...workflowInput(scripted.fetch),
+      apiBaseUrl: 'https://api.rrweb.com',
+      authorization: {
+        ...authorization,
+        allowedApiOrigins: ['https://api.rrweb.com'],
+      },
+    });
+
+    expect(result).toEqual(shortArtifact);
+    scripted.assertComplete();
+  });
+
+  it('rejects https://s.rrweb.com/{token} when the configured API host is not live', async () => {
+    const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
+    const shortUrl = `https://s.rrweb.com/${shortToken}`;
+    const previewOrigin = 'https://preview.rrwebcloud.workers.dev';
+    const scripted = createScriptedFetch([
+      () => jsonResponse({ status: 'ready' }),
+      () =>
+        jsonResponse(
+          { recordingId, url: shortUrl, expiresAt },
+          { status: 201, headers: { location: shortUrl } },
+        ),
+    ]);
+
+    const message = await errorMessage(
+      createReplayArtifact({
+        ...workflowInput(scripted.fetch),
+        apiBaseUrl: previewOrigin,
+        authorization: {
+          ...authorization,
+          allowedApiOrigins: [previewOrigin],
+        },
+      }),
+    );
+
+    expectSafeStageError(message, 'sharing');
+    scripted.assertComplete();
+  });
+
+  it.each([
+    ['https://s.rrweb.com', true],
+    ['https://s.rrweb.com:8443', false],
+    ['https://s.example.com', false],
+  ])('trusts a short link on %s: %s', (origin, trusted) => {
+    const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
+
+    expect(
+      parseCanonicalShareUrl(`${origin}/${shortToken}`, apiBaseUrl),
+    ).toEqual(
+      trusted ? { origin, token: shortToken, mode: 'short' } : undefined,
+    );
   });
 });

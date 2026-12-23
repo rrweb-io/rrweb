@@ -1,4 +1,4 @@
-import { validateCanonicalArtifact } from './api-contracts.js';
+import { parseCanonicalArtifact } from './api-contracts.js';
 import type { ResolvedAuthorization } from '../auth/types.js';
 import {
   createReplayArtifact,
@@ -40,11 +40,16 @@ export async function revokeReplayArtifact(
   } catch {
     throw fixedRevocationError();
   }
-  const artifact = validateCanonicalArtifact(input.artifact, apiOrigin);
-  if (!artifact || !Number.isFinite(input.timeoutMs) || input.timeoutMs <= 0) {
+  const parsed = parseCanonicalArtifact(input.artifact, apiOrigin);
+  if (!parsed || !Number.isFinite(input.timeoutMs) || input.timeoutMs <= 0) {
     throw fixedRevocationError();
   }
+  const { artifact, canonical } = parsed;
 
+  const revocationUrl = new URL(
+    `/shares/${encodeURIComponent(canonical.token)}`,
+    apiOrigin,
+  ).toString();
   const abortController = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
@@ -57,7 +62,7 @@ export async function revokeReplayArtifact(
 
   try {
     const response = await Promise.race([
-      input.fetch(artifact.url, {
+      input.fetch(revocationUrl, {
         method: 'DELETE',
         headers: {
           authorization: `Bearer ${input.authorization.bearerToken}`,
@@ -117,7 +122,7 @@ export async function createReplayShare(
         await input.onShareCreated?.(artifact);
       },
     });
-    const artifact = validateCanonicalArtifact(value, apiOrigin);
+    const artifact = parseCanonicalArtifact(value, apiOrigin)?.artifact;
     if (!artifact || artifact.recordingId !== input.recordingId) {
       throw new Error('sharing: share creation response was malformed');
     }

@@ -1,5 +1,5 @@
 import type { ReplayArtifact } from './api-contracts.js';
-import { RRWEB_API_ORIGINS } from '../config/rrweb.js';
+import { RRWEB_API_ORIGINS, RRWEB_SHARE_ORIGIN } from '../config/rrweb.js';
 import { validateShare } from './replay-api.js';
 import {
   verifyBrowser,
@@ -51,7 +51,11 @@ export async function verifyReplay(input: {
     ],
   };
   const origin = new URL(input.artifact.url).origin;
-  if (!RRWEB_API_ORIGINS.some((trusted) => trusted === origin)) {
+  const isShortShareOrigin = origin === RRWEB_SHARE_ORIGIN;
+  if (
+    !isShortShareOrigin &&
+    !RRWEB_API_ORIGINS.some((trusted) => trusted === origin)
+  ) {
     report.checks.api = { status: 'failed', code: 'API_ORIGIN_UNTRUSTED' };
     if (input.receipt)
       report.checks.capture = {
@@ -61,6 +65,9 @@ export async function verifyReplay(input: {
     report.status = 'failed';
     return report;
   }
+  const validationApiOrigin = isShortShareOrigin
+    ? RRWEB_API_ORIGINS[0]
+    : origin;
   const apiInput = {
     fetch: input.fetch ?? globalThis.fetch,
     now: Date.now,
@@ -71,7 +78,7 @@ export async function verifyReplay(input: {
     const data = await validateShare(
       apiInput,
       input.artifact,
-      origin,
+      validationApiOrigin,
       Date.now() + apiInput.deadlineMs,
     );
     report.checks.api = { status: 'passed', code: 'API_VALIDATED' };
@@ -112,7 +119,7 @@ export async function verifyReplay(input: {
     const after = await validateShare(
       apiInput,
       input.artifact,
-      origin,
+      validationApiOrigin,
       Date.now() + apiInput.deadlineMs,
     );
     report.checks.stability =

@@ -11,10 +11,30 @@ const BEARER_CREDENTIAL = /(\bbearer[ \t]+)[^\s,"';}]+/gi;
 const RRWEB_API_KEY =
   /\b(?:(?:test_)?(?:secret|public)_key_rr_|ak_)[A-Za-z0-9._~-]+/g;
 const OPAQUE_OAUTH_TOKEN = /\boat_[A-Za-z0-9._~-]+/g;
-const REPLAY_SHARE_CANDIDATE =
-  /(^|\/|%2f)shares(\/|%2f)([\s\S]*?)(?=\/|[?#&]|%2f|%3f|%23|%26|$)/gi;
-const REPLAY_SHARE_TOKEN = /^[A-Za-z0-9_-]{43}(?=[^A-Za-z0-9_-]|$)/;
-const ENCODED_REPLAY_SHARE_TOKEN = /^(?:[A-Za-z0-9_-]|%[0-9a-f]{2}){43}/i;
+// The router decodes the path before matching, so `/sh%61res/<token>` is served too.
+const SHARES_SEGMENT = [...'shares']
+  .map((letter) => {
+    const lower = letter.charCodeAt(0).toString(16);
+    const upper = letter.toUpperCase().charCodeAt(0).toString(16);
+    return `(?:${letter}|%${lower}|%${upper})`;
+  })
+  .join('');
+const REPLAY_SHARE_CANDIDATE = new RegExp(
+  `(^|/|%2f)(${SHARES_SEGMENT})(/|%2f)([^\\s"'<>},;()[\\]:]*?)(?=/|[?#&\\s"'<>},;()[\\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\\+|$)`,
+  'gi',
+);
+const SHORT_REPLAY_SHARE_CANDIDATE =
+  /(^|[^A-Za-z0-9.-]|%2f)(s\.rrweb\.com\.?(?::\d+|%3a\d+)?)(\/|%2f)([^\s"'<>},;()[\]:]*?)(?=\/|[?#&\s"'<>},;()[\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\+|$)/gi;
+const ROOT_REPLAY_SHARE_CANDIDATE =
+  /(^|[^A-Za-z0-9._~%/\]-]|%20|%22|%27|%28|%2c|%3a|%3c|%3d|\+)((?:(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)(?:\s|%20|\+)+)?)(\/|%2f)([^\s"'<>},;()[\]:\\=]*?)(?=\/|[?#&\s,.)"'<>};:[\]\\=]|%3d|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\+|$)/gi;
+const REPLAY_SHARE_TOKEN =
+  /^(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9]{22})(?=[^A-Za-z0-9_-]|$)/;
+// After `/shares/` or the share host, a 22-character token ends at the first
+// non-base62 character, so Markdown emphasis such as `_<url>_` still redacts.
+const ANCHORED_REPLAY_SHARE_TOKEN =
+  /^(?:[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])|[A-Za-z0-9]{22}(?![A-Za-z0-9]))/;
+const ENCODED_REPLAY_SHARE_TOKEN_43 = /^(?:[A-Za-z0-9_-]|%[0-9a-f]{2}){43}/i;
+const ENCODED_REPLAY_SHARE_TOKEN_22 = /^(?:[A-Za-z0-9]|%[0-9a-f]{2}){22}/i;
 const SENSITIVE_FIELDS = new Set([
   'accesstoken',
   'authorization',
@@ -63,25 +83,81 @@ function isSensitiveField(field: string): boolean {
   return SENSITIVE_FIELDS.has(normalizedFieldName(field));
 }
 
-function redactReplayShareTokens(value: string): string {
-  return value.replace(
-    REPLAY_SHARE_CANDIDATE,
-    (match, prefix: string, separator: string, candidate: string) => {
-      let decoded: string;
-      try {
-        decoded = decodeURIComponent(candidate);
-      } catch {
-        return REDACTED;
-      }
+function redactReplayShareCandidate(
+  match: string,
+  prefix: string,
+  candidate: string,
+  anchored = true,
+): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(candidate);
+  } catch {
+    return anchored ? REDACTED : match;
+  }
 
-      return REPLAY_SHARE_TOKEN.test(decoded)
-        ? `${prefix}shares${separator}${candidate.replace(
-            ENCODED_REPLAY_SHARE_TOKEN,
-            REDACTED,
-          )}`
-        : match;
-    },
-  );
+  const matchedToken = (
+    anchored ? ANCHORED_REPLAY_SHARE_TOKEN : REPLAY_SHARE_TOKEN
+  ).exec(decoded);
+  if (!matchedToken) {
+    return match;
+  }
+
+  const encodedPattern =
+    matchedToken[0].length === 43
+      ? ENCODED_REPLAY_SHARE_TOKEN_43
+      : ENCODED_REPLAY_SHARE_TOKEN_22;
+  return `${prefix}${candidate.replace(encodedPattern, REDACTED)}`;
+}
+
+function redactReplayShareTokens(value: string): string {
+  return value
+    .replace(
+      REPLAY_SHARE_CANDIDATE,
+      (
+        match,
+        prefix: string,
+        segment: string,
+        separator: string,
+        candidate: string,
+      ) =>
+        redactReplayShareCandidate(
+          match,
+          `${prefix}${segment}${separator}`,
+          candidate,
+        ),
+    )
+    .replace(
+      SHORT_REPLAY_SHARE_CANDIDATE,
+      (
+        match,
+        prefix: string,
+        host: string,
+        separator: string,
+        candidate: string,
+      ) =>
+        redactReplayShareCandidate(
+          match,
+          `${prefix}${host}${separator}`,
+          candidate,
+        ),
+    )
+    .replace(
+      ROOT_REPLAY_SHARE_CANDIDATE,
+      (
+        match,
+        prefix: string,
+        method: string,
+        separator: string,
+        candidate: string,
+      ) =>
+        redactReplayShareCandidate(
+          match,
+          `${prefix}${method}${separator}`,
+          candidate,
+          false,
+        ),
+    );
 }
 
 function decodedVariants(value: string): readonly string[] | undefined {

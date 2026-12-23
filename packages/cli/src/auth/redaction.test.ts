@@ -672,6 +672,22 @@ describe('secret redaction boundary', () => {
     ).toBe(`/shares/[REDACTED]${suffix}`);
   });
 
+  it.each(['sh%61res', '%73%68%61%72%65%73', 'SH%41RES'])(
+    'redacts a share token after the encoded path segment %s',
+    (segment) => {
+      for (const token of [
+        '7kP9xM2vQ4nR8wL1tB5cHj',
+        'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde',
+      ]) {
+        expect(
+          createSecretRedactor().redact(
+            `https://api.rrweb.com/${segment}/${token}/events`,
+          ),
+        ).toBe(`https://api.rrweb.com/${segment}/[REDACTED]/events`);
+      }
+    },
+  );
+
   it('preserves share paths that do not contain a valid token', () => {
     const value = '/shares/short-token, still a safe path';
 
@@ -924,5 +940,103 @@ describe('secret redaction boundary', () => {
       redactor = Reflect.apply(createSecretRedactor, undefined, [value]);
     }).not.toThrow();
     expect(redactor?.redact('original diagnostic')).toBe('[REDACTED]');
+  });
+
+  it('redacts 22-char base62 replay share tokens on s.rrweb.com and /shares', () => {
+    const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
+    const redactor = createSecretRedactor();
+
+    expect(redactor.redact(`https://s.rrweb.com/${shortToken}`)).toBe(
+      'https://s.rrweb.com/[REDACTED]',
+    );
+    expect(
+      redactor.redact(`https://s.rrweb.com/${shortToken}/events?x=1`),
+    ).toBe('https://s.rrweb.com/[REDACTED]/events?x=1');
+    expect(
+      redactor.redact(`https://api.rrweb.com/shares/${shortToken}/player`),
+    ).toBe('https://api.rrweb.com/shares/[REDACTED]/player');
+    expect(
+      redactor.redact(
+        `https%3A%2F%2Fs.rrweb.com%2F${shortToken.replace('7', '%37')}`,
+      ),
+    ).toBe('https%3A%2F%2Fs.rrweb.com%2F[REDACTED]');
+    expect(redactor.redact(`https://s.rrweb.com:443/${shortToken}`)).toBe(
+      'https://s.rrweb.com:443/[REDACTED]',
+    );
+    expect(
+      redactor.redact(
+        `https%3A%2F%2Fs.rrweb.com%3A443%2F${shortToken.replace('7', '%37')}`,
+      ),
+    ).toBe('https%3A%2F%2Fs.rrweb.com%3A443%2F[REDACTED]');
+    expect(
+      redactor.redact(
+        `{"playerUrl":"/${shortToken}","eventsUrl":"/${shortToken}/events"}`,
+      ),
+    ).toBe('{"playerUrl":"/[REDACTED]","eventsUrl":"/[REDACTED]/events"}');
+    expect(redactor.redact(`Failed to load /${shortToken}/events`)).toBe(
+      'Failed to load /[REDACTED]/events',
+    );
+    expect(redactor.redact(`s.rrweb.com/foo s.rrweb.com/${shortToken}`)).toBe(
+      's.rrweb.com/foo s.rrweb.com/[REDACTED]',
+    );
+    expect(
+      redactor.redact(`[s.rrweb.com/foo](s.rrweb.com/${shortToken})`),
+    ).toBe('[s.rrweb.com/foo](s.rrweb.com/[REDACTED])');
+    expect(
+      redactor.redact(`(s.rrweb.com/foo)(s.rrweb.com/${shortToken})`),
+    ).toBe('(s.rrweb.com/foo)(s.rrweb.com/[REDACTED])');
+    expect(redactor.redact(`GET /${shortToken}: failed`)).toBe(
+      'GET /[REDACTED]: failed',
+    );
+    const encodedDescriptor = new URLSearchParams({
+      d: JSON.stringify({
+        playerUrl: `/${shortToken}`,
+        eventsUrl: `/${shortToken}/events`,
+      }),
+    }).toString();
+    expect(redactor.redact(encodedDescriptor)).not.toContain(shortToken);
+    expect(redactor.redact(encodedDescriptor)).toContain('[REDACTED]');
+    expect(redactor.redact(`_https://s.rrweb.com/${shortToken}_`)).toBe(
+      '_https://s.rrweb.com/[REDACTED]_',
+    );
+    expect(
+      redactor.redact(`Link%3A%20%3C%2F${shortToken}%3E%3B%20rel%3Dcanonical`),
+    ).toBe('Link%3A%20%3C%2F[REDACTED]%3E%3B%20rel%3Dcanonical');
+    expect(
+      redactor.redact(
+        `Link%3A%20%3Chttps%3A%2F%2Fs.rrweb.com%2F${shortToken}%3E`,
+      ),
+    ).toBe('Link%3A%20%3Chttps%3A%2F%2Fs.rrweb.com%2F[REDACTED]%3E');
+    expect(
+      redactor.redact(
+        `{"url":"https:\\/\\/api.rrweb.com\\/shares\\/${shortToken}"}`,
+      ),
+    ).not.toContain(shortToken);
+    expect(redactor.redact(`a=/foo=/${shortToken}`)).toBe('a=/foo=/[REDACTED]');
+    expect(redactor.redact(`%2Ffoo%3D%2F${shortToken}`)).toBe(
+      '%2Ffoo%3D%2F[REDACTED]',
+    );
+    expect(redactor.redact(`https://s.rrweb.com./${shortToken}`)).toBe(
+      'https://s.rrweb.com./[REDACTED]',
+    );
+    expect(redactor.redact('https://[::1]/OrganizationMembership')).toBe(
+      'https://[::1]/OrganizationMembership',
+    );
+    expect(redactor.redact(`Link: </${shortToken}>; rel=canonical`)).toBe(
+      'Link: </[REDACTED]>; rel=canonical',
+    );
+    expect(redactor.redact(`Link: </${shortToken}/events>; rel=preload`)).toBe(
+      'Link: </[REDACTED]/events>; rel=preload',
+    );
+    expect(redactor.redact('progress: /100%')).toBe('progress: /100%');
+    expect(redactor.redact('format="/%s"')).toBe('format="/%s"');
+    expect(redactor.redact('GET /search%ZZ')).toBe('GET /search%ZZ');
+    expect(redactor.redact('ratio=(/50%)')).toBe('ratio=(/50%)');
+    expect(redactor.redact('https://s.rrweb.com/favicon.ico')).toBe(
+      'https://s.rrweb.com/favicon.ico',
+    );
+    expect(redactor.redact(`https://other.example.test/${shortToken}`)).toBe(
+      `https://other.example.test/${shortToken}`,
+    );
   });
 });

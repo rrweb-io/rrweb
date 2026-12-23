@@ -1,8 +1,9 @@
 import {
   eventsResponseSchema,
+  parseCanonicalArtifact,
   recordingShareabilityResponseSchema,
-  validateCanonicalArtifact,
   replayShareDescriptorSchema,
+  type ParsedCanonicalShareUrl,
   type ReplayArtifact,
 } from './api-contracts.js';
 import { createHash } from 'node:crypto';
@@ -317,7 +318,7 @@ async function createShare(
     throw stageError('sharing', 'share creation response was malformed');
   }
 
-  const artifact = validateCanonicalArtifact(payload.value, apiOrigin);
+  const artifact = parseCanonicalArtifact(payload.value, apiOrigin)?.artifact;
   if (!artifact || artifact.recordingId !== input.recordingId) {
     throw stageError('sharing', 'share creation response was malformed');
   }
@@ -345,30 +346,34 @@ async function createShare(
 
 function resolveAdvertisedUrl(
   advertisedUrl: string,
-  apiOrigin: string,
-  token: string,
+  canonical: ParsedCanonicalShareUrl,
   requiredPath: 'player' | 'events',
 ): URL | undefined {
   let resolved: URL;
   try {
-    resolved = new URL(advertisedUrl, apiOrigin);
+    resolved = new URL(advertisedUrl, canonical.origin);
   } catch {
     return undefined;
   }
 
-  if (resolved.origin !== apiOrigin || resolved.username || resolved.password) {
+  if (
+    resolved.origin !== canonical.origin ||
+    resolved.username ||
+    resolved.password
+  ) {
     return undefined;
   }
 
-  const shareRoot = `/shares/${token}`;
-  if (requiredPath === 'player') {
-    return resolved.pathname === `${shareRoot}/player` &&
-      resolved.search === '' &&
-      resolved.hash === ''
-      ? resolved
-      : undefined;
-  }
-  return resolved.pathname === `${shareRoot}/events` &&
+  const expectedPathname =
+    canonical.mode === 'short'
+      ? requiredPath === 'player'
+        ? `/${canonical.token}`
+        : `/${canonical.token}/events`
+      : requiredPath === 'player'
+      ? `/shares/${canonical.token}/player`
+      : `/shares/${canonical.token}/events`;
+
+  return resolved.pathname === expectedPathname &&
     resolved.search === '' &&
     resolved.hash === ''
     ? resolved
@@ -378,21 +383,18 @@ function resolveAdvertisedUrl(
 function parseDescriptor(
   value: unknown,
   artifact: ReplayArtifact,
-  apiOrigin: string,
-  token: string,
+  canonical: ParsedCanonicalShareUrl,
 ): InlineDescriptor | undefined {
   const inline = replayShareDescriptorSchema.safeParse(value);
   if (inline.success) {
     const player = resolveAdvertisedUrl(
       inline.data.playerUrl,
-      apiOrigin,
-      token,
+      canonical,
       'player',
     );
     const events = resolveAdvertisedUrl(
       inline.data.events.eventsUrl,
-      apiOrigin,
-      token,
+      canonical,
       'events',
     );
     if (
@@ -503,11 +505,8 @@ export async function validateShare(
   apiOrigin: string,
   deadline: number,
 ): Promise<VerifiedShareData> {
-  if (!validateCanonicalArtifact(artifact, apiOrigin))
-    throw stageError('validation', 'canonical share URL was malformed');
-  const canonical = new URL(artifact.url);
-  const token = canonical.pathname.split('/')[2];
-  if (!token) {
+  const canonical = parseCanonicalArtifact(artifact, apiOrigin)?.canonical;
+  if (!canonical) {
     throw stageError('validation', 'canonical share URL was malformed');
   }
 
@@ -534,46 +533,45 @@ export async function validateShare(
     'validation',
   );
   const descriptor = descriptorPayload.ok
-    ? parseDescriptor(descriptorPayload.value, artifact, apiOrigin, token)
+    ? parseDescriptor(descriptorPayload.value, artifact, canonical)
     : undefined;
   if (!descriptor) {
     throw stageError('validation', 'canonical descriptor was malformed');
   }
 
-  const redirectResponse = await validationFetch(
-    input,
-    deadline,
-    artifact.url,
-    {
-      headers: { accept: 'text/html' },
-    },
-  );
-  abortResponse(redirectResponse);
-  if (redirectResponse.status !== 303) {
-    throw stageError(
-      'validation',
-      'browser representation must return 303',
-      redirectResponse.status,
-    );
-  }
-  if (redirectResponse.headers.get('location') !== descriptor.playerUrl) {
-    throw stageError(
-      'validation',
-      'browser redirect did not match the descriptor',
-    );
-  }
-
   const playerUrl = resolveAdvertisedUrl(
     descriptor.playerUrl,
-    apiOrigin,
-    token,
+    canonical,
     'player',
   );
   if (!playerUrl) {
     throw stageError('validation', 'player link was malformed');
   }
-  const playerResponse = await validationFetch(input, deadline, playerUrl);
-  abortResponse(playerResponse);
+
+  const browserResponse = await validationFetch(input, deadline, artifact.url, {
+    headers: { accept: 'text/html' },
+  });
+  abortResponse(browserResponse);
+  let playerResponse: Response;
+  if (canonical.mode === 'short') {
+    playerResponse = browserResponse;
+  } else {
+    if (browserResponse.status !== 303) {
+      throw stageError(
+        'validation',
+        'browser representation must return 303',
+        browserResponse.status,
+      );
+    }
+    if (browserResponse.headers.get('location') !== descriptor.playerUrl) {
+      throw stageError(
+        'validation',
+        'browser redirect did not match the descriptor',
+      );
+    }
+    playerResponse = await validationFetch(input, deadline, playerUrl);
+    abortResponse(playerResponse);
+  }
   if (playerResponse.status !== 200) {
     throw stageError(
       'validation',
@@ -592,8 +590,7 @@ export async function validateShare(
 
   const eventsUrl = resolveAdvertisedUrl(
     descriptor.eventsUrl,
-    apiOrigin,
-    token,
+    canonical,
     'events',
   );
   if (!eventsUrl) {
