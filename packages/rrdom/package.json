@@ -53,7 +53,7 @@
     "typescript": "^5.4.5",
     "vite": "^8.3.6",
     "vite-plugin-dts": "^3.9.1",
-    "vitest": "^1.6.1"
+    "vitest": "^4.1.11"
   },
   "dependencies": {
     "rrweb-snapshot": "^2.4.2"

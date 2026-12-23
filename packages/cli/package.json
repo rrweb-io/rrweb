@@ -81,7 +81,7 @@
     "playwright": "^1.57.0",
     "typescript": "^5.9.3",
     "vite-plus": "1.9.0",
-    "vitest": "5.1.2"
+    "vitest": "4.1.11"
   },
   "peerDependencies": {
     "playwright": "^1.57.0"
