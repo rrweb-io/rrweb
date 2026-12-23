@@ -526,7 +526,7 @@ export default class MutationBuffer {
         ) {
           // the browser loads src now, which we left out until here
           attributeName = 'src';
-          value = target.getAttribute('src');
+          value = (target as HTMLIFrameElement).src;
         }
 
         let item = this.attributeMap.get(m.target);

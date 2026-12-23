@@ -63,7 +63,10 @@ describe('same-origin iframe observers', function (this: ISuite) {
     await ctx.page.evaluate(() => {
       const win = window as unknown as IWindow;
       win.iframeDocument = document.querySelector('iframe')!.contentDocument!;
-      win.rrweb.record({ emit: win.emit, keepIframeSrcFn: () => true });
+      win.rrweb.record({
+        emit: win.emit,
+        keepIframeSrcFn: (src) => src.startsWith('about:'),
+      });
     });
     await waitForRAF(ctx.page);
   });
@@ -163,9 +166,11 @@ describe('same-origin iframe observers', function (this: ISuite) {
     );
     await waitForRAF(ctx.page);
     await ctx.page.evaluate(() =>
-      document
-        .querySelectorAll('iframe')
-        .forEach((iframe) => iframe.removeAttribute('srcdoc')),
+      document.querySelectorAll('iframe').forEach((iframe) => {
+        // keepIframeSrcFn should get the full url, which has a lowercase about:
+        iframe.src = 'ABOUT:blank#used';
+        iframe.removeAttribute('srcdoc');
+      }),
     );
     await waitForRAF(ctx.page);
     await ctx.page.evaluate(() => {
@@ -184,8 +189,8 @@ describe('same-origin iframe observers', function (this: ISuite) {
     ]);
     expect(events.match(/"src":"[^"]*"/g)).toEqual([
       '"src":"about:blank#"',
-      // once its srcdoc is removed
-      '"src":"about:blank#allow-same-origin"',
+      // of the readable one, once its srcdoc is removed
+      '"src":"about:blank#used"',
     ]);
     expect(events).not.toContain('secret');
     expect(events.match(/in iframe/g)).toHaveLength(2);
