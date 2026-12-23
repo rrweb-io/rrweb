@@ -832,12 +832,14 @@ describe('runProcess', () => {
       execution.catch(() => undefined);
 
       for (let attempt = 0; attempt < 100; attempt += 1) {
-        try {
-          childPid = Number(await readFile(pidFile, 'utf8'));
+        const pid = Number(await readFile(pidFile, 'utf8').catch(() => ''));
+        // The file is empty until the child writes to it, and killing PID 0
+        // would kill this test run's own process group.
+        if (pid > 0) {
+          childPid = pid;
           break;
-        } catch {
-          await new Promise((resolve) => setTimeout(resolve, 10));
         }
+        await new Promise((resolve) => setTimeout(resolve, 10));
       }
       expect(childPid).toBeTypeOf('number');
       controller.abort();
