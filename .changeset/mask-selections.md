@@ -3,4 +3,4 @@
 "@rrweb/record": patch
 ---
 
-Don't record text selections that start or end in masked text
+Don't record which part of masked text is selected

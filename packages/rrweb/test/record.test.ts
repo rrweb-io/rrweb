@@ -269,7 +269,7 @@ describe('record', function (this: ISuite) {
     expect(selectionData[0].ranges[0].endOffset).toEqual(2);
   });
 
-  it('does not record selections that start or end in masked text', async () => {
+  it('leaves masked and blocked text out at the start and end of a selection', async () => {
     await ctx.page.evaluate(async () => {
       document.body.innerHTML = `<p>public</p><div class="rr-mask"><p>masked</p></div><p data-mask>masked</p><p>public</p><p class="rr-block">blocked</p>`;
       const { record } = (window as unknown as IWindow).rrweb;
@@ -286,6 +286,7 @@ describe('record', function (this: ISuite) {
         [2, 2],
         [0, 1],
         [1, 3],
+        [3, 4],
         [4, 4],
         [0, 0], // public
         [0, 3], // both ends public
@@ -303,15 +304,27 @@ describe('record', function (this: ISuite) {
       }
     });
 
-    const offsets = ctx.events.flatMap((e) =>
+    const ranges = ctx.events.flatMap((e) =>
       e.type === EventType.IncrementalSnapshot &&
       e.data.source === IncrementalSource.Selection
-        ? e.data.ranges.map((r) => [r.startOffset, r.endOffset])
+        ? e.data.ranges
         : [],
     );
-    expect(offsets).toEqual([
-      [0, 1],
-      [0, 4],
+    const recorded = await ctx.page.evaluate((ranges) => {
+      const { mirror } = (window as unknown as IWindow).rrweb.record;
+      return ranges.map((r) => [
+        mirror.getNode(r.start)!.nodeName,
+        r.startOffset,
+        mirror.getNode(r.end)!.nodeName,
+        r.endOffset,
+      ]);
+    }, ranges);
+    expect(recorded).toEqual([
+      ['#text', 0, 'BODY', 1], // up to the first masked section
+      ['BODY', 2, '#text', 4], // from after it
+      ['#text', 3, 'BODY', 4], // up to the blocked section
+      ['#text', 0, '#text', 1],
+      ['#text', 0, '#text', 4],
     ]);
   });
 

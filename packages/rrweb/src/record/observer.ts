@@ -1151,6 +1151,14 @@ function initSelectionObserver(param: observerParam): listenerHandler {
     isBlocked(node, blockClass, blockSelector, true) ||
     needMaskingText(node, maskTextClass, maskTextSelector, true);
 
+  // the outermost masked or blocked node around a node, below the document
+  const getPrivateSection = (node: Node): Node => {
+    const parent = node.parentNode;
+    return parent?.parentNode && isPrivate(parent)
+      ? getPrivateSection(parent)
+      : node;
+  };
+
   const updateSelection = callbackWrapper(() => {
     const selection = doc.getSelection();
 
@@ -1162,11 +1170,15 @@ function initSelectionObserver(param: observerParam): listenerHandler {
     const count = selection.rangeCount || 0;
 
     for (let i = 0; i < count; i++) {
-      const range = selection.getRangeAt(i);
+      const range = selection.getRangeAt(i).cloneRange();
+
+      // leave out the masked or blocked sections that the selection starts and ends in
+      const { startContainer: from, endContainer: to } = range;
+      if (isPrivate(from)) range.setStartAfter(getPrivateSection(from));
+      if (isPrivate(to)) range.setEndBefore(getPrivateSection(to));
+      if (range.collapsed && isPrivate(from)) continue;
 
       const { startContainer, startOffset, endContainer, endOffset } = range;
-
-      if (isPrivate(startContainer) || isPrivate(endContainer)) continue;
 
       ranges.push({
         start: mirror.getId(startContainer),
