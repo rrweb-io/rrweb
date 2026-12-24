@@ -225,13 +225,8 @@ export function _isBlockedElement(
       if (element.classList.contains(blockClass)) {
         return true;
       }
-    } else {
-      for (let eIndex = element.classList.length; eIndex--; ) {
-        const className = element.classList[eIndex];
-        if (blockClass.test(className)) {
-          return true;
-        }
-      }
+    } else if (classMatchesRegex(element, blockClass, false)) {
+      return true;
     }
     if (blockSelector) {
       return element.matches(blockSelector);
@@ -254,6 +249,8 @@ export function classMatchesRegex(
     return classMatchesRegex(dom.parentNode(node), regex, checkAncestors);
   }
 
+  // with a g or y flag, test() would continue from the last match
+  if (regex.lastIndex) regex.lastIndex = 0;
   for (let eIndex = (node as HTMLElement).classList.length; eIndex--; ) {
     const className = (node as HTMLElement).classList[eIndex];
     if (regex.test(className)) {
