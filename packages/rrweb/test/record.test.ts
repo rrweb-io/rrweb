@@ -271,7 +271,7 @@ describe('record', function (this: ISuite) {
 
   it('leaves masked and blocked text out at the start and end of a selection', async () => {
     await ctx.page.evaluate(async () => {
-      document.body.innerHTML = `<!-- left out --><p>public</p><div class="rr-mask"><p>masked</p></div><p data-mask>masked</p><p>public</p><p class="rr-block">blocked</p>`;
+      document.body.innerHTML = `<p>public</p><div class="rr-mask"><!-- left out --><p>masked</p></div><p data-mask>masked</p><p>public</p><p class="rr-block">blocked</p><p>public</p>`;
       const { record } = (window as unknown as IWindow).rrweb;
       record({
         emit: (window as unknown as IWindow).emit,
@@ -287,8 +287,10 @@ describe('record', function (this: ISuite) {
         [2, 2],
         [0, 1],
         [1, 3],
+        [2, 4],
         [3, 4],
         [4, 4],
+        [4, 5],
         [0, 0], // public
         [0, 3], // both ends public
       ]) {
@@ -321,11 +323,13 @@ describe('record', function (this: ISuite) {
       ]);
     }, ranges);
     expect(recorded).toEqual([
-      ['BODY', 1, 'BODY', 1], // nothing left
-      ['BODY', 2, 'BODY', 2],
-      ['#text', 0, 'BODY', 1], // up to the first masked section
-      ['BODY', 2, '#text', 4], // from after it
-      ['#text', 3, 'BODY', 4], // up to the blocked section
+      ['DIV', 0, 'DIV', 0], // nothing left
+      ['P', 0, 'P', 0],
+      ['#text', 0, 'DIV', 0], // up to the first masked section
+      ['DIV', 1, '#text', 4], // from the end of it
+      ['P', 1, 'P', 0], // between a masked and a blocked section
+      ['#text', 3, 'P', 0], // up to the blocked section
+      ['P', 0, '#text', 6], // from after it, as its content isn't recorded
       ['#text', 0, '#text', 1],
       ['#text', 0, '#text', 4],
     ]);

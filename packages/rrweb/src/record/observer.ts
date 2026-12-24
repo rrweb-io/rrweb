@@ -1,6 +1,5 @@
 import {
   type MaskInputOptions,
-  IGNORED_NODE,
   maskInputValue,
   Mirror,
   getInputType,
@@ -1152,20 +1151,18 @@ function initSelectionObserver(param: observerParam): listenerHandler {
     isBlocked(node, blockClass, blockSelector, true) ||
     needMaskingText(node, maskTextClass, maskTextSelector, true);
 
-  // the outermost masked or blocked node around a node, below the document
+  // the outermost masked or blocked node around a node
   const getPrivateSection = (node: Node): Node => {
     const parent = dom.parentNode(node);
-    return parent?.parentNode && isPrivate(parent)
-      ? getPrivateSection(parent)
-      : node;
+    return parent && isPrivate(parent) ? getPrivateSection(parent) : node;
   };
 
-  // replay doesn't have the nodes that slimDOMOptions leaves out
+  // replay doesn't have the child nodes that we don't record
   const getOffset = (node: Node, offset: number) =>
     offset -
     Array.from(dom.childNodes(node))
       .slice(0, offset)
-      .filter((child) => mirror.getId(child) === IGNORED_NODE).length;
+      .filter((child) => mirror.getId(child) < 0).length;
 
   const updateSelection = callbackWrapper(() => {
     const selection = doc.getSelection();
@@ -1180,10 +1177,13 @@ function initSelectionObserver(param: observerParam): listenerHandler {
     for (let i = 0; i < count; i++) {
       const range = selection.getRangeAt(i).cloneRange();
 
-      // leave out the masked or blocked sections that the selection starts and ends in
+      // start after, and end before, the masked or blocked text it starts and ends in
       const { startContainer: from, endContainer: to } = range;
-      if (isPrivate(from)) range.setStartAfter(getPrivateSection(from));
-      if (isPrivate(to)) range.setEndBefore(getPrivateSection(to));
+      if (isPrivate(from)) {
+        const section = getPrivateSection(from);
+        range.setStart(section, dom.childNodes(section).length);
+      }
+      if (isPrivate(to)) range.setEnd(getPrivateSection(to), 0);
       // an empty range clears the old selection in replay, but say nothing about blocked ones
       if (range.collapsed && isBlocked(from, blockClass, blockSelector, true))
         continue;
