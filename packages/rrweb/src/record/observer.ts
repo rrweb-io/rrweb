@@ -1,5 +1,6 @@
 import {
   type MaskInputOptions,
+  IGNORED_NODE,
   maskInputValue,
   Mirror,
   getInputType,
@@ -1153,11 +1154,18 @@ function initSelectionObserver(param: observerParam): listenerHandler {
 
   // the outermost masked or blocked node around a node, below the document
   const getPrivateSection = (node: Node): Node => {
-    const parent = node.parentNode;
+    const parent = dom.parentNode(node);
     return parent?.parentNode && isPrivate(parent)
       ? getPrivateSection(parent)
       : node;
   };
+
+  // replay doesn't have the nodes that slimDOMOptions leaves out
+  const getOffset = (node: Node, offset: number) =>
+    offset -
+    Array.from(dom.childNodes(node))
+      .slice(0, offset)
+      .filter((child) => mirror.getId(child) === IGNORED_NODE).length;
 
   const updateSelection = callbackWrapper(() => {
     const selection = doc.getSelection();
@@ -1176,15 +1184,17 @@ function initSelectionObserver(param: observerParam): listenerHandler {
       const { startContainer: from, endContainer: to } = range;
       if (isPrivate(from)) range.setStartAfter(getPrivateSection(from));
       if (isPrivate(to)) range.setEndBefore(getPrivateSection(to));
-      if (range.collapsed && isPrivate(from)) continue;
+      // an empty range clears the old selection in replay, but say nothing about blocked ones
+      if (range.collapsed && isBlocked(from, blockClass, blockSelector, true))
+        continue;
 
       const { startContainer, startOffset, endContainer, endOffset } = range;
 
       ranges.push({
         start: mirror.getId(startContainer),
-        startOffset,
+        startOffset: getOffset(startContainer, startOffset),
         end: mirror.getId(endContainer),
-        endOffset,
+        endOffset: getOffset(endContainer, endOffset),
       });
     }
 
