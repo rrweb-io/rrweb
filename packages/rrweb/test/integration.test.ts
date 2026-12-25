@@ -14,7 +14,13 @@ import {
   ISuite,
 } from './utils';
 import type { recordOptions } from '../src/types';
-import { eventWithTime, NodeType, EventType } from '@rrweb/types';
+import {
+  eventWithTime,
+  NodeType,
+  EventType,
+  IncrementalSource,
+  MouseInteractions,
+} from '@rrweb/types';
 import { visitSnapshot } from 'rrweb-snapshot';
 
 describe('record integration tests', function (this: ISuite) {
@@ -82,6 +88,40 @@ describe('record integration tests', function (this: ISuite) {
       'window.snapshots',
     )) as eventWithTime[];
     await assertSnapshot(snapshots);
+  });
+
+  it('records the end of a touch that scrolls the page', async () => {
+    const page: puppeteer.Page = await browser.newPage();
+    await page.setViewport({
+      width: 400,
+      height: 600,
+      hasTouch: true,
+      isMobile: true,
+    });
+    await page.goto('about:blank');
+    await page.setContent(getHtml.call(this, 'empty.html'));
+    await page.evaluate(() => (document.body.style.height = '3000px'));
+
+    // swipe up, so the browser takes over the touch to scroll
+    await page.touchscreen.touchStart(200, 400);
+    await page.touchscreen.touchMove(200, 300);
+    await page.touchscreen.touchMove(200, 200);
+    await page.touchscreen.touchEnd();
+    await waitForRAF(page);
+
+    const snapshots = (await page.evaluate(
+      'window.snapshots',
+    )) as eventWithTime[];
+    const interactions = snapshots.flatMap((e) =>
+      e.type === EventType.IncrementalSnapshot &&
+      e.data.source === IncrementalSource.MouseInteraction
+        ? [e.data.type]
+        : [],
+    );
+    expect(interactions).toEqual([
+      MouseInteractions.TouchStart,
+      MouseInteractions.TouchCancel,
+    ]);
   });
 
   it('can record form interactions', async () => {
@@ -463,6 +503,44 @@ describe('record integration tests', function (this: ISuite) {
       'window.snapshots',
     )) as eventWithTime[];
     await assertSnapshot(snapshots);
+  });
+
+  it('can record style changes under a style-src-attr CSP', async () => {
+    const page: puppeteer.Page = await browser.newPage();
+    await page.goto('about:blank');
+    await page.setContent(getHtml.call(this, 'style-csp.html'), {
+      waitUntil: 'networkidle0',
+    });
+    await waitForRAF(page);
+
+    await page.evaluate(() => {
+      document.getElementById('target')!.style.removeProperty('display');
+    });
+    await waitForRAF(page);
+
+    // violation events are dispatched asynchronously
+    await page.evaluate(
+      () => new Promise((resolve) => setTimeout(resolve, 50)),
+    );
+    const violations = (await page.evaluate(
+      'window.cspViolations',
+    )) as string[];
+    expect(violations).toEqual([]);
+
+    const snapshots = (await page.evaluate(
+      'window.snapshots',
+    )) as eventWithTime[];
+    const styleMutations = snapshots
+      .filter(
+        (e) =>
+          e.type === EventType.IncrementalSnapshot &&
+          'attributes' in e.data &&
+          e.data.attributes.length,
+      )
+      .flatMap((e) => (e.data as { attributes: unknown[] }).attributes);
+    expect(styleMutations).toEqual([
+      { id: expect.any(Number), attributes: { style: { display: false } } },
+    ]);
   });
 
   it('can freeze mutations', async () => {
@@ -1071,18 +1149,22 @@ describe('record integration tests', function (this: ISuite) {
   it('should record moved shadow DOM', async () => {
     const page: puppeteer.Page = await browser.newPage();
     await page.goto('about:blank');
+    // page.on('console', (msg) => console.log(msg.text()));
+
     await page.setContent(getHtml.call(this, 'blank.html'));
 
     await page.evaluate(() => {
       return new Promise((resolve) => {
         const el = document.createElement('div') as HTMLDivElement;
+        el.id = 'shadowHost';
         el.attachShadow({ mode: 'open' });
-        (el.shadowRoot as ShadowRoot).appendChild(
-          document.createElement('input'),
-        );
+        const inp = document.createElement('input') as HTMLInputElement;
+        inp.id = 'shadowContent';
+        (el.shadowRoot as ShadowRoot).appendChild(inp);
         document.body.append(el);
         setTimeout(() => {
           const newEl = document.createElement('div') as HTMLDivElement;
+          newEl.id = 'newParent';
           document.body.append(newEl);
           newEl.append(el);
           resolve(null);
@@ -1210,7 +1292,7 @@ describe('record integration tests', function (this: ISuite) {
     await assertSnapshot(snapshots);
   });
 
-  // https://github.com/webcomponents/polyfills/tree/master/packages/shadydom
+  // https://github.com/webcomponents/polyfills/tree/HEAD/packages/shadydom
   it('should record shadow doms polyfilled by shadydom', async () => {
     const page: puppeteer.Page = await browser.newPage();
     await page.goto('about:blank');
@@ -1244,7 +1326,7 @@ describe('record integration tests', function (this: ISuite) {
     await assertSnapshot(snapshots);
   });
 
-  // https://github.com/salesforce/lwc/tree/master/packages/%40lwc/synthetic-shadow
+  // https://github.com/salesforce/lwc/tree/HEAD/packages/%40lwc/synthetic-shadow
   it('should record shadow doms polyfilled by synthetic-shadow', async () => {
     const page: puppeteer.Page = await browser.newPage();
     await page.goto('about:blank');

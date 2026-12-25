@@ -17,17 +17,17 @@ const mediaSelectorPlugin: AcceptedPlugin = {
   },
 };
 
-// Simplified from https://github.com/giuseppeg/postcss-pseudo-classes/blob/master/index.js
+// Simplified from https://github.com/giuseppeg/postcss-pseudo-classes/blob/HEAD/index.js
 const pseudoClassPlugin: AcceptedPlugin = {
   postcssPlugin: 'postcss-hover-classes',
   prepare: function () {
-    const fixed: Rule[] = [];
+    const fixed = new WeakSet<Rule>();
     return {
       Rule: function (rule) {
-        if (fixed.indexOf(rule) !== -1) {
+        if (fixed.has(rule)) {
           return;
         }
-        fixed.push(rule);
+        fixed.add(rule);
         rule.selectors.forEach(function (selector) {
           if (selector.includes(':hover')) {
             rule.selector += ',\n' + selector.replace(/:hover/g, '.\\:hover');

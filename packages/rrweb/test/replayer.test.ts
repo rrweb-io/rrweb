@@ -34,6 +34,8 @@ import styleDeclarationMissingRuleEvents from './events/style-declaration-missin
 import documentReplacementEvents from './events/document-replacement';
 import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
+import removeNodeEvents from './events/remove-node';
+import autocompleteMutationEvents from './events/autocomplete-mutation';
 import { ReplayerEvents } from '@rrweb/types';
 
 interface ISuite {
@@ -86,6 +88,147 @@ describe('replayer', function () {
       startTime: events[0].timestamp,
       endTime: events[events.length - 1].timestamp,
       totalTime: events[events.length - 1].timestamp - events[0].timestamp,
+    });
+  });
+
+  it('creates a replay iframe with the supported sandbox policy', async () => {
+    const sandbox = await page.evaluate(`
+      const { Replayer } = rrweb;
+      const replayer = new Replayer(events);
+      replayer.iframe.getAttribute('sandbox');
+    `);
+
+    expect(sandbox).toBe('allow-same-origin');
+  });
+
+  it('keeps UNSAFE_replayCanvas explicit by using an unprotected sandbox policy', async () => {
+    const sandbox = await page.evaluate(`
+      const { Replayer } = rrweb;
+      const replayer = new Replayer(events, { UNSAFE_replayCanvas: true });
+      replayer.iframe.getAttribute('sandbox');
+    `);
+
+    expect(sandbox).toBe('allow-same-origin allow-scripts');
+  });
+
+  it('can rebuild the first full snapshot with the default sandbox policy', async () => {
+    const rebuiltSnapshotContent = await page.evaluate(`
+      (async () => {
+        const { Replayer, ReplayerEvents } = rrweb;
+        const replayer = new Replayer(events);
+
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(new Error('Timed out waiting for full snapshot rebuild')),
+            1000,
+          );
+          replayer.on(ReplayerEvents.FullsnapshotRebuilded, () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+          replayer.play(0);
+        });
+
+        const doc = replayer.iframe.contentDocument;
+        return {
+          sandbox: replayer.iframe.getAttribute('sandbox'),
+          htmlTag: doc.documentElement.localName,
+          headTag: doc.head.localName,
+          headChildElementCount: doc.head.childElementCount,
+          bodyTag: doc.body.localName,
+          bodyChildElementCount: doc.body.childElementCount,
+          bodyText: doc.body.textContent,
+        };
+      })();
+    `);
+
+    expect(rebuiltSnapshotContent).toEqual({
+      sandbox: 'allow-same-origin',
+      htmlTag: 'html',
+      headTag: 'head',
+      headChildElementCount: 0,
+      bodyTag: 'body',
+      bodyChildElementCount: 0,
+      bodyText: '',
+    });
+  });
+
+  it('can rebuild the first full snapshot when UNSAFE_replayCanvas is enabled', async () => {
+    const rebuiltSnapshotContent = await page.evaluate(`
+      (async () => {
+        const { Replayer, ReplayerEvents } = rrweb;
+        const replayer = new Replayer(events, { UNSAFE_replayCanvas: true });
+
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(new Error('Timed out waiting for full snapshot rebuild')),
+            1000,
+          );
+          replayer.on(ReplayerEvents.FullsnapshotRebuilded, () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+          replayer.play(0);
+        });
+
+        const doc = replayer.iframe.contentDocument;
+        return {
+          htmlTag: doc.documentElement.localName,
+          headTag: doc.head.localName,
+          headChildElementCount: doc.head.childElementCount,
+          bodyTag: doc.body.localName,
+          bodyChildElementCount: doc.body.childElementCount,
+          bodyText: doc.body.textContent,
+        };
+      })();
+    `);
+
+    expect(rebuiltSnapshotContent).toEqual({
+      htmlTag: 'html',
+      headTag: 'head',
+      headChildElementCount: 0,
+      bodyTag: 'body',
+      bodyChildElementCount: 0,
+      bodyText: '',
+    });
+  });
+
+  it('can rebuild a UNSAFE_replayCanvas iframe after setConfig disables the option', async () => {
+    const rebuiltSnapshotContent = await page.evaluate(`
+      (async () => {
+        const { Replayer, ReplayerEvents } = rrweb;
+        const replayer = new Replayer(events, { UNSAFE_replayCanvas: true });
+        replayer.setConfig({ UNSAFE_replayCanvas: false });
+
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(new Error('Timed out waiting for full snapshot rebuild')),
+            1000,
+          );
+          replayer.on(ReplayerEvents.FullsnapshotRebuilded, () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+          replayer.play(0);
+        });
+
+        const doc = replayer.iframe.contentDocument;
+        return {
+          sandbox: replayer.iframe.getAttribute('sandbox'),
+          htmlTag: doc.documentElement.localName,
+          headTag: doc.head.localName,
+          bodyTag: doc.body.localName,
+          bodyText: doc.body.textContent,
+        };
+      })();
+    `);
+
+    expect(rebuiltSnapshotContent).toEqual({
+      sandbox: 'allow-same-origin allow-scripts',
+      htmlTag: 'html',
+      headTag: 'head',
+      bodyTag: 'body',
+      bodyText: '',
     });
   });
 
@@ -164,6 +307,38 @@ describe('replayer', function () {
     expect(actionLength).toEqual(0);
     expect(currentTime).toEqual(2500);
     expect(currentState).toEqual('paused');
+  });
+
+  [true, false].forEach((useVirtualDom) => {
+    it(`keeps autocomplete off on replayed fields (virtual dom: ${useVirtualDom})`, async () => {
+      await page.evaluate(`
+        events = ${JSON.stringify(autocompleteMutationEvents)};
+        const { Replayer } = rrweb;
+        var replayer = new Replayer(events, { useVirtualDom: ${useVirtualDom} });
+      `);
+      const replayAt = (time: number) =>
+        page.evaluate(`
+          replayer.pause(${time});
+          [...replayer.iframe.contentDocument.querySelectorAll('form, input, textarea')]
+            .map((el) => [el.localName, el.getAttribute('autocomplete'), el.title]);
+        `);
+
+      expect(await replayAt(150)).toEqual([
+        ['form', 'off', ''], // present in fixture
+        ['input', 'off', ''], // artificially set by rebuild.ts
+        ['textarea', 'off', ''], // artificially set by rebuild.ts
+      ]);
+      expect(await replayAt(250)).toEqual([
+        ['form', 'on', ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
+      expect(await replayAt(350)).toEqual([
+        ['form', null, ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
+    });
   });
 
   it('can fast forward past StyleSheetRule changes on virtual elements', async () => {
@@ -588,6 +763,19 @@ describe('replayer', function () {
         (element) => window.getComputedStyle(element).display,
       ),
     ).toEqual('none');
+    expect(
+      await iframeOneDocument!.$eval('style', (style) =>
+        Array.from((style as HTMLStyleElement).sheet!.cssRules)
+          .map((rule) => rule.cssText)
+          .join(' '),
+      ),
+    ).toContain('html { text-size-adjust: 100%; }');
+    expect(
+      await iframeOneDocument!.$eval(
+        'html',
+        (html) => html.firstElementChild?.tagName,
+      ),
+    ).toBe('STYLE');
 
     // add 'iframe two' and 'iframe three' at 1000
     await page.evaluate('replayer.play(0);');
@@ -761,8 +949,8 @@ describe('replayer', function () {
     expect(status).toEqual('live');
   });
 
-  it("shouldn't trigger ReplayerEvents.Finish in live mode", async () => {
-    const status = await page.evaluate((FinishState) => {
+  it("shouldn't finish in live mode", async () => {
+    const { status, timeProgress } = await page.evaluate((FinishState) => {
       return new Promise((resolve) => {
         const win = window as IWindow;
         let triggeredFinish = false;
@@ -776,12 +964,21 @@ describe('replayer', function () {
         replayer.startLive();
         replayer.addEvent(win.events[0]);
         requestAnimationFrame(() => {
-          resolve(triggeredFinish);
+          const afterLastEventTime = replayer.getCurrentTime();
+          requestAnimationFrame(() => {
+            const aff = replayer.getCurrentTime();
+            const timeProgress = aff - afterLastEventTime;
+            resolve({
+              status: triggeredFinish,
+              timeProgress,
+            });
+          });
         });
       });
     }, ReplayerEvents.Finish);
 
     expect(status).toEqual(false);
+    expect(timeProgress).toBeGreaterThan(0);
   });
 
   it('replays same timestamp events in correct order', async () => {
@@ -1382,5 +1579,42 @@ describe('replayer', function () {
 `);
     const newColor = 'rgb(255, 255, 0)'; // yellow
     expect(changedColors).toEqual([newColor, newColor]);
+  });
+
+  it('does not drop removals from mutation events whose node is not in the mirror', async () => {
+    await page.evaluate(`events = ${JSON.stringify(removeNodeEvents)}`);
+
+    const result = await page.evaluate(`
+      const { Replayer } = rrweb;
+      const [meta, fullSnapshot, addEvent, removeEvent] = events;
+      const removesBefore = JSON.stringify(removeEvent.data.removes);
+
+      // apply the removal while its node is not in the mirror
+      const first = new Replayer([meta, fullSnapshot, removeEvent]);
+      first.pause(1000);
+      const removesAfterMiss = JSON.stringify(removeEvent.data.removes);
+      first.destroy();
+
+      // replay the same event objects again, now with the node present,
+      // seeking forward, back and forward again
+      const second = new Replayer(events);
+      second.pause(150);
+      const presentMidway = !!second.iframe.contentDocument.querySelector('#modal');
+      second.pause(1000);
+      second.pause(50);
+      second.pause(1000);
+      ({
+        removesBefore,
+        removesAfterMiss,
+        removesAfterSeeks: JSON.stringify(removeEvent.data.removes),
+        presentMidway,
+        presentAtEnd: !!second.iframe.contentDocument.querySelector('#modal'),
+      });
+    `);
+
+    expect(result.removesAfterMiss).toEqual(result.removesBefore);
+    expect(result.removesAfterSeeks).toEqual(result.removesBefore);
+    expect(result.presentMidway).toBe(true);
+    expect(result.presentAtEnd).toBe(false);
   });
 });
