@@ -245,7 +245,13 @@ describe('@rrweb/browser-client load diagnostics', () => {
           timestamp: 100,
           data: { type: 'timelineMarker', text: 'Checkpoint' },
         },
-      ];
+      ].map((event, index) => ({
+        ...event,
+        // Each event carries its place in the recording, and the callback
+        // sees the same number that is sent. The recorder's Meta event, left
+        // out below, took 0.
+        sequenceId: index + 1,
+      }));
       expect(
         emit.mock.calls
           .map(([event]) => event)

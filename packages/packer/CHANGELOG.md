@@ -1,5 +1,26 @@
 # @rrweb/packer
 
+## 2.4.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @rrweb/types@2.4.2
+
+## 2.4.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @rrweb/types@2.4.1
+
+## 2.4.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @rrweb/types@2.4.0
+
 ## 2.3.1
 
 ### Patch Changes

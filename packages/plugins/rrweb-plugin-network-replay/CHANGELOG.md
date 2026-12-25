@@ -1,5 +1,11 @@
 # @rrweb/rrweb-plugin-network-replay
 
+## 2.4.2
+
+## 2.4.1
+
+## 2.4.0
+
 ## 2.3.1
 
 ## 2.3.0

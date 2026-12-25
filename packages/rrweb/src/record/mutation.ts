@@ -8,6 +8,7 @@ import {
   maskInputValue,
   isNativeShadowDom,
   getInputType,
+  canSeeIntoSrcdoc,
   toLowerCase,
 } from 'rrweb-snapshot';
 import type { observerParam, MutationBufferParam } from '../types';
@@ -93,8 +94,6 @@ export default class MutationBuffer {
   private stylesheetManager: observerParam['stylesheetManager'];
   private shadowDomManager: observerParam['shadowDomManager'];
   private processedNodeManager: observerParam['processedNodeManager'];
-
-  private unattachedDoc: HTMLDocument;
 
   public init(options: MutationBufferParam) {
     (
@@ -509,6 +508,27 @@ export default class MutationBuffer {
           return;
         }
 
+        if (
+          tagNameLower === 'iframe' &&
+          (attributeName === 'srcdoc' || attributeName === 'src') &&
+          canSeeIntoSrcdoc(target as HTMLIFrameElement)
+        ) {
+          // we record its document instead, with blocking and masking applied
+          // the browser ignores src next to srcdoc, but replay would load it
+          return;
+        }
+        if (
+          tagNameLower === 'iframe' &&
+          attributeName === 'srcdoc' &&
+          value === null &&
+          target.hasAttribute('src') &&
+          (target as HTMLIFrameElement).contentDocument
+        ) {
+          // the browser loads src now, which we left out until here
+          attributeName = 'src';
+          value = (target as HTMLIFrameElement).src;
+        }
+
         let item = this.attributeMap.get(m.target);
         if (
           tagNameLower === 'iframe' &&
@@ -553,19 +573,9 @@ export default class MutationBuffer {
             value,
           );
           if (attributeName === 'style') {
-            if (!this.unattachedDoc) {
-              try {
-                // avoid upsetting original document from a Content Security point of view
-                this.unattachedDoc =
-                  document.implementation.createHTMLDocument();
-              } catch (e) {
-                // fallback to more direct method
-                this.unattachedDoc = this.doc;
-              }
-            }
-            const old = this.unattachedDoc.createElement('span');
+            const old = this.doc.createElement('span');
             if (m.oldValue) {
-              old.setAttribute('style', m.oldValue);
+              old.style.cssText = m.oldValue;
             }
             for (const pname of Array.from(target.style)) {
               const newValue = target.style.getPropertyValue(pname);
