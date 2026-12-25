@@ -70,6 +70,7 @@ async function injectRecordScript(
     const config: recordOptions<eventWithTime> = {
       recordCrossOriginIframes: true,
       recordCanvas: true,
+      blockSelector: '[data-block]',
       emit(event) {
         (window as unknown as IWindow).snapshots.push(event);
         (window as unknown as IWindow).emit(event);
@@ -615,6 +616,62 @@ describe('cross origin iframes', function (this: ISuite) {
         'window.snapshots',
       )) as eventWithTime[];
       await assertSnapshot(snapshots);
+    });
+  });
+
+  describe('blocked iframes', function (this: ISuite) {
+    const ctx: ISuite = setup.call(
+      this,
+      ['', 'class="rr-block"', 'data-block', '']
+        .map(
+          (attr) =>
+            `<div><iframe ${attr} src="{SERVER_URL}/html/blank.html"></iframe></div>`,
+        )
+        .join(''),
+    );
+
+    it('should not record the content of blocked iframes', async () => {
+      await ctx.page.evaluate(() => {
+        document.querySelector('div:last-child')!.className = 'rr-block';
+      });
+      const frames = ctx.page.mainFrame().childFrames();
+      // the public iframe goes last, so the others have sent their events by then
+      for (const i of [1, 2, 3, 0]) {
+        await frames[i].evaluate((i) => {
+          document.body.append(`text ${i}`, document.createElement('input'));
+          const { addCustomEvent, addAnnotation } = (
+            window as unknown as IWindow
+          ).rrweb;
+          addCustomEvent('step', i);
+          addAnnotation({ type: 'caption', text: `caption ${i}` });
+        }, i);
+        await frames[i].type('input', `typed ${i}`);
+      }
+      await ctx.page.waitForFunction(() =>
+        JSON.stringify((window as unknown as IWindow).snapshots).includes(
+          'typed 0',
+        ),
+      );
+
+      const events = await ctx.page.evaluate(
+        () => (window as unknown as IWindow).snapshots,
+      );
+      expect(JSON.stringify(events).match(/(text|typed) \d/g)).toEqual([
+        'text 0',
+        'typed 0',
+      ]);
+      // events that are sent on purpose are kept
+      for (const type of [EventType.Custom, EventType.Annotation])
+        expect(events.filter((e) => e.type === type)).toHaveLength(4);
+      // the first one, and the last one before it was blocked
+      expect(
+        events.filter(
+          (e) =>
+            e.type === EventType.IncrementalSnapshot &&
+            e.data.source === IncrementalSource.Mutation &&
+            e.data.isAttachIframe,
+        ),
+      ).toHaveLength(2);
     });
   });
 });
