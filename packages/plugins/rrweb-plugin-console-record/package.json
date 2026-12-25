@@ -50,6 +50,10 @@
     "url": "https://github.com/rrweb-io/rrweb/issues"
   },
   "homepage": "https://github.com/rrweb-io/rrweb#readme",
+  "dependencies": {
+    "@rrweb/types": "^2.4.2",
+    "@rrweb/utils": "^2.4.2"
+  },
   "devDependencies": {
     "rrweb": "^2.4.2",
     "typescript": "^5.4.5",
@@ -57,9 +61,5 @@
     "vite-plugin-dts": "^3.9.1",
     "vitest": "^1.6.1",
     "puppeteer": "^20.9.0"
-  },
-  "peerDependencies": {
-    "rrweb": "^2.1.1",
-    "@rrweb/utils": "^2.1.1"
   }
 }
