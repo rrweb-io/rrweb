@@ -11,6 +11,7 @@ export {
   is2DCanvasBlank,
   isElement,
   isShadowRoot,
+  isMaskedInput,
   maskInputValue,
   isNativeShadowDom,
   stringifyStylesheet,
