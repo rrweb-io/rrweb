@@ -362,7 +362,24 @@ The replayer accepts options as its constructor's second parameter, and it has t
 | logConfig               | -             | configuration of console output playback, refer to the [console recipe](./docs/recipes/console.md)                                                                                                                             |
 | plugins                 | []            | load plugins to provide extended replay functions. [What are plugins?](./docs/recipes/plugin-api.md)                                                                                                                           |
 | useVirtualDom           | true          | whether to use Virtual Dom optimization in the process of skipping to a new point of time                                                                                                                                      |
+| cssRewriteCache         | -             | optional cache for CSS rewrites shared by replayers                                                                                                                                                                            |
 | logger                  | console       | The logger object used by the replayer to print warnings or errors                                                                                                                                                             |
+
+If your application creates several replayers that use the same stylesheets, pass
+the same cache to each player. The cache evicts the least recently used entries
+to stay within the supplied budget. Its estimate charges two bytes per UTF-16 code unit
+in both the source and rewritten CSS, with a 64-byte minimum per entry.
+
+```js
+import { createCssRewriteCache, Replayer } from '@rrweb/replay';
+
+const cssRewriteCache = createCssRewriteCache({ maxBytes: 16 * 1024 * 1024 });
+new Replayer(firstRecording, { cssRewriteCache });
+new Replayer(secondRecording, { cssRewriteCache });
+```
+
+Keep the cache within the set of recordings that should share it. Call
+`cssRewriteCache.clear()` to release its entries.
 
 #### Use rrweb-player
 

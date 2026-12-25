@@ -144,7 +144,7 @@ export class Replayer {
   private legacy_missingNodeRetryMap: missingNodeMap = {};
 
   // The replayer uses the cache to speed up replay and scrubbing.
-  private cache: BuildCache = createCache();
+  private cache: BuildCache;
 
   private imageMap: Map<eventWithTime | string, HTMLImageElement> = new Map();
   private canvasEventMap: Map<eventWithTime, canvasMutationParam> = new Map();
@@ -213,6 +213,7 @@ export class Replayer {
       logger: console,
     };
     this.config = Object.assign({}, defaultConfig, config);
+    this.cache = this.createBuildCache();
 
     this.handleResize = this.handleResize.bind(this);
     this.getCastFn = this.getCastFn.bind(this);
@@ -736,11 +737,17 @@ export class Replayer {
   }
 
   /**
-   * Empties the replayer's cache and reclaims memory.
-   * The replayer will use this cache to speed up the playback.
+   * Resets the replayer's local cache. Use clear() on a shared CSS cache to
+   * clear its entries for every replayer sharing it.
    */
   public resetCache() {
-    this.cache = createCache();
+    this.cache = this.createBuildCache();
+  }
+
+  private createBuildCache(): BuildCache {
+    return Object.defineProperty(createCache(), 'cssRewriteCache', {
+      get: () => this.config.cssRewriteCache,
+    });
   }
 
   private setupDom() {
