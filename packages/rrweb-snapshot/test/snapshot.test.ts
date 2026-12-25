@@ -41,6 +41,15 @@ describe('absolute url to stylesheet', () => {
     );
   });
 
+  it('matches url() in any letter case', () => {
+    expect(absolutifyURLs('URL(a.jpg)', href)).toEqual(
+      `url(http://localhost/css/a.jpg)`,
+    );
+    expect(absolutifyURLs(`background: Url('../a.jpg')`, href)).toEqual(
+      `background: url('http://localhost/a.jpg')`,
+    );
+  });
+
   it('can handle same level path', () => {
     expect(absolutifyURLs('url("./a.jpg")', href)).toEqual(
       `url("http://localhost/css/a.jpg")`,
