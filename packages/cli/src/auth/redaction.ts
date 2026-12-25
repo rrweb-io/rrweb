@@ -1,4 +1,7 @@
+import { RRWEB_SHARE_ORIGIN } from '../config/rrweb.js';
+
 const REDACTED = '[REDACTED]';
+const SHARE_HOSTNAME = new URL(RRWEB_SHARE_ORIGIN).hostname;
 const MAX_GRAPH_VALUES = 8_192;
 const MAX_GRAPH_DEPTH = 512;
 const MAX_REDACTION_STRING_LENGTH = 65_536;
@@ -11,10 +14,31 @@ const BEARER_CREDENTIAL = /(\bbearer[ \t]+)[^\s,"';}]+/gi;
 const RRWEB_API_KEY =
   /\b(?:(?:test_)?(?:secret|public)_key_rr_|ak_)[A-Za-z0-9._~-]+/g;
 const OPAQUE_OAUTH_TOKEN = /\boat_[A-Za-z0-9._~-]+/g;
-const REPLAY_SHARE_CANDIDATE =
-  /(^|\/|%2f)shares(\/|%2f)([\s\S]*?)(?=\/|[?#&]|%2f|%3f|%23|%26|$)/gi;
-const REPLAY_SHARE_TOKEN = /^[A-Za-z0-9_-]{43}(?=[^A-Za-z0-9_-]|$)/;
-const ENCODED_REPLAY_SHARE_TOKEN = /^(?:[A-Za-z0-9_-]|%[0-9a-f]{2}){43}/i;
+// The router decodes the path before matching, so `/sh%61res/<token>` is served too.
+const SHARES_SEGMENT = [...'shares']
+  .map((letter) => {
+    const lower = letter.charCodeAt(0).toString(16);
+    const upper = letter.toUpperCase().charCodeAt(0).toString(16);
+    return `(?:${letter}|%${lower}|%${upper})`;
+  })
+  .join('');
+const REPLAY_SHARE_CANDIDATE = new RegExp(
+  `(^|/|%2f)(${SHARES_SEGMENT})(\\\\?/|%2f)([^\\s"'<>},;()[\\]:]*?)(?=/|[?#&\\s"'<>},;()[\\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\\+|$)`,
+  'gi',
+);
+const SHORT_REPLAY_SHARE_CANDIDATE =
+  /(^|[^A-Za-z0-9.-]|%[0-9a-f]{2})(s\.rrweb\.com\.?(?::\d+|%3a\d+)?)(\\?\/|%2f)([^\s"'<>},;()[\]:]*?)(?=\/|[?#&\s"'<>},;()[\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\+|$)/gi;
+// The URL parser rewrites encoded and Unicode hosts, such as `%73.rrweb.com`, to
+// the share host and drops tabs and line breaks, so hosts in full URLs are
+// compared after parsing.
+const ABSOLUTE_SHORT_REPLAY_SHARE_CANDIDATE =
+  /(https?(?::|%3a)(?:[/\\\t\r\n]|%2f|%5c)*)((?:(?!%2f|%5c)[^\s"'<>/\\?#])(?:(?!%2f|%5c)(?:[\t\r\n]|[^\s"'<>/\\?#])){0,511})((?:[/\\]|%2f|%5c)(?:[/\\\t\r\n]|%2f|%5c)*)((?:[A-Za-z0-9_-]|%(?:2d|3[0-9]|[46][1-9a-f]|5[0-9af]|7[0-9a])){22,})/gi;
+// Closing Markdown emphasis, as in `_<url>_`, may follow a token directly. Base62
+// tokens cannot contain `_`; a 43-character token may, so its length decides.
+const REPLAY_SHARE_TOKEN =
+  /^(?:[A-Za-z0-9_-]{43}(?=_*(?:[^A-Za-z0-9_-]|$))|[A-Za-z0-9]{22}(?![A-Za-z0-9]))/;
+const ENCODED_REPLAY_SHARE_TOKEN_43 = /^(?:[A-Za-z0-9_-]|%[0-9a-f]{2}){43}/i;
+const ENCODED_REPLAY_SHARE_TOKEN_22 = /^(?:[A-Za-z0-9]|%[0-9a-f]{2}){22}/i;
 const SENSITIVE_FIELDS = new Set([
   'accesstoken',
   'authorization',
@@ -63,25 +87,92 @@ function isSensitiveField(field: string): boolean {
   return SENSITIVE_FIELDS.has(normalizedFieldName(field));
 }
 
-function redactReplayShareTokens(value: string): string {
-  return value.replace(
-    REPLAY_SHARE_CANDIDATE,
-    (match, prefix: string, separator: string, candidate: string) => {
-      let decoded: string;
-      try {
-        decoded = decodeURIComponent(candidate);
-      } catch {
-        return REDACTED;
-      }
+function redactReplayShareCandidate(
+  match: string,
+  prefix: string,
+  candidate: string,
+): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(candidate);
+  } catch {
+    return REDACTED;
+  }
 
-      return REPLAY_SHARE_TOKEN.test(decoded)
-        ? `${prefix}shares${separator}${candidate.replace(
-            ENCODED_REPLAY_SHARE_TOKEN,
-            REDACTED,
-          )}`
-        : match;
-    },
-  );
+  const matchedToken = REPLAY_SHARE_TOKEN.exec(decoded);
+  if (!matchedToken) {
+    return match;
+  }
+
+  const encodedPattern =
+    matchedToken[0].length === 43
+      ? ENCODED_REPLAY_SHARE_TOKEN_43
+      : ENCODED_REPLAY_SHARE_TOKEN_22;
+  return `${prefix}${candidate.replace(encodedPattern, REDACTED)}`;
+}
+
+function isShareAuthority(authority: string): boolean {
+  // Decode only as a fallback, for URLs nested in a query string. Decoding first
+  // would turn `user%23@host` into a fragment and hide the real host.
+  return [() => authority, () => decodeURIComponent(authority)].some((read) => {
+    try {
+      const { hostname } = new URL(`https://${read()}`);
+      return hostname.replace(/\.$/, '') === SHARE_HOSTNAME;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function redactReplayShareTokens(value: string): string {
+  return value
+    .replace(
+      REPLAY_SHARE_CANDIDATE,
+      (
+        match,
+        prefix: string,
+        segment: string,
+        separator: string,
+        candidate: string,
+      ) =>
+        redactReplayShareCandidate(
+          match,
+          `${prefix}${segment}${separator}`,
+          candidate,
+        ),
+    )
+    .replace(
+      ABSOLUTE_SHORT_REPLAY_SHARE_CANDIDATE,
+      (
+        match,
+        scheme: string,
+        authority: string,
+        separator: string,
+        candidate: string,
+      ) =>
+        isShareAuthority(authority)
+          ? redactReplayShareCandidate(
+              match,
+              `${scheme}${authority}${separator}`,
+              candidate,
+            )
+          : match,
+    )
+    .replace(
+      SHORT_REPLAY_SHARE_CANDIDATE,
+      (
+        match,
+        prefix: string,
+        host: string,
+        separator: string,
+        candidate: string,
+      ) =>
+        redactReplayShareCandidate(
+          match,
+          `${prefix}${host}${separator}`,
+          candidate,
+        ),
+    );
 }
 
 function decodedVariants(value: string): readonly string[] | undefined {

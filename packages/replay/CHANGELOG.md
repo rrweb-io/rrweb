@@ -1,5 +1,25 @@
 # @rrweb/replay
 
+## 2.4.2
+
+### Patch Changes
+
+- Updated dependencies [[`1c018e6`](https://github.com/rrweb-io/rrweb/commit/1c018e652a41fdb8232e7d8c2e8e35d2981e9422)]:
+  - rrweb@2.4.2
+  - @rrweb/types@2.4.2
+
+## 2.4.1
+
+### Patch Changes
+
+- [#2084](https://github.com/rrweb-io/rrweb/pull/2084) [`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706) Thanks [@narobertson42](https://github.com/narobertson42)! - Speed up `adaptCssForReplay` on large stylesheets: the hover-class postcss plugin tracked visited rules in an array, so each rule's `indexOf` check made the pass quadratic in the number of rules. It now uses a `WeakSet`; output is unchanged.
+
+- [#1907](https://github.com/rrweb-io/rrweb/pull/1907) [`b54d246`](https://github.com/rrweb-io/rrweb/commit/b54d2467068cb99bdc25d53e79f0d035e2cadb00) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Make replay slightly more robust against bad mutations - replace a prior try/catch from [#620](https://github.com/rrweb-io/rrweb/issues/620) which didn't work against rrdom, and also cover appendChild failures
+
+- Updated dependencies [[`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706), [`b54d246`](https://github.com/rrweb-io/rrweb/commit/b54d2467068cb99bdc25d53e79f0d035e2cadb00), [`ec5822d`](https://github.com/rrweb-io/rrweb/commit/ec5822dada059cef9826c0665e2d0bb46d30de59)]:
+  - rrweb@2.4.1
+  - @rrweb/types@2.4.1
+
 ## 2.4.0
 
 ### Patch Changes

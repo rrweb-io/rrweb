@@ -1,6 +1,6 @@
 {
   "name": "rrweb",
-  "version": "2.4.0",
+  "version": "2.4.2",
   "description": "record and replay the web",
   "scripts": {
     "prepare": "npm run prepack",
@@ -93,13 +93,13 @@
     "vitest": "^1.6.1"
   },
   "dependencies": {
-    "@rrweb/types": "^2.4.0",
-    "@rrweb/utils": "^2.4.0",
+    "@rrweb/types": "^2.4.2",
+    "@rrweb/utils": "^2.4.2",
     "@types/css-font-loading-module": "0.0.7",
     "@xstate/fsm": "^1.4.0",
     "base64-arraybuffer": "^1.0.1",
     "mitt": "^3.0.0",
-    "rrdom": "^2.4.0",
-    "rrweb-snapshot": "^2.4.0"
+    "rrdom": "^2.4.2",
+    "rrweb-snapshot": "^2.4.2"
   }
 }

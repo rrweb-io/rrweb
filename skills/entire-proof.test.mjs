@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   publishProof,
   withProof,
-} from './rrweb-frontend-replay-proof/scripts/entire-proof.mjs';
+} from './rrweb-proof/scripts/entire-proof.mjs';
 
 const artifact = {
   url: 'https://example.com/shares/' + 'a'.repeat(43),
@@ -34,6 +34,36 @@ test('preserves Markdown, replaces both earlier replay formats and is idempotent
   assert.equal(
     withProof('', artifact, summary).startsWith('## Proof\n\n[Watch replay]'),
     true,
+  );
+});
+
+test('adds, replaces and recognizes short share links', () => {
+  const short = {
+    ...artifact,
+    url: 'https://s.rrweb.com/7kP9xM2vQ4nR8wL1tB5cHj',
+  };
+  const shortExpected = expected.replace(artifact.url, short.url);
+  assert.equal(withProof(original, short, summary), shortExpected);
+  assert.equal(withProof(shortExpected, short, summary), shortExpected);
+  assert.equal(withProof(expected, short, summary), shortExpected);
+  assert.equal(withProof(shortExpected, artifact, summary), expected);
+  assert.throws(
+    () =>
+      withProof(
+        shortExpected.replace('Watch replay', 'Original demonstration'),
+        short,
+        summary,
+      ),
+    /Unrecognized/,
+  );
+  assert.throws(
+    () =>
+      withProof(
+        '',
+        { ...short, url: short.url.replace('s.rrweb.com', 'example.com') },
+        summary,
+      ),
+    /unexpired/,
   );
 });
 

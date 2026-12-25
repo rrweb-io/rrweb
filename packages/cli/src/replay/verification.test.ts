@@ -343,4 +343,97 @@ describe('capture evidence', () => {
     ).rejects.toThrow('failed assertion');
     expect(calls).toEqual(['start', 'stop:true']);
   });
+
+  it('verifies a short https://s.rrweb.com/{22-char} link through both API passes and browser verification', async () => {
+    const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
+    const shortArtifact = {
+      recordingId,
+      url: `https://s.rrweb.com/${shortToken}`,
+      expiresAt: artifact.expiresAt,
+    };
+    const seenBrowserInputs: Array<{
+      artifactUrl: string;
+      playerUrl: string;
+      eventsUrl: string;
+    }> = [];
+    const report = await verifyReplay({
+      artifact: shortArtifact,
+      expectations,
+      receipt,
+      browser: true,
+      fetch: async (url, init) => {
+        expect(new Headers(init?.headers).has('authorization')).toBe(false);
+        expect(init?.redirect).toBe('manual');
+        const requestUrl = String(url);
+        if (requestUrl === `https://s.rrweb.com/${shortToken}/events`) {
+          return Response.json(events);
+        }
+        if (
+          requestUrl === shortArtifact.url &&
+          new Headers(init?.headers).get('accept') === 'text/html'
+        ) {
+          return new Response('<html><body>player</body></html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          });
+        }
+        if (requestUrl === shortArtifact.url) {
+          return Response.json({
+            recordingId,
+            expiresAt: shortArtifact.expiresAt,
+            playerUrl: `/${shortToken}`,
+            events: { status: 'inline', eventsUrl: `/${shortToken}/events` },
+          });
+        }
+        throw new Error(`unexpected fetch: ${requestUrl}`);
+      },
+      browserVerifier: async (browserInput) => {
+        seenBrowserInputs.push({
+          artifactUrl: browserInput.artifactUrl,
+          playerUrl: browserInput.data.playerUrl,
+          eventsUrl: browserInput.data.eventsUrl,
+        });
+        return {
+          playback: { status: 'passed', code: 'PLAYBACK_VERIFIED' },
+          assertions: [
+            { id: 'result', status: 'passed', code: 'ASSERTION_PASSED' },
+          ],
+          captions: [],
+          privacy: [],
+        };
+      },
+    });
+
+    expect(report.status).toBe('passed');
+    expect(report.checks.api.code).toBe('API_VALIDATED');
+    expect(report.checks.stability.code).toBe('EVIDENCE_STABLE');
+    expect(seenBrowserInputs).toEqual([
+      {
+        artifactUrl: shortArtifact.url,
+        playerUrl: shortArtifact.url,
+        eventsUrl: `https://s.rrweb.com/${shortToken}/events`,
+      },
+    ]);
+  });
+
+  it('rejects https://s.rrweb.com with an explicit port as untrusted', async () => {
+    const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
+    let requests = 0;
+    const report = await verifyReplay({
+      artifact: {
+        recordingId,
+        url: `https://s.rrweb.com:8443/${shortToken}`,
+        expiresAt: artifact.expiresAt,
+      },
+      expectations,
+      browser: false,
+      fetch: async () => {
+        requests += 1;
+        throw new Error('must not fetch');
+      },
+    });
+    expect(requests).toBe(0);
+    expect(report.status).toBe('failed');
+    expect(report.checks.api.code).toBe('API_ORIGIN_UNTRUSTED');
+  });
 });

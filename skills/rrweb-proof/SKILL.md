@@ -1,6 +1,6 @@
 ---
-name: rrweb-frontend-replay-proof
-description: Use for any frontend change that affects what people see or do in a browser, including new pages, forms, styling, interactions, and admin UI. Record and verify rrweb proof and attach it to the pull request or Entire project trail before handoff, even when the user does not ask for proof.
+name: rrweb-proof
+description: Use for browser-visible frontend changes, including admin UI. Record, verify and attach replay proof.
 ---
 
 # rrweb replay proof

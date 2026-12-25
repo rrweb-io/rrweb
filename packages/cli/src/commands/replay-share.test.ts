@@ -114,23 +114,28 @@ describe('platform-independent replay sharing', () => {
     );
     expect(deps.writeReplayShare).not.toHaveBeenCalled();
   });
-  it('accepts share JSON on stdin and revokes with the configured authorization', async () => {
-    const deps = dependencies();
-    await runReplayRevokeCommand(
-      { skillProtocol: '1' },
-      { ...deps, readStdin: async () => JSON.stringify(artifact) },
-    );
-    expect(deps.revokeArtifact).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ artifact, apiBaseUrl: origin }),
-    );
-    expect(deps.writeStdout).toHaveBeenCalledWith('{"revoked":true}\n');
-  });
+  it.each([artifact.url, 'https://s.rrweb.com/7kP9xM2vQ4nR8wL1tB5cHj'])(
+    'accepts share JSON for %s on stdin and revokes on the API origin',
+    async (url) => {
+      const deps = dependencies();
+      const share = { ...artifact, url };
+      await runReplayRevokeCommand(
+        { skillProtocol: '1' },
+        { ...deps, readStdin: async () => JSON.stringify(share) },
+      );
+      expect(deps.revokeArtifact).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ artifact: share, apiBaseUrl: origin }),
+      );
+      expect(deps.writeStdout).toHaveBeenCalledWith('{"revoked":true}\n');
+    },
+  );
   it.each([
     'invalid',
     JSON.stringify({
       ...artifact,
       url: 'https://evil.invalid/shares/' + 'a'.repeat(43),
     }),
+    JSON.stringify({ ...artifact, url: `${origin}/7kP9xM2vQ4nR8wL1tB5cHj` }),
     ' '.repeat(17000),
   ])(
     'rejects malformed or foreign revocation input before authentication',
