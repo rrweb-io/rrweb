@@ -17,10 +17,8 @@
       "env": ["RELATIVE_CI_STATS"],
       "outputs": [
         "build/**",
-        "lib/**",
-        "es/**",
+        "umd/**",
         "dist/**",
-        "typings/**",
         ".svelte-kit/**",
         "types/**"
       ]
