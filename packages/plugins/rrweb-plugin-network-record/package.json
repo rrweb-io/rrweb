@@ -52,9 +52,9 @@
     "@rrweb/utils": "^2.4.2",
     "rrweb": "^2.4.2",
     "typescript": "^5.4.5",
-    "vite": "^8.3.6",
+    "vite": "^8.4.6",
     "vite-plugin-dts": "^3.9.1",
-    "vitest": "^1.6.1"
+    "vitest": "^5.1.0"
   },
   "peerDependencies": {
     "rrweb": "^2.1.1",

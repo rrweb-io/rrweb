@@ -5,6 +5,7 @@
     ".eslintrc.js",
     ".prettierrc",
     "vite.config.default.ts",
+    "vitest.shared.mts",
     "tsconfig.base.json",
     "tsconfig.json"
   ],
