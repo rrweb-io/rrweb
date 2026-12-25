@@ -177,6 +177,36 @@ describe('rebuild', function () {
       }
     });
 
+    it('allows rebuilding after the sandboxed iframe document has been replaced', () => {
+      const root = document.createElement('div');
+      document.body.appendChild(root);
+      const restoreCreateElement = mockCreatedIframeSandboxDomApi();
+
+      try {
+        const iframe = createSandboxedIframe({
+          root,
+        });
+        const initialDoc = iframe.contentDocument!;
+
+        // re-attaching the iframe loads a fresh about:blank document, like
+        // Firefox 140 does on its own shortly after the iframe is inserted
+        iframe.remove();
+        root.appendChild(iframe);
+        expect(iframe.contentDocument).not.toBe(initialDoc);
+
+        const node = rebuild(simpleSnapshot, {
+          doc: iframe.contentDocument!,
+          cache,
+          mirror,
+        });
+
+        expect(node).toBe(iframe.contentDocument);
+      } finally {
+        restoreCreateElement();
+        root.remove();
+      }
+    });
+
     it('throws for sandbox policies other than exactly allow-same-origin', () => {
       for (const sandbox of [
         '',
