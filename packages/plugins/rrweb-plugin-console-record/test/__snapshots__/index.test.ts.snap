@@ -172,7 +172,7 @@ exports[`rrweb-plugin-console-record > should handle recursive console messages 
       \\"payload\\": {
         \\"level\\": \\"log\\",
         \\"trace\\": [
-          \\"__puppeteer_evaluation_script__:22:12\\"
+          \\"__puppeteer_evaluation_script__:23:12\\"
         ],
         \\"payload\\": [
           \\"\\\\\\"Proxied object:\\\\\\"\\",
