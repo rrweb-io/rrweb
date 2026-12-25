@@ -1,0 +1,100 @@
+name: Add teams to private vulnerability reports
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-advisory-teams
+
+jobs:
+  add-teams:
+    if: >
+      github.repository == 'rrweb-io/rrweb' &&
+      (github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # GitHub App installed on this repository with Repository security advisories write access.
+      - name: Create advisory token
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.SECURITY_ADVISORY_APP_ID }}
+          private-key: ${{ secrets.SECURITY_ADVISORY_APP_PRIVATE_KEY }}
+
+      - name: Add advisory collaborators
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        shell: bash
+        run: |
+          # Run logs are public, so a failure reports only the step and HTTP status, never report details.
+          err="$RUNNER_TEMP/advisory-sync-error"
+          http_status() {
+            grep -oE 'HTTP [0-9]{3}' "$err" | head -n 1 || echo 'no HTTP status'
+          }
+          fail() {
+            echo "::error::Could not sync private vulnerability report collaborators ($1)."
+            exit 1
+          }
+
+          endpoint="repos/$GITHUB_REPOSITORY/security-advisories"
+          default_teams='["rrweb-cloud", "core-team"]'
+          # A report may already be accepted into draft by the time the scheduled job runs.
+          report_ids() {
+            gh api --paginate --method GET "$endpoint" -f state="$1" -F per_page=100 \
+              --jq '.[] | select(.submission != null) | .ghsa_id'
+          }
+
+          if ! triage_ids=$(report_ids triage 2>"$err") || ! draft_ids=$(report_ids draft 2>"$err"); then
+            fail "list: $(http_status)"
+          fi
+
+          failed=''
+          while IFS= read -r advisory_id; do
+            if [[ -z "$advisory_id" ]]; then
+              continue
+            fi
+
+            # The update replaces both lists, so send the current users and teams back with the defaults added.
+            if ! advisory=$(gh api "$endpoint/$advisory_id" 2>"$err"); then
+              failed="read: $(http_status)"
+              continue
+            fi
+
+            if ! update=$(jq -c --argjson defaults "$default_teams" '
+                select(.submission != null and (.state == "triage" or .state == "draft"))
+                | (.collaborating_teams // [] | map(.slug)) as $current
+                | select(($defaults - $current) | length > 0)
+                | {
+                    collaborating_users: (.collaborating_users // [] | map(.login)),
+                    collaborating_teams: ($current + $defaults | unique)
+                  }
+              ' <<< "$advisory" 2>/dev/null); then
+              failed='read: unexpected response'
+              continue
+            fi
+
+            if [[ -z "$update" ]]; then
+              continue
+            fi
+
+            if ! updated=$(gh api --method PATCH "$endpoint/$advisory_id" --input - --jq '{
+                collaborating_users: (.collaborating_users // [] | map(.login)),
+                collaborating_teams: (.collaborating_teams // [] | map(.slug))
+              }' <<< "$update" 2>"$err"); then
+              failed="update: $(http_status)"
+            elif ! jq -e --argjson update "$update" '
+                ($update.collaborating_users - .collaborating_users) == [] and
+                ($update.collaborating_teams - .collaborating_teams) == []
+              ' <<< "$updated" >/dev/null 2>&1; then
+              failed='update: collaborators missing from response'
+            fi
+          done < <(sort -u <<< "$triage_ids"$'\n'"$draft_ids")
+
+          if [[ -n "$failed" ]]; then
+            fail "$failed"
+          fi

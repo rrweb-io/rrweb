@@ -12,8 +12,9 @@ import type {
 } from '@rrweb/types';
 import type { Mirror, SlimDOMOptions } from 'rrweb-snapshot';
 import { isShadowRoot, IGNORED_NODE, classMatchesRegex } from 'rrweb-snapshot';
-import { RRNode, RRIFrameElement, BaseRRNode } from 'rrdom';
+import type { RRNode, RRIFrameElement } from 'rrdom';
 import dom from '@rrweb/utils';
+export { nowTimestamp } from '@rrweb/utils';
 
 export function on(
   type: string,
@@ -126,15 +127,6 @@ export function hookSetter<T>(
   );
   return () => hookSetter(target, key, original || {}, true);
 }
-
-// guard against old third party libraries which redefine Date.now
-let nowTimestamp = Date.now;
-
-if (!(/*@__PURE__*/ /[1-9][0-9]{12}/.test(Date.now().toString()))) {
-  // they have already redefined it! use a fallback
-  nowTimestamp = () => new Date().getTime();
-}
-export { nowTimestamp };
 
 export function getWindowScroll(win: Window) {
   const doc = win.document;
@@ -410,14 +402,30 @@ export function getBaseDimension(
   };
 }
 
+// Currently used on both record and replay side; should we separate into two functions?
+// e.g. `n instanceof BaseRRNode` is avoided so the recorder bundle doesn't pull in rrdom
 export function hasShadowRoot<T extends Node | RRNode>(
   n: T,
 ): n is T & { shadowRoot: ShadowRoot } {
   if (!n) return false;
-  if (n instanceof BaseRRNode && 'shadowRoot' in n) {
+  if ('RRNodeType' in n && 'shadowRoot' in n) {
     return Boolean(n.shadowRoot);
   }
   return Boolean(dom.shadowRoot(n as unknown as Element));
+}
+
+/**
+ * Whether a node can contain children, i.e. is an Element, Document or
+ * DocumentFragment which properly support appendChild or removeChild.
+ * Duck typing against those methods won't work as they are in fact present
+ * on leaf nodes, but throw a HierarchyRequestError/DOMException when used
+ */
+export function canContainChildren(node: Node | RRNode): boolean {
+  return (
+    node.nodeType === Node.ELEMENT_NODE ||
+    node.nodeType === Node.DOCUMENT_NODE ||
+    node.nodeType === Node.DOCUMENT_FRAGMENT_NODE
+  );
 }
 
 /**
@@ -478,7 +486,6 @@ export function uniqueTextMutations(mutations: textMutation[]): textMutation[] {
 export class StyleSheetMirror {
   private id = 1;
   private styleIDMap = new WeakMap<CSSStyleSheet, number>();
-  private idStyleMap = new Map<number, CSSStyleSheet>();
 
   getId(stylesheet: CSSStyleSheet): number {
     return this.styleIDMap.get(stylesheet) ?? -1;
@@ -498,17 +505,11 @@ export class StyleSheetMirror {
       newId = this.id++;
     } else newId = id;
     this.styleIDMap.set(stylesheet, newId);
-    this.idStyleMap.set(newId, stylesheet);
     return newId;
-  }
-
-  getStyle(id: number): CSSStyleSheet | null {
-    return this.idStyleMap.get(id) || null;
   }
 
   reset(): void {
     this.styleIDMap = new WeakMap();
-    this.idStyleMap = new Map();
     this.id = 1;
   }
 
