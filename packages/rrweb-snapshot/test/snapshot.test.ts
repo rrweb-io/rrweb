@@ -12,7 +12,10 @@ import snapshot, {
 import { elementNode, serializedNodeWithId } from '../src/types';
 import { Mirror, absolutifyURLs } from '../src/utils';
 
-const serializeNode = (node: Node): serializedNodeWithId | null => {
+const serializeNode = (
+  node: Node,
+  options?: Partial<Parameters<typeof serializeNodeWithId>[1]>,
+): serializedNodeWithId | null => {
   return serializeNodeWithId(node, {
     doc: document,
     mirror: new Mirror(),
@@ -25,6 +28,7 @@ const serializeNode = (node: Node): serializedNodeWithId | null => {
     maskTextFn: undefined,
     maskInputFn: undefined,
     slimDOMOptions: {},
+    ...options,
   });
 };
 
@@ -53,6 +57,51 @@ describe('absolute url to stylesheet', () => {
     expect(absolutifyURLs('url("../a.jpg#c/d")', href + '#e/f')).toEqual(
       `url("http://localhost/a.jpg#c/d")`,
     );
+  });
+
+  it('can handle brackets in filename', () => {
+    expect(absolutifyURLs('url( "aa().css" )', href)).toEqual(
+      `url("http://localhost/css/aa().css")`,
+    );
+  });
+
+  it.each(['"', "'", ''])(
+    'ignores surrounding CSS whitespace with quote %j',
+    (quote) => {
+      const padding = ' \t\n\r\f';
+      const url = `url(${padding}${quote}a.jpg${quote}${padding})`;
+      expect(absolutifyURLs(url, href)).toEqual(
+        `url(${quote}http://localhost/css/a.jpg${quote})`,
+      );
+    },
+  );
+
+  it('preserves whitespace inside quotes and non-breaking spaces in paths', () => {
+    expect(absolutifyURLs('url(" a.jpg ")', href)).toEqual(
+      'url("http://localhost/css/ a.jpg ")',
+    );
+    expect(absolutifyURLs('url(\u00a0a.jpg\u00a0)', href)).toEqual(
+      'url(http://localhost/css/\u00a0a.jpg\u00a0)',
+    );
+    expect(absolutifyURLs('url(\u00a0"a.jpg")', href)).toEqual(
+      'url(\u00a0"a.jpg")',
+    );
+  });
+
+  it.each([
+    ['url(  "../a.jpg"  )', 'url("http://localhost/a.jpg")'],
+    ["url(\n  '/a.jpg'\n)", "url('http://localhost/a.jpg')"],
+    ['url( ./a.jpg )', 'url(http://localhost/css/a.jpg)'],
+    ["url( 'http://example.com/a.jpg' )", "url('http://example.com/a.jpg')"],
+    ["url( '' )", "url( '' )"],
+    ['url( )', 'url( )'],
+  ])('handles whitespace in %j', (input, expected) => {
+    expect(absolutifyURLs(input, href)).toBe(expected);
+  });
+
+  it('leaves an unterminated url with long padding unchanged', () => {
+    const input = 'url(' + ' '.repeat(5000);
+    expect(absolutifyURLs(input, href)).toBe(input);
   });
 
   it('leaves fragment-only references alone', () => {
@@ -326,6 +375,21 @@ describe('ignoreAttribute()', () => {
   });
 });
 
+describe('style attributes', () => {
+  it('absolutifies urls with whitespace inside url()', () => {
+    const el = document.createElement('div');
+    el.setAttribute('style', "background-image: url( 'img/a.png' );");
+    expect(serializeNode(el)).toMatchObject({
+      attributes: {
+        style: `background-image: url('${new URL(
+          'img/a.png',
+          document.baseURI,
+        )}');`,
+      },
+    });
+  });
+});
+
 describe('style elements', () => {
   const render = (html: string): HTMLStyleElement => {
     document.write(html);
@@ -424,5 +488,34 @@ describe('jsdom snapshot', () => {
     expect(sn).toMatchObject({
       type: 0,
     });
+  });
+});
+
+describe('iframe srcdoc', () => {
+  it('is kept when the content of the iframe is not recorded', () => {
+    const iframe = document.createElement('iframe');
+    iframe.srcdoc = 'content';
+    const kept = { attributes: { srcdoc: 'content' } };
+    // it has no document
+    expect(serializeNode(iframe, { onIframeLoad: vi.fn() })).toMatchObject(
+      kept,
+    );
+    // it has one, but nobody asked for it
+    document.body.append(iframe);
+    expect(serializeNode(iframe)).toMatchObject(kept);
+    iframe.remove();
+  });
+
+  it('does not affect the src of other iframes', () => {
+    const iframe = document.createElement('iframe');
+    iframe.src = 'about:blank';
+    document.body.append(iframe);
+    expect(
+      serializeNode(iframe, {
+        onIframeLoad: vi.fn(),
+        keepIframeSrcFn: () => true,
+      }),
+    ).toMatchObject({ attributes: { src: 'about:blank' } });
+    iframe.remove();
   });
 });

@@ -8,6 +8,7 @@ import {
   maskInputValue,
   isNativeShadowDom,
   getInputType,
+  canSeeIntoSrcdoc,
   toLowerCase,
 } from 'rrweb-snapshot';
 import type { observerParam, MutationBufferParam } from '../types';
@@ -538,6 +539,27 @@ export default class MutationBuffer {
         if (attributeName === 'value' && tagNameLower === 'option') {
           const select = target.closest('select');
           if (select?.multiple) this.inputRecorder.invalidateInput(select);
+        }
+
+        if (
+          tagNameLower === 'iframe' &&
+          (attributeName === 'srcdoc' || attributeName === 'src') &&
+          canSeeIntoSrcdoc(target as HTMLIFrameElement)
+        ) {
+          // we record its document instead, with blocking and masking applied
+          // the browser ignores src next to srcdoc, but replay would load it
+          return;
+        }
+        if (
+          tagNameLower === 'iframe' &&
+          attributeName === 'srcdoc' &&
+          value === null &&
+          target.hasAttribute('src') &&
+          (target as HTMLIFrameElement).contentDocument
+        ) {
+          // the browser loads src now, which we left out until here
+          attributeName = 'src';
+          value = (target as HTMLIFrameElement).src;
         }
 
         let item = this.attributeMap.get(m.target);
