@@ -133,7 +133,9 @@ describe('untainted constructors', () => {
           window.Proxy = function () {
             throw new Error('Overwritten Proxy');
           } as unknown as ProxyConstructor;
-          Object.defineProperty(window, 'Zone', { value: {} });
+          Node.prototype.contains = () => {
+            throw new Error('Patched contains');
+          };
           document.body.removeChild = () => {
             throw new Error('Patched removeChild');
           };

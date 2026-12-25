@@ -58,8 +58,17 @@ describe('WebKit: monkey-patched MutationObserver', () => {
           const { rrwebUtils: utils } = window as unknown as Window & {
             rrwebUtils: typeof import('../../../utils/src');
           };
-          // Zone forces the clean-realm path even when native APIs are intact.
-          Object.defineProperty(window, 'Zone', { value: {} });
+          // Patching a tested API forces the clean-realm path.
+          const patched = () => {
+            throw new Error('Patched API must not be used');
+          };
+          if (key === 'Node') Node.prototype.contains = patched;
+          else
+            Object.defineProperty(
+              window[key].prototype,
+              key === 'Element' ? 'shadowRoot' : 'host',
+              { configurable: true, get: patched },
+            );
           const host = document.createElement('div');
           const child = document.createElement('span');
           host.appendChild(child);

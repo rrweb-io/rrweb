@@ -19,6 +19,10 @@ const testableAccessors = {
     'parentElement',
     'textContent',
     'ownerDocument',
+    'firstChild',
+    'lastChild',
+    'nextSibling',
+    'previousSibling',
   ] as const,
   ShadowRoot: ['host', 'styleSheets'] as const,
   Element: ['shadowRoot', 'querySelector', 'querySelectorAll'] as const,
@@ -36,23 +40,39 @@ const untaintedBasePrototype: Partial<BasePrototypeCache> = {};
 const untaintedBaseIframeCleanup: Partial<
   Record<keyof BasePrototypeCache, () => void>
 > = {};
+let mutationObserverUsers = 0;
+
+type WindowWithZone = typeof globalThis & {
+  Zone?: {
+    __symbol__?: (key: string) => string;
+  };
+};
+
+type WindowWithUnpatchedSymbols = typeof globalThis &
+  Record<string, TypeofPrototypeOwner>;
 
 /*
- When angular patches things - particularly the MutationObserver -
- they pass the `isNativeFunction` check
- That then causes performance issues
- because Angular's change detection
- doesn't like sharing a mutation observer
- Checking for the presence of the Zone object
- on global is a good-enough proxy for Angular
- to cover most cases
- (you can configure zone.js to have a different name
-  on the global object and should then manually run rrweb
-  outside the Zone)
- */
-export const isAngularZonePresent = (): boolean => {
-  return !!(globalThis as { Zone?: unknown }).Zone;
-};
+Angular zone patches many things and can pass the untainted checks below, causing performance issues
+Angular zone, puts the unpatched originals on the window, and the names for hose on the zone object.
+So, we get the unpatched versions from the window object if they exist.
+You can rename Zone, but this is a good enough proxy to avoid going to an iframe to get the untainted versions.
+see: https://github.com/angular/angular/issues/26948
+*/
+function angularZoneUnpatchedAlternative(key: keyof BasePrototypeCache) {
+  const angularUnpatchedVersionSymbol = (
+    globalThis as WindowWithZone
+  )?.Zone?.__symbol__?.(key);
+  if (
+    angularUnpatchedVersionSymbol &&
+    (globalThis as WindowWithUnpatchedSymbols)[angularUnpatchedVersionSymbol]
+  ) {
+    return (globalThis as WindowWithUnpatchedSymbols)[
+      angularUnpatchedVersionSymbol
+    ];
+  } else {
+    return undefined;
+  }
+}
 
 export function getUntaintedPrototype<T extends keyof BasePrototypeCache>(
   key: T,
@@ -60,7 +80,9 @@ export function getUntaintedPrototype<T extends keyof BasePrototypeCache>(
   if (untaintedBasePrototype[key])
     return untaintedBasePrototype[key] as BasePrototypeCache[T];
 
-  const defaultObj = globalThis[key] as TypeofPrototypeOwner;
+  const defaultObj =
+    angularZoneUnpatchedAlternative(key) ||
+    (globalThis[key] as TypeofPrototypeOwner);
   const defaultPrototype = defaultObj.prototype as BasePrototypeCache[T];
 
   // use list of testable accessors to check if the prototype is tainted
@@ -89,9 +111,9 @@ export function getUntaintedPrototype<T extends keyof BasePrototypeCache>(
       ),
   );
 
-  if (isUntaintedAccessors && isUntaintedMethods && !isAngularZonePresent()) {
-    untaintedBasePrototype[key] = defaultObj.prototype as BasePrototypeCache[T];
-    return defaultObj.prototype as BasePrototypeCache[T];
+  if (isUntaintedAccessors && isUntaintedMethods) {
+    untaintedBasePrototype[key] = defaultPrototype; // cache success
+    return defaultPrototype;
   }
 
   const untaintedPrototype = getUntaintedIframeValue(key)?.prototype;
@@ -115,7 +137,10 @@ function getUntaintedIframeValue<K extends keyof BasePrototypeCache | 'Proxy'>(
     const value = win?.[key];
     if (!value) return undefined;
 
-    // Preserve the live iframe context needed by MutationObserver in WebKit.
+    // WebKit/Safari: WebKit tears down an iframe's ScriptExecutionContext when it is
+    // detached from the DOM. MutationObserver.deliver() silently drops callbacks when
+    // m_callback->scriptExecutionContext() returns null (webkit.org/b/179224).
+    // Keep the iframe attached so its context stays live, and expose a cleanup fn.
     // Other constructors do not need a live context after retrieval.
     const ua = navigator.userAgent;
     if (
@@ -123,6 +148,7 @@ function getUntaintedIframeValue<K extends keyof BasePrototypeCache | 'Proxy'>(
       ua.includes('Safari') &&
       !ua.includes('Chrome')
     ) {
+      // rr-block prevents rrweb from serializing this iframe in subsequent snapshots
       iframeEl.classList.add('rr-block');
       iframeEl.setAttribute('__rrwebUntaintedMutationObserver', '');
       const retainedIframe = iframeEl;
@@ -144,7 +170,7 @@ function getUntaintedIframeValue<K extends keyof BasePrototypeCache | 'Proxy'>(
 
 const untaintedAccessorCache: Record<
   string,
-  (this: PrototypeOwner, ...args: unknown[]) => unknown
+  Record<string, (this: PrototypeOwner, ...args: unknown[]) => unknown>
 > = {};
 
 export function getUntaintedAccessor<
@@ -155,11 +181,8 @@ export function getUntaintedAccessor<
   instance: BasePrototypeCache[K],
   accessor: T,
 ): BasePrototypeCache[K][T] {
-  const cacheKey = `${key}.${String(accessor)}`;
-  if (untaintedAccessorCache[cacheKey])
-    return untaintedAccessorCache[cacheKey].call(
-      instance,
-    ) as BasePrototypeCache[K][T];
+  const cached = untaintedAccessorCache[key]?.[accessor as string];
+  if (cached) return cached.call(instance) as BasePrototypeCache[K][T];
 
   const untaintedPrototype = getUntaintedPrototype(key);
   // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -170,7 +193,7 @@ export function getUntaintedAccessor<
 
   if (!untaintedAccessor) return instance[accessor];
 
-  untaintedAccessorCache[cacheKey] = untaintedAccessor;
+  (untaintedAccessorCache[key] ||= {})[accessor as string] = untaintedAccessor;
 
   return untaintedAccessor.call(instance) as BasePrototypeCache[K][T];
 }
@@ -226,6 +249,22 @@ export function textContent(n: Node): string | null {
   return getUntaintedAccessor('Node', n, 'textContent');
 }
 
+export function firstChild(n: Node): ChildNode | null {
+  return getUntaintedAccessor('Node', n, 'firstChild');
+}
+
+export function lastChild(n: Node): ChildNode | null {
+  return getUntaintedAccessor('Node', n, 'lastChild');
+}
+
+export function nextSibling(n: Node): ChildNode | null {
+  return getUntaintedAccessor('Node', n, 'nextSibling');
+}
+
+export function previousSibling(n: Node): ChildNode | null {
+  return getUntaintedAccessor('Node', n, 'previousSibling');
+}
+
 export function contains(n: Node, other: Node): boolean {
   return getUntaintedMethod('Node', n, 'contains')(other);
 }
@@ -263,12 +302,24 @@ export function mutationObserverCtor(): [
   (typeof MutationObserver)['prototype']['constructor'],
   () => void,
 ] {
+  const prototype = getUntaintedPrototype('MutationObserver');
+  mutationObserverUsers++;
+  let stopCalled = false;
   return [
-    getUntaintedPrototype('MutationObserver').constructor,
-    untaintedBaseIframeCleanup['MutationObserver'] ??
-      (() => {
-        /* no-op; a cleanup function is only needed in Safari browsers */
-      }),
+    prototype.constructor,
+    () => {
+      if (stopCalled) return; // don't double decrement if *this* observer's stop() is called more than once
+      stopCalled = true;
+      if (--mutationObserverUsers !== 0) return;
+      const cleanup = untaintedBaseIframeCleanup['MutationObserver'];
+      if (!cleanup) return;
+      try {
+        cleanup();
+      } finally {
+        delete untaintedBasePrototype['MutationObserver'];
+        delete untaintedBaseIframeCleanup['MutationObserver'];
+      }
+    },
   ];
 }
 
@@ -357,6 +408,10 @@ export default {
   parentNode,
   parentElement,
   textContent,
+  firstChild,
+  lastChild,
+  nextSibling,
+  previousSibling,
   contains,
   getRootNode,
   host,
