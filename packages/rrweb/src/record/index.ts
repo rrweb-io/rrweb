@@ -46,6 +46,7 @@ import dom from '@rrweb/utils';
 let wrappedEmit!: (e: eventWithoutTime, isCheckout?: boolean) => void;
 
 let takeFullSnapshot!: (isCheckout?: boolean) => void;
+let activeCanvasManager: CanvasManager | undefined;
 let recording = false;
 
 // Multiple tools (i.e. MooTools, Prototype.js) override Array.from and drop support for the 2nd parameter
@@ -195,6 +196,7 @@ function record<T = eventWithTime>(
     ) {
       // we've got a user initiated event so if we've been frozen we first need
       // to apply all DOM changes that have been buffering during paused state
+      canvasManager.unfreeze();
       for (const buf of mutationBuffers) {
         if (buf.isFrozen()) {
           buf.unfreeze();
@@ -316,6 +318,7 @@ function record<T = eventWithTime>(
     sampling: sampling.canvas,
     dataURLOptions,
   });
+  activeCanvasManager = canvasManager;
 
   const shadowDomManager = new ShadowDomManager({
     mutationCb: wrappedMutationEmit,
@@ -365,6 +368,7 @@ function record<T = eventWithTime>(
 
     shadowDomManager.init();
 
+    canvasManager.lock();
     mutationBuffers.forEach((buf) => buf.lock()); // don't allow any mirror modifications during snapshotting
     const node = snapshot(document, {
       signal: snapshotController.signal,
@@ -417,6 +421,7 @@ function record<T = eventWithTime>(
       },
       isCheckout,
     );
+    canvasManager.unlock();
     mutationBuffers.forEach((buf) => buf.unlock()); // generate & emit any mutations that happened during snapshotting, as can now apply against the newly built mirror
 
     // Some old browsers don't support adoptedStyleSheets.
@@ -618,10 +623,10 @@ function record<T = eventWithTime>(
         }
       });
       iframeObservers.clear();
-      shadowDomManager.reset();
-      canvasManager.reset();
       iframeManager.destroy();
       processedNodeManager.destroy();
+      shadowDomManager.reset();
+      canvasManager.reset();
       recording = false;
       unregisterErrorHandler();
     };
@@ -695,6 +700,7 @@ record.addAnnotation = (annotation: annotationData) => {
 };
 
 record.freezePage = () => {
+  activeCanvasManager?.freeze();
   mutationBuffers.forEach((buf) => buf.freeze());
 };
 

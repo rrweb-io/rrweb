@@ -55,7 +55,7 @@ import { cleanupSnapshotLoadListeners } from 'rrweb-snapshot';
 import { callbackWrapper } from './error-handler';
 import dom, { mutationObserverCtor } from '@rrweb/utils';
 
-// one main page mutation buffer, but also one per shadowDOM and each iframe
+// one principal mutation buffer, but also one per shadowRoot/iframe on the page
 export const mutationBuffers = new Set<MutationBuffer>();
 
 // Event.path is non-standard and used in some older browsers
@@ -87,7 +87,7 @@ export function initMutationObserver(
   const mutationBuffer = new MutationBuffer();
   // see mutation.ts for details
   mutationBuffer.init(options);
-  const [ObserverCtor, iframeCleanup] = mutationObserverCtor();
+  const [ObserverCtor, releaseObserverConstructor] = mutationObserverCtor();
   let observer: MutationObserver | undefined;
   try {
     observer = new (ObserverCtor as new (
@@ -113,11 +113,11 @@ export function initMutationObserver(
     return () => {
       activeObserver.disconnect();
       mutationBuffers.delete(mutationBuffer);
-      iframeCleanup();
+      releaseObserverConstructor();
     };
   } catch (error) {
     observer?.disconnect();
-    iframeCleanup();
+    releaseObserverConstructor();
     throw error;
   }
 }
@@ -259,6 +259,9 @@ function initMouseInteractionObserver({
             // we are actually listening on 'pointerup'
             thisEventKey = 'TouchEnd';
           }
+        } else if (eventKey === 'TouchCancel') {
+          // we are listening on 'pointercancel'
+          return;
         } else if (pointerType === PointerTypes.Pen) {
           // TODO: these will get incorrectly emitted as MouseDown/MouseUp
         }
@@ -313,6 +316,10 @@ function initMouseInteractionObserver({
               'mouse',
               'pointer',
             ) as unknown as typeof eventName;
+            break;
+          case MouseInteractions.TouchCancel:
+            // e.g. when the touch scrolls the page, instead of pointerup
+            eventName = 'pointercancel' as unknown as typeof eventName;
             break;
           case MouseInteractions.TouchStart:
           case MouseInteractions.TouchEnd:
@@ -1048,12 +1055,12 @@ function initMediaInteractionObserver({
         const target = getEventTarget(event);
         if (
           !target ||
+          !(target instanceof HTMLMediaElement) ||
           isBlocked(target as Node, blockClass, blockSelector, true)
         ) {
           return;
         }
-        const { currentTime, volume, muted, playbackRate, loop } =
-          target as HTMLMediaElement;
+        const { currentTime, volume, muted, playbackRate, loop } = target;
         mediaInteractionCb({
           type,
           id: mirror.getId(target as Node),

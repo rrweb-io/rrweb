@@ -28,6 +28,8 @@ rrweb refers to 'record and replay the web', which is a tool for recording and r
 
 [**📺 Presentation:** Hacking the browser to digital twin your users 📺](https://youtu.be/cWxpp9HwLYw)
 
+[Record replay proof for pull requests with a coding agent](https://github.com/rrweb-io/rrweb/tree/main/skills)
+
 ## Project Structure
 
 rrweb is composed of the following principal parts:
@@ -65,6 +67,8 @@ For the latest setup, testing, and pull request workflow, see [Contributing to r
 In addition to adding integration tests and unit tests, rrweb also provides a REPL testing tool.
 
 [Using the REPL tool](./guide.md#REPL-tool)
+
+This project is tested with BrowserStack
 
 ## Sponsors
 
@@ -117,6 +121,12 @@ In addition to adding integration tests and unit tests, rrweb also provides a RE
 ### Backers
 
 <a href="https://opencollective.com/rrweb#sponsor" rel="nofollow"><img src="https://opencollective.com/rrweb/tiers/backers.svg?avatarHeight=36"></a>
+
+### Infrastructure Sponsors
+
+<a href="https://www.blacksmith.sh/" rel="nofollow sponsored">
+  <img src="https://gist.githubusercontent.com/Juice10/63574f35f5095c56cb74539a07588f5f/raw/5955900a42c62a479ae8f561e57e78aa8edbbc7a/blacksmith-powered.png" alt="CI powered by Blacksmith" width="270">
+</a>
 
 ## Core Team Members
 

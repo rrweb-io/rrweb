@@ -226,4 +226,50 @@ describe('recorder lifecycle', () => {
       expect(mutationEvents()).toHaveLength(1);
     });
   });
+
+  describe('when a same-origin iframe unloads', () => {
+    it('releases the document and shadow buffers inside the removed iframe', async () => {
+      const iframe = document.createElement('iframe');
+      document.body.appendChild(iframe);
+      const frameDoc = iframe.contentDocument!;
+      const frameHost = frameDoc.createElement('x-card');
+      frameHost
+        .attachShadow({ mode: 'open' })
+        .appendChild(frameDoc.createElement('span'));
+      frameDoc.body.appendChild(frameHost);
+      start();
+      await vi.waitFor(() => expect(mutationBuffers.size).toBe(3));
+
+      iframe.contentWindow!.dispatchEvent(new PageTransitionEvent('pagehide'));
+      await flush();
+
+      expect(mutationBuffers.size).toBe(1);
+    });
+  });
+
+  describe('when a shadow host is removed and re-added during a freeze', () => {
+    it('keeps shadow mutations buffered before the removal', async () => {
+      const host = createShadowHost();
+      document.body.appendChild(host);
+      start();
+      await flush();
+      const span = host.shadowRoot!.querySelector('span')!;
+
+      record.freezePage();
+      span.textContent = 'changed-during-freeze';
+      await flush();
+      host.remove();
+      await flush();
+      document.body.appendChild(host);
+      await flush();
+
+      record.addCustomEvent('unfreeze', {});
+      await flush();
+
+      const captured = events.some((e) =>
+        JSON.stringify(e).includes('changed-during-freeze'),
+      );
+      expect(captured).toBe(true);
+    });
+  });
 });

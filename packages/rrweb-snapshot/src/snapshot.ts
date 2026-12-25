@@ -26,6 +26,7 @@ import {
   isNativeShadowDom,
   stringifyStylesheet,
   getInputType,
+  canSeeIntoSrcdoc,
   toLowerCase,
   extractFileExtension,
   absolutifyURLs,
@@ -762,7 +763,7 @@ function serializeElementNode(
     }
   }
   // save image offline
-  if (tagName === 'img' && inlineImages) {
+  if (tagName === 'img' && inlineImages && !needBlock) {
     if (!canvasService) {
       canvasService = doc.createElement('canvas');
       canvasCtx = canvasService.getContext('2d');
@@ -1213,8 +1214,15 @@ export function serializeNodeWithId(
 
   if (
     serializedNode.type === NodeType.Element &&
-    serializedNode.tagName === 'iframe'
+    serializedNode.tagName === 'iframe' &&
+    !_isBlockedElement(n as HTMLElement, blockClass, blockSelector)
   ) {
+    if (onIframeLoad && canSeeIntoSrcdoc(n as HTMLIFrameElement)) {
+      // we record its document instead, with blocking and masking applied
+      delete serializedNode.attributes.srcdoc;
+      // the browser ignores src next to srcdoc, but replay would load it
+      delete serializedNode.attributes.src;
+    }
     onceIframeLoaded(
       n as HTMLIFrameElement,
       () => {

@@ -9,6 +9,7 @@ import {
   maskInputValue,
   isNativeShadowDom,
   getInputType,
+  canSeeIntoSrcdoc,
   toLowerCase,
 } from 'rrweb-snapshot';
 import type { observerParam, MutationBufferParam } from '../types';
@@ -89,12 +90,12 @@ export default class MutationBuffer {
   private doc: observerParam['doc'];
   private snapshotSignal: observerParam['snapshotSignal'];
   private mirror: observerParam['mirror'];
+
+  // managers: convenience references to per-recording singletons
   private iframeManager: observerParam['iframeManager'];
   private stylesheetManager: observerParam['stylesheetManager'];
   private shadowDomManager: observerParam['shadowDomManager'];
-  private canvasManager: observerParam['canvasManager'];
   private processedNodeManager: observerParam['processedNodeManager'];
-  private unattachedDoc: HTMLDocument;
 
   public init(options: MutationBufferParam) {
     (
@@ -119,7 +120,6 @@ export default class MutationBuffer {
         'iframeManager',
         'stylesheetManager',
         'shadowDomManager',
-        'canvasManager',
         'processedNodeManager',
       ] as const
     ).forEach((key) => {
@@ -130,12 +130,10 @@ export default class MutationBuffer {
 
   public freeze() {
     this.frozen = true;
-    this.canvasManager.freeze();
   }
 
   public unfreeze() {
     this.frozen = false;
-    this.canvasManager.unfreeze();
     this.emit();
   }
 
@@ -149,12 +147,10 @@ export default class MutationBuffer {
 
   public lock() {
     this.locked = true;
-    this.canvasManager.lock();
   }
 
   public unlock() {
     this.locked = false;
-    this.canvasManager.unlock();
     this.emit();
   }
 
@@ -181,7 +177,6 @@ export default class MutationBuffer {
         removedRoots.add(removed);
       }
       this.mirror.removeNodeFromMap(removed);
-      this.shadowDomManager.removeShadowRootsIn(removed);
     }
     if (removedRoots.size) {
       cleanupSnapshotLoadListeners(removedRoots, this.snapshotSignal);
@@ -526,6 +521,27 @@ export default class MutationBuffer {
           return;
         }
 
+        if (
+          tagNameLower === 'iframe' &&
+          (attributeName === 'srcdoc' || attributeName === 'src') &&
+          canSeeIntoSrcdoc(target as HTMLIFrameElement)
+        ) {
+          // we record its document instead, with blocking and masking applied
+          // the browser ignores src next to srcdoc, but replay would load it
+          return;
+        }
+        if (
+          tagNameLower === 'iframe' &&
+          attributeName === 'srcdoc' &&
+          value === null &&
+          target.hasAttribute('src') &&
+          (target as HTMLIFrameElement).contentDocument
+        ) {
+          // the browser loads src now, which we left out until here
+          attributeName = 'src';
+          value = (target as HTMLIFrameElement).src;
+        }
+
         let item = this.attributeMap.get(m.target);
         if (
           tagNameLower === 'iframe' &&
@@ -570,19 +586,9 @@ export default class MutationBuffer {
             value,
           );
           if (attributeName === 'style') {
-            if (!this.unattachedDoc) {
-              try {
-                // avoid upsetting original document from a Content Security point of view
-                this.unattachedDoc =
-                  document.implementation.createHTMLDocument();
-              } catch (e) {
-                // fallback to more direct method
-                this.unattachedDoc = this.doc;
-              }
-            }
-            const old = this.unattachedDoc.createElement('span');
+            const old = this.doc.createElement('span');
             if (m.oldValue) {
-              old.setAttribute('style', m.oldValue);
+              old.style.cssText = m.oldValue;
             }
             for (const pname of Array.from(target.style)) {
               const newValue = target.style.getPropertyValue(pname);
@@ -632,6 +638,9 @@ export default class MutationBuffer {
 
         m.addedNodes.forEach((n) => this.genAdds(n, m.target));
         m.removedNodes.forEach((n) => {
+          if (!inDom(n)) {
+            this.shadowDomManager.removeShadowRootsIn(n);
+          }
           const nodeId = this.mirror.getId(n);
           const parentId = isShadowRoot(m.target)
             ? this.mirror.getId(dom.host(m.target))
