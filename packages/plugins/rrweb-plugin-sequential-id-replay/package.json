@@ -1,6 +1,6 @@
 {
   "name": "@rrweb/rrweb-plugin-sequential-id-replay",
-  "version": "2.1.0",
+  "version": "2.4.2",
   "description": "",
   "type": "module",
   "main": "./dist/rrweb-plugin-sequential-id-replay.umd.cjs",
@@ -27,13 +27,16 @@
   ],
   "scripts": {
     "dev": "vite build --watch",
+    "test": "vitest run",
+    "test:watch": "vitest watch",
     "build": "yarn turbo run prepublish",
     "check-types": "tsc -noEmit",
     "prepublish": "tsc -noEmit && vite build"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rrweb-io/rrweb.git"
+    "url": "git+https://github.com/rrweb-io/rrweb.git",
+    "directory": "packages/plugins/rrweb-plugin-sequential-id-replay"
   },
   "keywords": [
     "devtools",
@@ -48,12 +51,13 @@
   },
   "homepage": "https://github.com/rrweb-io/rrweb#readme",
   "dependencies": {
-    "@rrweb/rrweb-plugin-sequential-id-record": "^2.1.0",
-    "@rrweb/types": "^2.1.0"
+    "@rrweb/rrweb-plugin-sequential-id-record": "^2.4.2",
+    "@rrweb/types": "^2.4.2"
   },
   "devDependencies": {
     "typescript": "^5.4.5",
-    "vite": "^6.0.1",
-    "vite-plugin-dts": "^3.9.1"
+    "vite": "^8.3.6",
+    "vite-plugin-dts": "^3.9.1",
+    "vitest": "^1.6.1"
   }
 }

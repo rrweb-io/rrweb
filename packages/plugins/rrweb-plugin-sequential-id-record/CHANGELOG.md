@@ -1,5 +1,39 @@
 # @rrweb/rrweb-plugin-sequential-id-record
 
+## 2.4.2
+
+## 2.4.1
+
+## 2.4.0
+
+### Minor Changes
+
+- [#1861](https://github.com/rrweb-io/rrweb/pull/1861) [`046e9fe`](https://github.com/rrweb-io/rrweb/commit/046e9fe9c51adbca234a06682b318bf4ad7de50b) Thanks [@Juice10](https://github.com/Juice10)! - Add `start`, `storageKey` and `skip` options to the sequential id record plugin. The defaults keep the existing behaviour: ids count from 1 in memory, and every event gets one.
+
+## 2.3.1
+
+## 2.3.0
+
+## 2.2.2
+
+## 2.2.1
+
+## 2.2.0
+
+## 2.1.7
+
+## 2.1.6
+
+## 2.1.5
+
+## 2.1.4
+
+## 2.1.3
+
+## 2.1.2
+
+## 2.1.1
+
 ## 2.1.0
 
 ## 2.0.1

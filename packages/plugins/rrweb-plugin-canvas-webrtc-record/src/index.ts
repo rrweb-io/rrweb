@@ -69,15 +69,20 @@ export class RRWebPluginCanvasWebRTCRecord {
   private windowPeerMap = new WeakMap<WindowProxy, WebRTCPeer>();
   private peerWindowMap = new WeakMap<WebRTCPeer, WindowProxy>();
   private signalSendCallback: (msg: WebRTCSignal) => void;
+  private readonly recordCrossOriginIframes: boolean;
 
   constructor({
     signalSendCallback,
     peer,
+    recordCrossOriginIframes = false,
   }: {
     signalSendCallback: RRWebPluginCanvasWebRTCRecord['signalSendCallback'];
     peer?: WebRTCPeer;
+    /** Accept cross-origin canvas commands. Only enable for trusted embedding pages. */
+    recordCrossOriginIframes?: boolean;
   }) {
     this.signalSendCallback = signalSendCallback;
+    this.recordCrossOriginIframes = recordCrossOriginIframes;
     window.addEventListener('message', (event: MessageEvent) =>
       this.windowPostMessageHandler(event),
     );
@@ -316,6 +321,14 @@ export class RRWebPluginCanvasWebRTCRecord {
     event: MessageEvent<CrossOriginIframeMessageEventContent> | MessageEvent,
   ) {
     if (!this.isCrossOriginIframeMessageEventContent(event)) return;
+    // Opaque origins serialize to "null" but are not same-origin with each other.
+    if (
+      !this.recordCrossOriginIframes &&
+      (!event.origin ||
+        event.origin === 'null' ||
+        event.origin !== window.origin)
+    )
+      return;
 
     const { type } = event.data.data;
     if (type === 'who-has-canvas') {
