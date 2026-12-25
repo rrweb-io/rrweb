@@ -102,7 +102,7 @@ unsupported controls and inaccessible targets remain unverified.
 
 ## Capture receipt
 
-Use `captureTest` from `@rrweb/cli` around an existing correctness test.
+Use `captureTest` from `@rrweb/cli/verification` around an existing correctness test.
 Forward all start options so the browser client records `jsEntrypoint: 'cli'`.
 The adapter starts one dedicated recorder with `includePii: false` and
 `maskAllInputs: true`, obtains its client-owned recording UUID, emits the terminal
@@ -110,7 +110,7 @@ custom event only after the test resolves, and calls `stop(false)`. Failure call
 best-effort `stop(true)` and throws, producing no passing receipt.
 
 ```ts
-import { captureTest } from '@rrweb/cli';
+import { captureTest } from '@rrweb/cli/verification';
 import { randomUUID } from 'node:crypto';
 
 // page is a dedicated Playwright page with an annotation-capable official
