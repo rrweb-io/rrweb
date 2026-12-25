@@ -322,7 +322,7 @@ describe('@rrweb/browser-client load diagnostics', () => {
 
   it('keeps skill and agent metadata alongside the explicit entrypoint', async () => {
     const client = await importFreshClient();
-    const meta = { skill: 'rrweb-frontend-replay-proof', agent: 'codex' };
+    const meta = { skill: 'rrweb-proof', agent: 'codex' };
     client.start({
       publicApiKey: 'public_key_rr_test',
       includePii: false,

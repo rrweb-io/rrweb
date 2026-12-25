@@ -32,7 +32,7 @@ type RrwebBrowserClient = {
   start(options: {
     publicApiKey: string;
     jsEntrypoint: 'skill';
-    meta: { skill: 'rrweb-frontend-replay-proof'; agent: string };
+    meta: { skill: 'rrweb-proof'; agent: string };
     includePii: boolean;
     maskAllInputs: boolean;
   }): void;
@@ -75,7 +75,7 @@ try {
       client.start({
         publicApiKey: apiKey,
         jsEntrypoint: 'skill',
-        meta: { skill: 'rrweb-frontend-replay-proof', agent },
+        meta: { skill: 'rrweb-proof', agent },
         includePii: false,
         maskAllInputs: true,
       });
