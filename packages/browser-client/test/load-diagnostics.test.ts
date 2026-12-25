@@ -54,6 +54,7 @@ vi.mock('@rrweb/record', () => {
   record.addCustomEvent = mockState.addCustomEvent;
   record.addAnnotation = mockState.addAnnotation;
   record.freezePage = vi.fn();
+  record.unfreezePage = vi.fn();
   return { record };
 });
 

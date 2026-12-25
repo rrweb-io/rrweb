@@ -7,6 +7,7 @@ const mockState = vi.hoisted(() => ({
 vi.mock('@rrweb/record', () => {
   mockState.record.addCustomEvent = vi.fn();
   mockState.record.freezePage = vi.fn();
+  mockState.record.unfreezePage = vi.fn();
   return { record: mockState.record };
 });
 
