@@ -1,0 +1,10 @@
+<html>
+  <body>
+    <div id="list"></div>
+    <script>
+      const list = document.getElementById('list');
+      list.innerHTML = '<div></div>'.repeat(50000);
+      window.workload = () => list.replaceChildren();
+    </script>
+  </body>
+</html>
