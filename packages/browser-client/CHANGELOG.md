@@ -1,5 +1,164 @@
 # @rrweb/browser-client
 
+## 2.4.2
+
+### Patch Changes
+
+- Updated dependencies [[`95a30c1`](https://github.com/rrweb-io/rrweb/commit/95a30c1d74bfe50082cfae9fa1c1e15a9948a49f), [`1c018e6`](https://github.com/rrweb-io/rrweb/commit/1c018e652a41fdb8232e7d8c2e8e35d2981e9422)]:
+  - @rrweb/record@2.4.2
+  - rrweb@2.4.2
+  - @rrweb/types@2.4.2
+  - @rrweb/utils@2.4.2
+  - @rrweb/rrweb-plugin-sequential-id-record@2.4.2
+
+## 2.4.1
+
+### Patch Changes
+
+- Updated dependencies [[`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706), [`b54d246`](https://github.com/rrweb-io/rrweb/commit/b54d2467068cb99bdc25d53e79f0d035e2cadb00), [`ec5822d`](https://github.com/rrweb-io/rrweb/commit/ec5822dada059cef9826c0665e2d0bb46d30de59)]:
+  - rrweb@2.4.1
+  - @rrweb/record@2.4.1
+  - @rrweb/types@2.4.1
+  - @rrweb/utils@2.4.1
+  - @rrweb/rrweb-plugin-sequential-id-record@2.4.1
+
+## 2.4.0
+
+### Patch Changes
+
+- [#1861](https://github.com/rrweb-io/rrweb/pull/1861) [`046e9fe`](https://github.com/rrweb-io/rrweb/commit/046e9fe9c51adbca234a06682b318bf4ad7de50b) Thanks [@Juice10](https://github.com/Juice10)! - Number each uploaded event with a per-recording `sequenceId`, so the server can order events that share a timestamp or arrive late.
+
+- Updated dependencies [[`b03cd72`](https://github.com/rrweb-io/rrweb/commit/b03cd728d6cd7b46a28ad7ab2ddaf9812598dbab), [`0aed888`](https://github.com/rrweb-io/rrweb/commit/0aed888e9dbcfdce445f3e308ab439cf8824774d), [`d9a4af9`](https://github.com/rrweb-io/rrweb/commit/d9a4af90496ac6f3f80f39068ac7bb41d2581873), [`2c98c6a`](https://github.com/rrweb-io/rrweb/commit/2c98c6ac6257027729b80ed7e268bf29d1ded183), [`046e9fe`](https://github.com/rrweb-io/rrweb/commit/046e9fe9c51adbca234a06682b318bf4ad7de50b), [`cec2643`](https://github.com/rrweb-io/rrweb/commit/cec2643a89b7a319f3c0456f084199e06492ca3b), [`ccaf702`](https://github.com/rrweb-io/rrweb/commit/ccaf7025eb2bfda9dfac6a64e0e429bdc629ddae), [`5acaf52`](https://github.com/rrweb-io/rrweb/commit/5acaf528d454d91019c96fc95284b74463010939), [`15f2a02`](https://github.com/rrweb-io/rrweb/commit/15f2a02c452ad121570e6624d70e983bc21a6155)]:
+  - rrweb@2.4.0
+  - @rrweb/record@2.4.0
+  - @rrweb/rrweb-plugin-sequential-id-record@2.4.0
+  - @rrweb/utils@2.4.0
+  - @rrweb/types@2.4.0
+
+## 2.3.1
+
+### Patch Changes
+
+- [#2016](https://github.com/rrweb-io/rrweb/pull/2016) [`b91b66c`](https://github.com/rrweb-io/rrweb/commit/b91b66cc2704047417eeabced1cc84072ed294b2) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Resume sending over the WebSocket after it reconnects, keep the fallback POST timer running for the life of the connection, keep events when a fallback POST fails at the network level, keep in-flight fallback POSTs from leaking events between recordings across stop()/start(), flush queued events (and the close event) under the current recording id on stop() instead of discarding them, and keep the fallback POSTing later events when an earlier POST never answers
+
+- Updated dependencies []:
+  - rrweb@2.3.1
+  - @rrweb/record@2.3.1
+  - @rrweb/types@2.3.1
+  - @rrweb/utils@2.3.1
+
+## 2.3.0
+
+### Patch Changes
+
+- Updated dependencies [[`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b), [`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b), [`9b9b9dd`](https://github.com/rrweb-io/rrweb/commit/9b9b9dd868ed369c2718d6cf581fa1abf7f0d63f)]:
+  - rrweb@2.3.0
+  - @rrweb/record@2.3.0
+  - @rrweb/types@2.3.0
+  - @rrweb/utils@2.3.0
+
+## 2.2.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - rrweb@2.2.2
+  - @rrweb/record@2.2.2
+  - @rrweb/types@2.2.2
+  - @rrweb/utils@2.2.2
+
+## 2.2.1
+
+### Patch Changes
+
+- Updated dependencies [[`f2cfd83`](https://github.com/rrweb-io/rrweb/commit/f2cfd8326756f6e2790d9739c4dd3e853702ef68), [`339683f`](https://github.com/rrweb-io/rrweb/commit/339683f34bf2dd5df2e7cc18fe59fb924b65661b), [`031ef19`](https://github.com/rrweb-io/rrweb/commit/031ef19a124704eb474066c6c064fdeb67deb90c), [`2bc4f89`](https://github.com/rrweb-io/rrweb/commit/2bc4f89beb7f99a987817703031e3a15c75d0c10)]:
+  - @rrweb/record@2.2.1
+  - rrweb@2.2.1
+  - @rrweb/utils@2.2.1
+  - @rrweb/types@2.2.1
+
+## 2.2.0
+
+### Minor Changes
+
+- [#1928](https://github.com/rrweb-io/rrweb/pull/1928) [`9b9a1ff`](https://github.com/rrweb-io/rrweb/commit/9b9a1ff30dd281d00317b0fbece3dbd90a9e0a80) Thanks [@Juice10](https://github.com/Juice10)! - Expose `addAnnotation()` through named and default exports. Calls record annotations immediately during an active session or queue them with their call-time timestamp until the recorder is ready, including calls immediately after `start()` while the document is still loading.
+
+### Patch Changes
+
+- [#1928](https://github.com/rrweb-io/rrweb/pull/1928) [`9b9a1ff`](https://github.com/rrweb-io/rrweb/commit/9b9a1ff30dd281d00317b0fbece3dbd90a9e0a80) Thanks [@Juice10](https://github.com/Juice10)! - Deliver queued custom events and annotations through the configured `emit` callback when the recorder is ready, preserving their original call-time timestamps. Previously, queued events bypassed the callback and were sent only to the server.
+
+  Queue custom events added while the document is still loading instead of calling the recorder before it is ready and throwing an error.
+
+- Updated dependencies [[`9b9a1ff`](https://github.com/rrweb-io/rrweb/commit/9b9a1ff30dd281d00317b0fbece3dbd90a9e0a80), [`235ae85`](https://github.com/rrweb-io/rrweb/commit/235ae85e501bae64db7a46b2a773b8390737822c), [`009b2dd`](https://github.com/rrweb-io/rrweb/commit/009b2dd4971ea575bd481f1f591822d319ab078b), [`009b2dd`](https://github.com/rrweb-io/rrweb/commit/009b2dd4971ea575bd481f1f591822d319ab078b)]:
+  - rrweb@2.2.0
+  - @rrweb/types@2.2.0
+  - @rrweb/record@2.2.0
+  - @rrweb/utils@2.2.0
+
+## 2.1.7
+
+### Patch Changes
+
+- Updated dependencies [[`c6724f5`](https://github.com/rrweb-io/rrweb/commit/c6724f5f65beff1a8d5f925d4c8b8d7be4943804), [`c6724f5`](https://github.com/rrweb-io/rrweb/commit/c6724f5f65beff1a8d5f925d4c8b8d7be4943804)]:
+  - rrweb@2.1.7
+  - @rrweb/record@2.1.7
+  - @rrweb/types@2.1.7
+  - @rrweb/utils@2.1.7
+
+## 2.1.6
+
+### Patch Changes
+
+- [#1946](https://github.com/rrweb-io/rrweb/pull/1946) [`2aad394`](https://github.com/rrweb-io/rrweb/commit/2aad394fe4de86438ed6e59592f0aeab3646f762) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Preserve event order when an HTTP fallback upload fails. The failed batch is now re-queued at the front of the buffer, ahead of events that were recorded while the request was in flight, instead of being appended to the back and arriving out of order.
+
+- [#1943](https://github.com/rrweb-io/rrweb/pull/1943) [`a5dbd21`](https://github.com/rrweb-io/rrweb/commit/a5dbd218b750b02ed3c96573d5abe79d6ef4636c) Thanks [@Juice10](https://github.com/Juice10)! - Fix HTTP fallback uploads resending earlier successful batches when flushing a large event buffer. Failed uploads now requeue only their own batch.
+
+- Updated dependencies []:
+  - rrweb@2.1.6
+  - @rrweb/record@2.1.6
+  - @rrweb/types@2.1.6
+  - @rrweb/utils@2.1.6
+
+## 2.1.5
+
+### Patch Changes
+
+- Updated dependencies [[`5869344`](https://github.com/rrweb-io/rrweb/commit/5869344a16ec04873c2a0bef3ced0be9c906fcbb), [`5869344`](https://github.com/rrweb-io/rrweb/commit/5869344a16ec04873c2a0bef3ced0be9c906fcbb)]:
+  - rrweb@2.1.5
+  - @rrweb/record@2.1.5
+  - @rrweb/types@2.1.5
+  - @rrweb/utils@2.1.5
+
+## 2.1.4
+
+### Patch Changes
+
+- Updated dependencies []:
+  - rrweb@2.1.4
+  - @rrweb/record@2.1.4
+  - @rrweb/types@2.1.4
+  - @rrweb/utils@2.1.4
+
+## 2.1.3
+
+### Patch Changes
+
+- Updated dependencies [[`7b10fba`](https://github.com/rrweb-io/rrweb/commit/7b10fba6f9736acd89b60d26974eeeb7d7874597)]:
+  - rrweb@2.1.3
+  - @rrweb/record@2.1.3
+  - @rrweb/types@2.1.3
+  - @rrweb/utils@2.1.3
+
+## 2.1.2
+
+### Patch Changes
+
+- Updated dependencies [[`956fc48`](https://github.com/rrweb-io/rrweb/commit/956fc48e4c7624d343dd456b4498563b1f6f90bb), [`129a805`](https://github.com/rrweb-io/rrweb/commit/129a8052364f062f134bbe717c7ee3be6105e808)]:
+  - rrweb@2.1.2
+  - @rrweb/record@2.1.2
+  - @rrweb/types@2.1.2
+  - @rrweb/utils@2.1.2
+
 ## 2.1.1
 
 ### Patch Changes

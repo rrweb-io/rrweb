@@ -1,5 +1,151 @@
 # @rrweb/replay
 
+## 2.4.2
+
+### Patch Changes
+
+- Updated dependencies [[`1c018e6`](https://github.com/rrweb-io/rrweb/commit/1c018e652a41fdb8232e7d8c2e8e35d2981e9422)]:
+  - rrweb@2.4.2
+  - @rrweb/types@2.4.2
+
+## 2.4.1
+
+### Patch Changes
+
+- [#2084](https://github.com/rrweb-io/rrweb/pull/2084) [`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706) Thanks [@narobertson42](https://github.com/narobertson42)! - Speed up `adaptCssForReplay` on large stylesheets: the hover-class postcss plugin tracked visited rules in an array, so each rule's `indexOf` check made the pass quadratic in the number of rules. It now uses a `WeakSet`; output is unchanged.
+
+- [#1907](https://github.com/rrweb-io/rrweb/pull/1907) [`b54d246`](https://github.com/rrweb-io/rrweb/commit/b54d2467068cb99bdc25d53e79f0d035e2cadb00) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Make replay slightly more robust against bad mutations - replace a prior try/catch from [#620](https://github.com/rrweb-io/rrweb/issues/620) which didn't work against rrdom, and also cover appendChild failures
+
+- Updated dependencies [[`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706), [`b54d246`](https://github.com/rrweb-io/rrweb/commit/b54d2467068cb99bdc25d53e79f0d035e2cadb00), [`ec5822d`](https://github.com/rrweb-io/rrweb/commit/ec5822dada059cef9826c0665e2d0bb46d30de59)]:
+  - rrweb@2.4.1
+  - @rrweb/types@2.4.1
+
+## 2.4.0
+
+### Patch Changes
+
+- [#2002](https://github.com/rrweb-io/rrweb/pull/2002) [`b03cd72`](https://github.com/rrweb-io/rrweb/commit/b03cd728d6cd7b46a28ad7ab2ddaf9812598dbab) Thanks [@noatudor](https://github.com/noatudor)! - fix(replay): do not modify the removals list in mutation events when applying the event. Fixes a bug when separate skipping/seeking actions may need to apply just this mutation, or multiple mutations at once. Both are now idempotent.
+
+- [#1987](https://github.com/rrweb-io/rrweb/pull/1987) [`0aed888`](https://github.com/rrweb-io/rrweb/commit/0aed888e9dbcfdce445f3e308ab439cf8824774d) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Fix a recorder memory leak in `StyleSheetMirror`. Its strong `id → CSSStyleSheet` map pinned every adopted (constructable) stylesheet for the whole recording session, even after the host left the DOM. That reverse lookup is only used by the replayer, so it now lives as a plain `Map` local to the replayer, and the record-side mirror keeps only the `CSSStyleSheet → id` `WeakMap`, which releases stylesheets automatically.
+
+- [#2046](https://github.com/rrweb-io/rrweb/pull/2046) [`2c98c6a`](https://github.com/rrweb-io/rrweb/commit/2c98c6ac6257027729b80ed7e268bf29d1ded183) Thanks [@roggernaut](https://github.com/roggernaut)! - Set `text-size-adjust: 100%` on replayed pages so mobile browsers preserve the recorded text layout. Later unlayered `html` rules can override this default.
+
+- [#2004](https://github.com/rrweb-io/rrweb/pull/2004) [`5acaf52`](https://github.com/rrweb-io/rrweb/commit/5acaf528d454d91019c96fc95284b74463010939) Thanks [@adityareddy-dev](https://github.com/adityareddy-dev)! - Keep autocomplete disabled on replayed inputs and textareas after attribute changes or removal.
+
+- Updated dependencies [[`b03cd72`](https://github.com/rrweb-io/rrweb/commit/b03cd728d6cd7b46a28ad7ab2ddaf9812598dbab), [`0aed888`](https://github.com/rrweb-io/rrweb/commit/0aed888e9dbcfdce445f3e308ab439cf8824774d), [`d9a4af9`](https://github.com/rrweb-io/rrweb/commit/d9a4af90496ac6f3f80f39068ac7bb41d2581873), [`2c98c6a`](https://github.com/rrweb-io/rrweb/commit/2c98c6ac6257027729b80ed7e268bf29d1ded183), [`ccaf702`](https://github.com/rrweb-io/rrweb/commit/ccaf7025eb2bfda9dfac6a64e0e429bdc629ddae), [`5acaf52`](https://github.com/rrweb-io/rrweb/commit/5acaf528d454d91019c96fc95284b74463010939), [`15f2a02`](https://github.com/rrweb-io/rrweb/commit/15f2a02c452ad121570e6624d70e983bc21a6155)]:
+  - rrweb@2.4.0
+  - @rrweb/types@2.4.0
+
+## 2.3.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - rrweb@2.3.1
+  - @rrweb/types@2.3.1
+
+## 2.3.0
+
+### Minor Changes
+
+- [#2031](https://github.com/rrweb-io/rrweb/pull/2031) [`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Introduce a STALL state in the Replayer to support pausing replay programmatically (e.g. for confirmation or buffering)
+
+### Patch Changes
+
+- [#2031](https://github.com/rrweb-io/rrweb/pull/2031) [`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Fixes to Replayer.addEvent to better define how it applies events in a non-live context
+
+- [#2010](https://github.com/rrweb-io/rrweb/pull/2010) [`9b9b9dd`](https://github.com/rrweb-io/rrweb/commit/9b9b9dd868ed369c2718d6cf581fa1abf7f0d63f) Thanks [@LuggaPugga](https://github.com/LuggaPugga)! - Remove the replayer's bundled smoothscroll polyfill to reduce bundle size
+
+- [#1995](https://github.com/rrweb-io/rrweb/pull/1995) [`3339038`](https://github.com/rrweb-io/rrweb/commit/3339038d31bc15491e9def76fd4f4818b2eae6aa) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - fix that after a skip forward which passed over scrolling, followed by a skip back to an earlier full snapshot, a stale scroll offset would be applied to the iframe window
+
+- Updated dependencies [[`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b), [`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b), [`9b9b9dd`](https://github.com/rrweb-io/rrweb/commit/9b9b9dd868ed369c2718d6cf581fa1abf7f0d63f)]:
+  - rrweb@2.3.0
+  - @rrweb/types@2.3.0
+
+## 2.2.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - rrweb@2.2.2
+  - @rrweb/types@2.2.2
+
+## 2.2.1
+
+### Patch Changes
+
+- [#1998](https://github.com/rrweb-io/rrweb/pull/1998) [`b706a91`](https://github.com/rrweb-io/rrweb/commit/b706a91fa52966e4cd43a8f2469a35d752da6e24) Thanks [@roggernaut](https://github.com/roggernaut)! - Bump bundled postcss to 8.5.32 (CVE-2026-41305)
+
+- [#1673](https://github.com/rrweb-io/rrweb/pull/1673) [`339683f`](https://github.com/rrweb-io/rrweb/commit/339683f34bf2dd5df2e7cc18fe59fb924b65661b) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Don't record play/pause/seek etc. against elements that aren't Media Elements and make the player safe (try/catch) against attempts to do so on old recordings.
+
+- Updated dependencies [[`339683f`](https://github.com/rrweb-io/rrweb/commit/339683f34bf2dd5df2e7cc18fe59fb924b65661b)]:
+  - rrweb@2.2.1
+  - @rrweb/types@2.2.1
+
+## 2.2.0
+
+### Minor Changes
+
+- [#1928](https://github.com/rrweb-io/rrweb/pull/1928) [`9b9a1ff`](https://github.com/rrweb-io/rrweb/commit/9b9a1ff30dd281d00317b0fbece3dbd90a9e0a80) Thanks [@Juice10](https://github.com/Juice10)! - Add a top-level annotation event with `record.addAnnotation()` and `replayer.on('annotation', handler)`. Annotation data uses `type: 'caption'` or `type: 'timelineMarker'`. Import `annotationData` from `@rrweb/types` to type annotation data. The player can display these annotations as captions and interactive timeline markers.
+
+### Patch Changes
+
+- Updated dependencies [[`9b9a1ff`](https://github.com/rrweb-io/rrweb/commit/9b9a1ff30dd281d00317b0fbece3dbd90a9e0a80), [`235ae85`](https://github.com/rrweb-io/rrweb/commit/235ae85e501bae64db7a46b2a773b8390737822c), [`009b2dd`](https://github.com/rrweb-io/rrweb/commit/009b2dd4971ea575bd481f1f591822d319ab078b)]:
+  - rrweb@2.2.0
+  - @rrweb/types@2.2.0
+
+## 2.1.7
+
+### Patch Changes
+
+- [#1948](https://github.com/rrweb-io/rrweb/pull/1948) [`c6724f5`](https://github.com/rrweb-io/rrweb/commit/c6724f5f65beff1a8d5f925d4c8b8d7be4943804) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Fix replay side of [#1920](https://github.com/rrweb-io/rrweb/issues/1920). Fixes recordings with bad css text split data produced since [#1640](https://github.com/rrweb-io/rrweb/issues/1640)
+
+- Updated dependencies [[`c6724f5`](https://github.com/rrweb-io/rrweb/commit/c6724f5f65beff1a8d5f925d4c8b8d7be4943804), [`c6724f5`](https://github.com/rrweb-io/rrweb/commit/c6724f5f65beff1a8d5f925d4c8b8d7be4943804)]:
+  - rrweb@2.1.7
+  - @rrweb/types@2.1.7
+
+## 2.1.6
+
+### Patch Changes
+
+- Updated dependencies []:
+  - rrweb@2.1.6
+  - @rrweb/types@2.1.6
+
+## 2.1.5
+
+### Patch Changes
+
+- Updated dependencies [[`5869344`](https://github.com/rrweb-io/rrweb/commit/5869344a16ec04873c2a0bef3ced0be9c906fcbb), [`5869344`](https://github.com/rrweb-io/rrweb/commit/5869344a16ec04873c2a0bef3ced0be9c906fcbb)]:
+  - rrweb@2.1.5
+  - @rrweb/types@2.1.5
+
+## 2.1.4
+
+### Patch Changes
+
+- Updated dependencies []:
+  - rrweb@2.1.4
+  - @rrweb/types@2.1.4
+
+## 2.1.3
+
+### Patch Changes
+
+- Updated dependencies [[`7b10fba`](https://github.com/rrweb-io/rrweb/commit/7b10fba6f9736acd89b60d26974eeeb7d7874597)]:
+  - rrweb@2.1.3
+  - @rrweb/types@2.1.3
+
+## 2.1.2
+
+### Patch Changes
+
+- [#1769](https://github.com/rrweb-io/rrweb/pull/1769) [`956fc48`](https://github.com/rrweb-io/rrweb/commit/956fc48e4c7624d343dd456b4498563b1f6f90bb) Thanks [@heathdutton](https://github.com/heathdutton)! - Emit custom events even when skipping over them, eg. when seeking to a specific time
+
+- Updated dependencies [[`956fc48`](https://github.com/rrweb-io/rrweb/commit/956fc48e4c7624d343dd456b4498563b1f6f90bb), [`129a805`](https://github.com/rrweb-io/rrweb/commit/129a8052364f062f134bbe717c7ee3be6105e808)]:
+  - rrweb@2.1.2
+  - @rrweb/types@2.1.2
+
 ## 2.1.1
 
 ### Patch Changes

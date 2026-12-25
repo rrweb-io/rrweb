@@ -19,7 +19,8 @@ const replayer = new Replayer(events, {
   plugins: [
     getReplaySequentialIdPlugin({
       // make sure this is the same as the record side
-      key: '_id', // default value
+      key: '_sid', // default value
+      start: 1, // default value: the highest id the first event may have, so counting from 0 or from 1 both pass
       warnOnMissingId: true, // default value
     }),
   ],
@@ -136,7 +137,7 @@ replayer.play(); // ERROR: [sequential-id-plugin]: expect to get an id with valu
   <tr>
     <td align="center">
       <a href="http://www.smartx.com/" target="_blank">
-        <img width="195px" src="https://raw.githubusercontent.com/rrweb-io/web/master/static/logos/smartx.png" alt="SmartX">
+        <img width="195px" src="https://raw.githubusercontent.com/rrweb-io/web/HEAD/static/logos/smartx.png" alt="SmartX">
       </a>
     </td>
     <td align="center">
