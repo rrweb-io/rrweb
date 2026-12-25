@@ -1316,6 +1316,8 @@ function snapshot(
           textarea: true,
           select: true,
           password: true,
+          hidden: true,
+          file: true,
         }
       : maskAllInputs === false
       ? {
