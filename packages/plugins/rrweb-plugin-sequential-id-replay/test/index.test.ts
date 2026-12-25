@@ -7,6 +7,7 @@ function errorsFor(
   options?: Parameters<typeof getReplaySequentialIdPlugin>[0],
 ) {
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  error.mockClear();
   const plugin = getReplaySequentialIdPlugin(options);
   const key = options?.key ?? '_sid';
   for (const id of ids) {
