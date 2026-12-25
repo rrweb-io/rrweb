@@ -305,7 +305,12 @@ describe('capture evidence', () => {
   it('emits completion only after the existing test passes and retains the recording ID', async () => {
     const calls: string[] = [];
     const client = {
-      start: async () => {
+      start: async (options: unknown) => {
+        expect(options).toEqual({
+          includePii: false,
+          maskAllInputs: true,
+          jsEntrypoint: 'cli',
+        });
         calls.push('start');
       },
       getRecordingId: async () => recordingId,

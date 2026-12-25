@@ -102,14 +102,15 @@ unsupported controls and inaccessible targets remain unverified.
 
 ## Capture receipt
 
-Use `captureTest` from `@rrweb/cli` around an existing correctness test.
-Its adapter starts one dedicated recorder with `includePii: false` and
+Use `captureTest` from `@rrweb/cli/verification` around an existing correctness test.
+Forward all start options so the browser client records `jsEntrypoint: 'cli'`.
+The adapter starts one dedicated recorder with `includePii: false` and
 `maskAllInputs: true`, obtains its client-owned recording UUID, emits the terminal
 custom event only after the test resolves, and calls `stop(false)`. Failure calls
 best-effort `stop(true)` and throws, producing no passing receipt.
 
 ```ts
-import { captureTest } from '@rrweb/cli';
+import { captureTest } from '@rrweb/cli/verification';
 import { randomUUID } from 'node:crypto';
 
 // page is a dedicated Playwright page with an annotation-capable official
@@ -123,14 +124,14 @@ const receipt = await captureTest({
     recorderVersion: exactRecorderVersion,
   },
   client: {
-    start: (privacy) =>
+    start: (options) =>
       page.evaluate(
-        ({ privacy, publicApiKey }) => {
+        ({ options, publicApiKey }) => {
           if (typeof window.rrwebBrowserClient.addAnnotation !== 'function')
             throw new Error('Annotation-capable recorder required');
-          window.rrwebBrowserClient.start({ ...privacy, publicApiKey });
+          window.rrwebBrowserClient.start({ ...options, publicApiKey });
         },
-        { privacy, publicApiKey },
+        { options, publicApiKey },
       ),
     getRecordingId: () =>
       page.evaluate(() => window.rrwebBrowserClient.getRecordingId()),
