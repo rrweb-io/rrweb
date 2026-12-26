@@ -51,7 +51,7 @@
   "devDependencies": {
     "rrweb": "^2.4.2",
     "typescript": "^5.4.5",
-    "vite": "^8.3.6",
+    "vite": "^8.4.6",
     "vite-plugin-dts": "^3.9.1"
   },
   "peerDependencies": {
