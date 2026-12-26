@@ -9,7 +9,9 @@ export class Timer {
   public timeOffset = 0;
   public speed: number;
 
-  private actions: actionWithDelay[];
+  // Only the suffix starting at head contains pending actions.
+  private actions: (actionWithDelay | undefined)[];
+  private head = 0;
   private raf: number | true | null = null;
   private lastTimestamp: number;
   private onExhausted?: () => void;
@@ -26,6 +28,12 @@ export class Timer {
     this.onExhausted = config.onExhausted;
   }
 
+  private pendingAction(index: number): actionWithDelay {
+    // Only slots before head are cleared.
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    return this.actions[index]!;
+  }
+
   /**
    * Add an action, possibly after the timer starts.
    */
@@ -33,7 +41,7 @@ export class Timer {
     const rafWasActive = this.raf === true;
     if (
       !this.actions.length ||
-      this.actions[this.actions.length - 1].delay <= action.delay
+      this.pendingAction(this.actions.length - 1).delay <= action.delay
     ) {
       // 'fast track'
       this.actions.push(action);
@@ -65,11 +73,22 @@ export class Timer {
     const time = performance.now();
     this.timeOffset += (time - this.lastTimestamp) * this.speed;
     this.lastTimestamp = time;
-    while (this.actions.length) {
-      const action = this.actions[0];
+    while (this.head < this.actions.length) {
+      const action = this.pendingAction(this.head);
 
       if (this.timeOffset >= action.delay) {
-        this.actions.shift();
+        // Release the callback and restore the queue invariants before
+        // doAction can add more work or clear the timer.
+        this.actions[this.head++] = undefined;
+        if (this.head === this.actions.length) {
+          this.actions.length = 0;
+          this.head = 0;
+        } else if (this.head >= 1024 && this.head * 2 >= this.actions.length) {
+          // Move at most as many actions as we've consumed since compaction.
+          this.actions.copyWithin(0, this.head);
+          this.actions.length -= this.head;
+          this.head = 0;
+        }
         action.doAction();
       } else {
         break;
@@ -97,6 +116,7 @@ export class Timer {
       this.raf = null;
     }
     this.actions.length = 0;
+    this.head = 0;
   }
 
   public setSpeed(speed: number) {
@@ -112,13 +132,14 @@ export class Timer {
   }
 
   private findActionIndex(action: actionWithDelay): number {
-    let start = 0;
+    let start = this.head;
     let end = this.actions.length - 1;
     while (start <= end) {
       const mid = Math.floor((start + end) / 2);
-      if (this.actions[mid].delay < action.delay) {
+      const delay = this.pendingAction(mid).delay;
+      if (delay < action.delay) {
         start = mid + 1;
-      } else if (this.actions[mid].delay > action.delay) {
+      } else if (delay > action.delay) {
         end = mid - 1;
       } else {
         // already an action with same delay (timestamp)
