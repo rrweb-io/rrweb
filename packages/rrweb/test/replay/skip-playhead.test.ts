@@ -93,6 +93,18 @@ it('casts every interaction due in a frame before skipping', () => {
   expect(player.speedService.state.value).toBe('skipping');
 });
 
+it('keeps the inactivity threshold at speeds below 1x', () => {
+  // Gaps at the default 10 s threshold and 1 ms above it.
+  player = new Replayer([click(10000), click(20000), click(30001)], {
+    skipInactive: true,
+    speed: 0.25,
+  });
+  player.play(1000);
+  expect(player.speedService.state.value).toBe('normal');
+  player.play(11000);
+  expect(player.speedService.state.value).toBe('skipping');
+});
+
 it('skips the gap after interactions that share a timestamp', () => {
   player = new Replayer(
     [custom(9000), click(10000), click(10000), click(130000)],
@@ -237,18 +249,6 @@ it('measures the gap from a late interaction applied behind the playhead', () =>
   // From 29 s to 35 s is too short to skip; from 10 s it would not be.
   player.setConfig({ skipInactive: true });
   expect(player.speedService.state.value).toBe('normal');
-});
-
-it('keeps the inactivity threshold at speeds below 1x', () => {
-  // Gaps at the default 10 s threshold and 1 ms above it.
-  player = new Replayer([click(10000), click(20000), click(30001)], {
-    skipInactive: true,
-    speed: 0.25,
-  });
-  player.play(1000);
-  expect(player.speedService.state.value).toBe('normal');
-  player.play(11000);
-  expect(player.speedService.state.value).toBe('skipping');
 });
 
 it('keeps skipping when the current speed is set again', () => {
