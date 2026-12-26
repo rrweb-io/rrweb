@@ -377,13 +377,17 @@ export function createSpeedService(context: SpeedContext) {
         },
         skipping: {
           on: {
+            FAST_FORWARD: {
+              target: 'skipping',
+              actions: ['setSpeed'],
+            },
             BACK_TO_NORMAL: {
               target: 'normal',
               actions: ['restoreSpeed'],
             },
             SET_SPEED: {
-              target: 'normal',
-              actions: ['setSpeed'],
+              target: 'skipping',
+              actions: ['recordNewNormalSpeed'],
             },
           },
         },
@@ -398,6 +402,10 @@ export function createSpeedService(context: SpeedContext) {
         },
         recordSpeed: assign({
           normalSpeed: (ctx) => ctx.timer.speed,
+        }),
+        recordNewNormalSpeed: assign({
+          normalSpeed: (ctx, event) =>
+            'payload' in event ? event.payload.speed : ctx.normalSpeed,
         }),
         restoreSpeed: (ctx) => {
           ctx.timer.setSpeed(ctx.normalSpeed);
