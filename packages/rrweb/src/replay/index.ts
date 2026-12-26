@@ -1073,7 +1073,10 @@ export class Replayer {
     const length = next.time - gap.inactiveFrom;
     // The speed chosen by the user. The speed service only records its
     // normalSpeed once a skip starts, so it is not set for the first check.
-    if (length <= this.config.inactivePeriodThreshold * this.config.speed) {
+    // Below 1x, keep the configured threshold so short pauses still play.
+    const threshold =
+      this.config.inactivePeriodThreshold * Math.max(1, this.config.speed);
+    if (length <= threshold) {
       this.backToNormalSpeed();
       return;
     }
