@@ -21,7 +21,9 @@ function errorsFor(
       {} as never,
     );
   }
-  return error.mock.calls.length;
+  const count = error.mock.calls.length;
+  error.mockRestore();
+  return count;
 }
 
 describe('sequential id replay plugin', () => {
