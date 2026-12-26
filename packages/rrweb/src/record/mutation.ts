@@ -41,6 +41,8 @@ const moveKey = (id: number, parentId: number) => `${id}@${parentId}`;
 export default class MutationBuffer {
   private changedSelects?: Set<HTMLSelectElement>;
   private changedOptions?: Set<HTMLOptionElement>;
+  // Checking a select reads all of its options, so do it once per batch.
+  private maskedSelects = new Map<HTMLSelectElement, boolean>();
   private frozen = false;
   private locked = false;
 
@@ -152,7 +154,9 @@ export default class MutationBuffer {
   }
 
   public processMutations = (mutations: mutationRecord[]) => {
+    this.maskedSelects.clear();
     mutations.forEach(this.processMutation); // adds mutations to the buffer
+    this.maskedSelects.clear();
     this.emit(); // clears buffer if not locked/frozen
   };
 
@@ -521,7 +525,16 @@ export default class MutationBuffer {
         if (attributeName === 'multiple' && tagNameLower === 'select') {
           (this.changedSelects ??= new Set()).add(target as HTMLSelectElement);
         } else if (attributeName === 'selected' && tagNameLower === 'option') {
-          if (this.maskInputOptions.select) return;
+          if (this.maskInputOptions.select) {
+            const select = target.closest('select');
+            if (!select) return;
+            let masked = this.maskedSelects.get(select);
+            if (masked === undefined) {
+              masked = this.inputRecorder.isSelectMasked(select);
+              this.maskedSelects.set(select, masked);
+            }
+            if (masked) return;
+          }
           // Replay may apply the attribute even if a prior setter made the
           // live option ignore it. Always record its actual selectedness.
           this.inputRecorder.invalidateInput(target);

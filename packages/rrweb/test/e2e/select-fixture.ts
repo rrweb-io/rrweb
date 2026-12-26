@@ -17,11 +17,17 @@ export type SelectFixture = Awaited<ReturnType<typeof recordSelect>>;
 export async function recordSelect(
   page: Page,
   html: string,
-  { mask = false, shadow = false, prime = true } = {},
+  {
+    mask = false,
+    unmask = '',
+    shadow = false,
+    prime = true,
+    checkoutEveryNth = undefined as number | undefined,
+  } = {},
 ) {
   await page.addScriptTag({ path: bundle });
   return page.evaluateHandle(
-    ({ html, mask, shadow, prime }) => {
+    ({ html, mask, unmask, shadow, prime, checkoutEveryNth }) => {
       const { rrweb } = window as TestWindow;
       const root = shadow
         ? document.body
@@ -33,6 +39,11 @@ export async function recordSelect(
       rrweb.record({
         emit: (event) => events.push(event),
         maskInputOptions: { select: mask },
+        checkoutEveryNth,
+        ...(unmask && {
+          maskInputFn: (text: string, element: HTMLElement) =>
+            element.matches(unmask) ? text : '*'.repeat(text.length),
+        }),
       });
       // Start virtual DOM replay before the first input during a seek.
       const select = root.querySelector('select')!;
@@ -41,11 +52,13 @@ export async function recordSelect(
         select,
         events,
         tick: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+        // rrweb defers property setters, and timers can run out of order.
+        settle: () => new Promise<void>((resolve) => setTimeout(resolve, 30)),
         checkpoint: () => rrweb.addCustomEvent('checkpoint', {}),
         idOf: (node: Node) => rrweb.record.mirror.getId(node),
       };
     },
-    { html, mask, shadow, prime },
+    { html, mask, unmask, shadow, prime, checkoutEveryNth },
   );
 }
 
@@ -54,8 +67,8 @@ export async function replaySelect(
   fixture: SelectFixture,
   field: 'value' | 'label' = 'value',
 ) {
-  const events = await fixture.evaluate(async ({ tick, events }) => {
-    await tick();
+  const events = await fixture.evaluate(async ({ settle, events }) => {
+    await settle();
     return events;
   });
   // Replay in a fresh document so the recorder and its DOM are gone.

@@ -75,7 +75,6 @@ describe('multiple select recording and replay', () => {
     });
     const result = await replay('label');
     expect(result.inputs).toEqual([
-      [a, true, 'same'],
       [b, true, 'same'],
       [a, false, 'same'],
     ]);
@@ -95,6 +94,118 @@ describe('multiple select recording and replay', () => {
     const result = await replay();
     expect(result.inputs).toEqual([[id, true, '******* *****']]);
     expect(result.playback.values).toEqual(['******* *****']);
+  });
+
+  it.each(['rr-mask', 'rr-block'])(
+    'keeps %s text nested in an option out of its implicit value',
+    async (className) => {
+      await start(
+        '<select multiple><option></option><option>B</option></select>',
+      );
+      // The parser drops elements in options, but scripts can add them.
+      const events = await fixture.evaluate(
+        async ({ select, events, tick }, className) => {
+          const span = document.createElement('span');
+          span.className = className;
+          span.textContent = 'SECRET';
+          select.options[0].append('Name: ', span);
+          await tick();
+          select.options[0].selected = true;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          select.options[0].selected = false;
+          return JSON.stringify(events);
+        },
+        className,
+      );
+      expect(events).not.toContain('SECRET');
+      const texts = (await replay()).inputs.map(([, , text]) => text);
+      const expected = className === 'rr-mask' ? 'Name: ******' : 'Name:';
+      expect(texts).toEqual([expected, expected]);
+    },
+  );
+
+  it('records selects whose values maskInputFn leaves as is', async () => {
+    await start(
+      `<select class="public" multiple>
+        <option value="a" selected>A</option><option value="b">B</option>
+        <option value="c">C</option>
+      </select>`,
+      { mask: true, unmask: '.public' },
+    );
+    await page.select('select', 'a', 'b');
+    await fixture.evaluate(async ({ select, tick }) => {
+      await tick();
+      select.options[2].setAttribute('selected', '');
+    });
+    expect((await replay()).playback.values).toEqual(['a', 'b', 'c']);
+  });
+
+  it('omits a select if maskInputFn changes any of its values', async () => {
+    await start(
+      `<select multiple>
+        <option value="">Unknown</option><option value="b">B</option>
+      </select>`,
+      { mask: true, unmask: '.public' },
+    );
+    await page.select('select', '');
+    await fixture.evaluate(({ select }) =>
+      select.options[0].setAttribute('selected', ''),
+    );
+    const result = await replay();
+    expect(result.inputs).toEqual([]);
+    expect(result.playback.values).toEqual([]);
+  });
+
+  it('only records the options that differ from the snapshot', async () => {
+    const options = Array.from(
+      { length: 500 },
+      (_, i) => `<option${i === 3 ? ' selected' : ''}>${i}</option>`,
+    );
+    await start(`<select multiple>${options.join('')}</select>`);
+    await page.select('select', '3', '400');
+    const result = await replay();
+    expect(result.inputs.map(([, ...input]) => input)).toEqual([[true, '400']]);
+    expect(result.playback.values).toEqual(['3', '400']);
+  });
+
+  it('takes at most one checkout for a change to many options', async () => {
+    const options = '<option>A</option>'.repeat(200);
+    await start(`<select multiple>${options}</select>`, {
+      checkoutEveryNth: 10,
+    });
+    const snapshots = await fixture.evaluate(
+      async ({ select, events, tick }) => {
+        const count = () => events.filter(({ type }) => type === 2).length;
+        const counts = [count()];
+        for (const option of Array.from(select.options)) {
+          // The attribute setter is not observed until the next microtask.
+          option.defaultSelected = true;
+        }
+        await tick();
+        select.multiple = false;
+        await tick();
+        counts.push(count());
+        select.multiple = true;
+        await tick();
+        counts.push(count());
+        return counts;
+      },
+    );
+    expect(snapshots[2] - snapshots[1]).toBeLessThanOrEqual(1);
+  });
+
+  it('records a selection again after a reset and a full snapshot', async () => {
+    await start(
+      '<form><select multiple><option>A</option><option>B</option></select></form>',
+    );
+    await page.select('select', 'B');
+    await fixture.evaluate(async ({ select, tick }) => {
+      select.form!.reset();
+      (window as any).rrweb.record.takeFullSnapshot();
+      await tick();
+    });
+    await page.select('select', 'B');
+    expect((await replay()).playback.values).toEqual(['B']);
   });
 
   it('omits masked option inputs even when multiple is removed', async () => {

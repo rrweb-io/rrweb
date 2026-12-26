@@ -105,6 +105,7 @@ export type observerParam = {
   inputRecorder: {
     recordInput: (target: HTMLElement | null, event?: Event) => void;
     invalidateInput: (element: Element) => void;
+    isSelectMasked: (select: HTMLSelectElement) => boolean;
     recordModeChange: (
       select: HTMLSelectElement,
       addedIds: Set<number>,

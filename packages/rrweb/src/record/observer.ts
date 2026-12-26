@@ -30,6 +30,7 @@ import {
   MouseInteractions,
   PointerTypes,
   MediaInteractions,
+  NodeType,
 } from '@rrweb/types';
 import type {
   mutationCallBack,
@@ -53,6 +54,7 @@ import type {
   SelectionRange,
   selectionCallback,
   customElementCallback,
+  serializedNodeWithId,
 } from '@rrweb/types';
 import MutationBuffer from './mutation';
 import { callbackWrapper } from './error-handler';
@@ -420,6 +422,64 @@ export function createInputRecorder({
     Element,
     inputValue & { replayOptionId?: number }
   >();
+  // What a replayer has for each option of a multiple select. An entry only
+  // applies to the serialization it was made for, as a newer one replaces it.
+  const optionStates = new WeakMap<
+    Element,
+    { meta: serializedNodeWithId | null; selected?: boolean }
+  >();
+
+  function replayedSelected(option: HTMLOptionElement) {
+    const meta = mirror.getMeta(option);
+    const state = optionStates.get(option);
+    if (state && state.meta === meta) return state.selected;
+    return meta?.type === NodeType.Element && meta.attributes.selected === true;
+  }
+
+  function setReplayedSelected(option: Element, selected?: boolean) {
+    optionStates.set(option, { meta: mirror.getMeta(option), selected });
+  }
+
+  // Even without a value, the option ID reveals the selection. It's only public
+  // if maskInputFn leaves every value as is, as others can look the same masked.
+  function isSelectMasked(select: HTMLSelectElement) {
+    return (
+      Boolean(maskInputOptions.select) &&
+      !(
+        maskInputFn &&
+        Array.from(select.options).every(
+          ({ value }) => maskInputFn(value, select) === value,
+        )
+      )
+    );
+  }
+
+  // The text a snapshot has for this node, with the same blocking and masking.
+  function recordedText(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.textContent || '';
+      if (!needMaskingText(node, maskTextClass, maskTextSelector, true))
+        return text;
+      return maskTextFn
+        ? maskTextFn(text, dom.parentElement(node))
+        : text.replace(/\S/g, '*');
+    }
+    if (
+      node.nodeType !== Node.ELEMENT_NODE ||
+      node.nodeName === 'SCRIPT' ||
+      isBlocked(node, blockClass, blockSelector, false)
+    )
+      return '';
+    return Array.from(dom.childNodes(node), recordedText).join('');
+  }
+
+  // Older replayers assign this to option.value.
+  function recordedValue(option: HTMLOptionElement) {
+    if (option.hasAttribute('value')) return option.value;
+    return recordedText(option)
+      .replace(/[\t\n\f\r ]+/g, ' ')
+      .replace(/^ | $/g, '');
+  }
 
   // .value selects the first match, which may differ from selectedIndex.
   function firstMatch(select: HTMLSelectElement, value: string) {
@@ -444,7 +504,17 @@ export function createInputRecorder({
           ))
       ) {
         lastInputValueMap.delete(select);
+        // Other options can be selected already, with their input still pending.
+        for (let i = 0; i < select.options.length; i++) {
+          setReplayedSelected(select.options[i], select.options[i] === match);
+        }
         return;
+      }
+    }
+    // Replay follows browser defaults and .value while it's a single select.
+    if (select.multiple || previous) {
+      for (let i = 0; i < select.options.length; i++) {
+        setReplayedSelected(select.options[i], undefined);
       }
     }
     recordOptions(select);
@@ -456,36 +526,26 @@ export function createInputRecorder({
     option?: HTMLOptionElement,
   ) {
     lastInputValueMap.delete(select);
-    // Even without a value, the option ID reveals the selection.
-    if (maskInputOptions.select || shouldIgnore(select)) return;
+    if (shouldIgnore(select) || isSelectMasked(select)) return;
     const { multiple } = select;
     const options = option ? [option] : select.options;
     for (let i = 0; i < options.length; i++) {
       const item = options[i];
       const selected = item.selected;
-      const previous = lastInputValueMap.get(item)?.isChecked;
-      // On collapse always emit the surviving option and forget the old
-      // multiple state. A single-select edit can silently change any option.
-      if (!multiple) lastInputValueMap.delete(item);
+      // Read on each iteration, as emitting can trigger a full snapshot which
+      // already includes the remaining changes.
+      const previous = replayedSelected(item);
+      // On collapse always emit the surviving option.
       if (previous === selected && (multiple || !selected)) continue;
       const id = mirror.getId(item);
       if (id === -1 || !mirror.has(id) || shouldIgnore(item)) continue;
-      // Older replayers assign text to option.value. Implicit values come
-      // from the label and must respect the same masking as snapshot text.
-      let text = item.value;
-      if (
-        !item.hasAttribute('value') &&
-        needMaskingText(item, maskTextClass, maskTextSelector, true)
-      ) {
-        text = maskTextFn ? maskTextFn(text, item) : text.replace(/\S/g, '*');
-      }
-      const value = {
-        text,
+      setReplayedSelected(item, selected);
+      emit({
+        text: recordedValue(item),
         isChecked: selected,
         ...(userTriggeredOnInput && { userTriggered }),
-      };
-      if (multiple) lastInputValueMap.set(item, value);
-      emit({ ...value, id });
+        id,
+      });
     }
   }
 
@@ -584,7 +644,11 @@ export function createInputRecorder({
   return {
     recordInput,
     recordModeChange,
-    invalidateInput: (element: Element) => lastInputValueMap.delete(element),
+    isSelectMasked,
+    invalidateInput: (element: Element) => {
+      if (element.nodeName === 'OPTION') setReplayedSelected(element);
+      else lastInputValueMap.delete(element);
+    },
     flushMutations,
   };
 }
