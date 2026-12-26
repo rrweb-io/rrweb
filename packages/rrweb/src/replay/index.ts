@@ -915,8 +915,9 @@ export class Replayer {
     if (!this.config.skipInactive) {
       return;
     }
+    // Below 1x, keep the configured threshold so short pauses still play.
     const skipThreshold =
-      this.config.inactivePeriodThreshold * this.config.speed;
+      this.config.inactivePeriodThreshold * Math.max(1, this.config.speed);
     if (
       gapEndTimestamp === null ||
       gapEndTimestamp - fromTimestamp <= skipThreshold

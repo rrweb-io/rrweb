@@ -239,6 +239,18 @@ it('measures the gap from a late interaction applied behind the playhead', () =>
   expect(player.speedService.state.value).toBe('normal');
 });
 
+it('keeps the inactivity threshold at speeds below 1x', () => {
+  // Gaps at the default 10 s threshold and 1 ms above it.
+  player = new Replayer([click(10000), click(20000), click(30001)], {
+    skipInactive: true,
+    speed: 0.25,
+  });
+  player.play(1000);
+  expect(player.speedService.state.value).toBe('normal');
+  player.play(11000);
+  expect(player.speedService.state.value).toBe('skipping');
+});
+
 it('keeps skipping when the current speed is set again', () => {
   player = new Replayer([click(10000), click(130000)], { skipInactive: true });
   const onSkipStart = vi.fn();
