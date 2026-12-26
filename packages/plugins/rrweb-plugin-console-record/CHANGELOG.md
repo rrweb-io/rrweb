@@ -1,5 +1,7 @@
 # @rrweb/rrweb-plugin-console-record
 
+## 2.4.2
+
 ## 2.4.1
 
 ## 2.4.0

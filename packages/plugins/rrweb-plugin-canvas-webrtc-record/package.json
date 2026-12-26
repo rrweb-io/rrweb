@@ -1,6 +1,6 @@
 {
   "name": "@rrweb/rrweb-plugin-canvas-webrtc-record",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "",
   "type": "module",
   "main": "./dist/rrweb-plugin-canvas-webrtc-record.umd.cjs",
@@ -51,10 +51,10 @@
   },
   "homepage": "https://github.com/rrweb-io/rrweb#readme",
   "devDependencies": {
-    "rrweb": "^2.4.1",
+    "rrweb": "^2.4.2",
     "typescript": "^5.4.5",
-    "vite": "^8.3.6",
-    "vitest": "^1.4.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.0",
     "vite-plugin-dts": "^3.9.1"
   },
   "peerDependencies": {

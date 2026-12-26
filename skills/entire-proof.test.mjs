@@ -37,6 +37,36 @@ test('preserves Markdown, replaces both earlier replay formats and is idempotent
   );
 });
 
+test('adds, replaces and recognizes short share links', () => {
+  const short = {
+    ...artifact,
+    url: 'https://s.rrweb.com/7kP9xM2vQ4nR8wL1tB5cHj',
+  };
+  const shortExpected = expected.replace(artifact.url, short.url);
+  assert.equal(withProof(original, short, summary), shortExpected);
+  assert.equal(withProof(shortExpected, short, summary), shortExpected);
+  assert.equal(withProof(expected, short, summary), shortExpected);
+  assert.equal(withProof(shortExpected, artifact, summary), expected);
+  assert.throws(
+    () =>
+      withProof(
+        shortExpected.replace('Watch replay', 'Original demonstration'),
+        short,
+        summary,
+      ),
+    /Unrecognized/,
+  );
+  assert.throws(
+    () =>
+      withProof(
+        '',
+        { ...short, url: short.url.replace('s.rrweb.com', 'example.com') },
+        summary,
+      ),
+    /unexpired/,
+  );
+});
+
 test('leaves code samples alone and stops on unknown replay formats', () => {
   const sample = ['```md', expected, '```', ''].join('\n');
   assert.equal(
