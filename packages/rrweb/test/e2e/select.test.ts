@@ -1,9 +1,12 @@
+import * as path from 'path';
 import { launchPuppeteer, type ISuite } from '../utils';
 import {
   recordSelect,
   replaySelect,
   type SelectFixture,
 } from './select-fixture';
+
+const bundle = path.resolve(__dirname, '../../dist/rrweb.umd.cjs');
 
 describe('multiple select recording and replay', () => {
   let browser: ISuite['browser'];
@@ -121,6 +124,82 @@ describe('multiple select recording and replay', () => {
       const texts = (await replay()).inputs.map(([, , text]) => text);
       const expected = className === 'rr-mask' ? 'Name: ******' : 'Name:';
       expect(texts).toEqual([expected, expected]);
+    },
+  );
+
+  it.each(['shadow root', 'nested shadow root', 'iframe'])(
+    'masks option text in the %s of a masked element',
+    async (kind) => {
+      await page.setContent('<div class="rr-mask">Fallback</div>');
+      await page.addScriptTag({ path: bundle });
+      const events = await page.evaluate(async (kind) => {
+        const { rrweb } = window as unknown as {
+          rrweb: typeof import('../../src');
+        };
+        const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+        const host = document.querySelector('.rr-mask')!;
+        let root: ShadowRoot | HTMLElement;
+        if (kind === 'iframe') {
+          const iframe = document.createElement('iframe');
+          host.append(iframe);
+          root = iframe.contentDocument!.body;
+        } else {
+          root = host.attachShadow({ mode: 'open' });
+          if (kind === 'nested shadow root') {
+            const inner = document.createElement('div');
+            root.append(inner);
+            root = inner.attachShadow({ mode: 'open' });
+          }
+        }
+        root.innerHTML =
+          '<select multiple><option>SECRET</option><option>B</option></select>';
+        const events: unknown[] = [];
+        rrweb.record({ emit: (event) => events.push(event) });
+        await wait();
+        const select = root.querySelector('select')!;
+        select.options[0].selected = true;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await wait();
+        return JSON.stringify(events);
+      }, kind);
+      expect(events).toContain('"text":"******"');
+      expect(events).not.toContain('SECRET');
+    },
+  );
+
+  it.each(['selected', 'defaultSelected'] as const)(
+    'checks masking a fixed number of times when setting %s on many options',
+    async (property) => {
+      const count = 300;
+      await page.setContent(
+        `<select multiple>${'<option>A</option>'.repeat(count)}</select>`,
+      );
+      await page.addScriptTag({ path: bundle });
+      const result = await page.evaluate(async (property) => {
+        const { rrweb } = window as unknown as {
+          rrweb: typeof import('../../src');
+        };
+        let calls = 0;
+        let inputs = 0;
+        rrweb.record({
+          emit: ({ type, data }) => {
+            if (type === 3 && data.source === 5) inputs++;
+          },
+          maskInputOptions: { select: true },
+          maskInputFn: (text) => {
+            calls++;
+            return text;
+          },
+        });
+        calls = 0;
+        const { options } = document.querySelector('select')!;
+        for (const option of Array.from(options)) option[property] = true;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return { calls, inputs };
+      }, property);
+      expect(result.inputs).toBe(count);
+      // Once per option for each check, not once per pair of options.
+      expect(result.calls).toBeLessThanOrEqual(count * 3);
     },
   );
 

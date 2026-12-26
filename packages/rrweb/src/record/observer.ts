@@ -14,6 +14,7 @@ import {
   getWindowScroll,
   getWindowHeight,
   getWindowWidth,
+  getShadowHost,
   isBlocked,
   legacy_isTouchEvent,
   StyleSheetMirror,
@@ -454,12 +455,32 @@ export function createInputRecorder({
     );
   }
 
+  function isTextMasked(node: Node) {
+    if (needMaskingText(node, maskTextClass, maskTextSelector, true))
+      return true;
+    // Snapshots also mask everything inside masked shadow hosts and iframes,
+    // but ancestor checks stop at the shadow root or document.
+    try {
+      let parent: Element | null | undefined;
+      while (
+        (parent =
+          getShadowHost(parent || node) ||
+          dom.ownerDocument(parent || node)?.defaultView?.frameElement)
+      ) {
+        if (isBlocked(parent, maskTextClass, maskTextSelector, true))
+          return true;
+      }
+    } catch {
+      // needMaskingText also ignores invalid selectors.
+    }
+    return false;
+  }
+
   // The text a snapshot has for this node, with the same blocking and masking.
   function recordedText(node: Node): string {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = node.textContent || '';
-      if (!needMaskingText(node, maskTextClass, maskTextSelector, true))
-        return text;
+      if (!isTextMasked(node)) return text;
       return maskTextFn
         ? maskTextFn(text, dom.parentElement(node))
         : text.replace(/\S/g, '*');
@@ -526,9 +547,11 @@ export function createInputRecorder({
     option?: HTMLOptionElement,
   ) {
     lastInputValueMap.delete(select);
+    // Checking for masking reads every option. So when an option changed, record
+    // the whole select, and skip the other options of a bulk change here.
+    if (option && replayedSelected(option) === option.selected) return;
     if (shouldIgnore(select) || isSelectMasked(select)) return;
-    const { multiple } = select;
-    const options = option ? [option] : select.options;
+    const { multiple, options } = select;
     for (let i = 0; i < options.length; i++) {
       const item = options[i];
       const selected = item.selected;
