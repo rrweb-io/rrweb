@@ -95,6 +95,80 @@ describe('WebKit: monkey-patched MutationObserver', () => {
     },
   );
 
+  it.each(['parentNode', 'removeChild'] as const)(
+    'removes the iframe when %s is patched',
+    async (patchedApi) => {
+      const page = await browser.newPage();
+      try {
+        await page.addScriptTag({
+          path: path.resolve(__dirname, '../../../utils/dist/utils.umd.cjs'),
+        });
+        const result = await page.evaluate((patchedApi) => {
+          const { rrwebUtils: utils } = window as unknown as Window & {
+            rrwebUtils: typeof import('../../../utils/src');
+          };
+          if (patchedApi === 'parentNode')
+            Object.defineProperty(Node.prototype, 'parentNode', {
+              configurable: true,
+              get: () => null,
+            });
+          else {
+            Node.prototype.contains = () => false;
+            Node.prototype.removeChild = () => {
+              throw new Error('Patched removeChild');
+            };
+          }
+          return {
+            recovered: utils.getUntaintedPrototype('Node') !== Node.prototype,
+            iframes: document.querySelectorAll('iframe').length,
+          };
+        }, patchedApi);
+        expect(result).toEqual({ recovered: true, iframes: 0 });
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  // WebKit keeps the target's name in a bound function's source, so this
+  // replacement has exactly the same source as the native Proxy.
+  it('recovers from a bound replacement of a function named Proxy', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.evaluate(() => {
+        window.Proxy = function Proxy() {
+          throw new Error('Bound replacement invoked');
+        }.bind(null) as unknown as ProxyConstructor;
+      });
+      // The rrweb bundle creates a Proxy while loading.
+      await page.addScriptTag({
+        path: path.resolve(__dirname, '../../dist/rrweb.umd.cjs'),
+      });
+      await page.addScriptTag({
+        path: path.resolve(__dirname, '../../../utils/dist/utils.umd.cjs'),
+      });
+      const result = await page.evaluate(() => {
+        const { rrweb, rrwebUtils: utils } = window as unknown as Window & {
+          rrweb?: typeof import('../../src');
+          rrwebUtils: typeof import('../../../utils/src');
+        };
+        const ProxyCtor = utils.getUntaintedProxy();
+        return {
+          loaded: typeof rrweb?.record,
+          recovered: ProxyCtor !== window.Proxy,
+          iframes: document.querySelectorAll('iframe').length,
+        };
+      });
+      expect(result).toEqual({
+        loaded: 'function',
+        recovered: true,
+        iframes: 0,
+      });
+    } finally {
+      await page.close();
+    }
+  });
+
   it('should record DOM mutations when MutationObserver is monkey-patched', async () => {
     const page = await browser.newPage();
     page.on('console', (msg) => console.log('[webkit]', msg.text()));

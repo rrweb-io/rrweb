@@ -136,8 +136,8 @@ describe('untainted constructors', () => {
           Node.prototype.contains = () => {
             throw new Error('Patched contains');
           };
-          document.body.removeChild = () => {
-            throw new Error('Patched removeChild');
+          Element.prototype.remove = () => {
+            throw new Error('Patched remove');
           };
           if (key === 'Proxy') {
             const ProxyCtor = utils.getUntaintedProxy();

@@ -161,7 +161,8 @@ function getUntaintedIframeValue<K extends keyof BasePrototypeCache | 'Proxy'>(
     return undefined;
   } finally {
     try {
-      if (!keepAttached) iframeEl?.parentNode?.removeChild(iframeEl);
+      // remove() doesn't depend on parentNode or removeChild, which may be patched.
+      if (!keepAttached) iframeEl?.remove();
     } catch {
       // Patched DOM cleanup must not override the lookup result or fallback.
     }
@@ -334,6 +335,8 @@ export function getUntaintedProxy(): ProxyConstructor {
     if (
       typeof defaultProxy === 'function' &&
       // Bound functions also contain [native code], so require native Proxy's source.
+      // In WebKit a bound function named Proxy has that same source, but no revocable.
+      typeof defaultProxy.revocable === 'function' &&
       /^function\s+Proxy\s*\(\s*\)\s*\{\s*\[native code\]\s*\}$/.test(
         Function.prototype.toString.call(defaultProxy),
       )
