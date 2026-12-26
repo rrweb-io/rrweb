@@ -109,7 +109,8 @@ for replay callbacks, keyboard interactions, seeking, and TypeScript usage.
 ## Skipping inactivity
 
 With `skipInactive`, the replay fast-forwards through gaps longer than
-`inactivePeriodThreshold`. Two options are off unless you set them:
+`inactivePeriodThreshold`. Speeds above 1× multiply the threshold. Two options
+are off unless you set them:
 
 - `adaptiveSkip: true` sets the skip speed from the length of each gap,
   aiming at one to three seconds per gap. `maxSpeed` (default 360) still
