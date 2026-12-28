@@ -28,7 +28,7 @@ rrweb refers to 'record and replay the web', which is a tool for recording and r
 
 [**📺 Presentation:** Hacking the browser to digital twin your users 📺](https://youtu.be/cWxpp9HwLYw)
 
-[Record replay proof for pull requests with a coding agent](https://github.com/rrweb-io/rrweb/tree/main/skills)
+[Record replay proof for pull requests with a coding agent](https://github.com/rrweb-io/rrweb/tree/main/skills/rrweb-proof)
 
 ## Project Structure
 

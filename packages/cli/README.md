@@ -27,7 +27,7 @@ browser. The CLI prints `Signed in to rrweb Cloud.` when you approve. Run
 your user ID and organization ID.
 
 For agent-driven capture and PR proof, see the
-[rrweb replay skill](https://github.com/rrweb-io/rrweb/tree/main/skills).
+[rrweb replay skill](https://github.com/rrweb-io/rrweb/tree/main/skills/rrweb-proof).
 
 ## Log in from an agent or remote terminal
 
