@@ -367,6 +367,18 @@ export function isNodeMetaEqual(a: serializedNode, b: serializedNode): boolean {
 }
 
 /**
+ * Whether an iframe has `srcdoc` that we can see into, and so record as a document.
+ * An empty iframe can still be visible when `sandbox` was only just added.
+ */
+export function canSeeIntoSrcdoc(iframe: HTMLIFrameElement): boolean {
+  return (
+    iframe.hasAttribute('srcdoc') &&
+    !!iframe.contentDocument &&
+    !iframe.matches('[sandbox]:not([sandbox~="allow-same-origin" i])')
+  );
+}
+
+/**
  * Get the type of an input element.
  * This takes care of the case where a password input is changed to a text input.
  * In this case, we continue to consider this of type password, in order to avoid leaking sensitive data
@@ -415,7 +427,10 @@ function extractOrigin(url: string): string {
   return origin;
 }
 
-const URL_IN_CSS_REF = /url\((?:(')([^']*)'|(")(.*?)"|([^)]*))\)/gm;
+// matches the URL in 3 possible ways: single, double & no quotes
+// also allow selected whitespace around quotes with care to prevent exponential backtrack
+const URL_IN_CSS_REF =
+  /url\([ \t\n\r\f]*(?:(')([^']*)'|(")(.*?)"|((?:\\.|[^\\()"'\t\n\r\f ])+))[ \t\n\r\f]*\)/g;
 const URL_PROTOCOL_MATCH = /^(?:[a-z+]+:)?\/\//i;
 const URL_WWW_MATCH = /^www\..*/i;
 const DATA_URI = /^(data:)([^,]*),(.*)/i;

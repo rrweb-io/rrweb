@@ -1415,7 +1415,7 @@ record({
 - [类型定义](../../packages/rrweb/src/types.ts) - 完整的 TypeScript 类型定义
 - [rrweb-snapshot 类型](../../packages/rrweb-snapshot/src/types.ts) - 快照相关的类型定义
 - [@rrweb/types](../../packages/types/src/index.ts) - 核心类型定义
-- [主指南](../guide.md) - rrweb 通用文档
+- [主指南](../../guide.zh_CN.md) - rrweb 通用文档
 
 ---
 

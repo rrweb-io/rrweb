@@ -1,5 +1,29 @@
 # rrweb-player
 
+## 2.4.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @rrweb/replay@2.4.2
+  - @rrweb/packer@2.4.2
+
+## 2.4.1
+
+### Patch Changes
+
+- Updated dependencies [[`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706), [`b54d246`](https://github.com/rrweb-io/rrweb/commit/b54d2467068cb99bdc25d53e79f0d035e2cadb00)]:
+  - @rrweb/replay@2.4.1
+  - @rrweb/packer@2.4.1
+
+## 2.4.0
+
+### Patch Changes
+
+- Updated dependencies [[`b03cd72`](https://github.com/rrweb-io/rrweb/commit/b03cd728d6cd7b46a28ad7ab2ddaf9812598dbab), [`0aed888`](https://github.com/rrweb-io/rrweb/commit/0aed888e9dbcfdce445f3e308ab439cf8824774d), [`2c98c6a`](https://github.com/rrweb-io/rrweb/commit/2c98c6ac6257027729b80ed7e268bf29d1ded183), [`5acaf52`](https://github.com/rrweb-io/rrweb/commit/5acaf528d454d91019c96fc95284b74463010939)]:
+  - @rrweb/replay@2.4.0
+  - @rrweb/packer@2.4.0
+
 ## 2.3.1
 
 ### Patch Changes
