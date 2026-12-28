@@ -165,7 +165,7 @@ function record<T = eventWithTime>(
 
   polyfill();
 
-  let lastFullSnapshotEvent: eventWithTime;
+  let lastFullSnapshotTime = Infinity;
   let incrementalSnapshotCount = 0;
 
   const eventProcessor = (e: eventWithTime): T => {
@@ -218,7 +218,7 @@ function record<T = eventWithTime>(
     }
 
     if (e.type === EventType.FullSnapshot) {
-      lastFullSnapshotEvent = e;
+      lastFullSnapshotTime = e.timestamp;
       incrementalSnapshotCount = 0;
     } else if (e.type === EventType.IncrementalSnapshot) {
       // attach iframe should be considered as full snapshot
@@ -234,7 +234,7 @@ function record<T = eventWithTime>(
         checkoutEveryNth && incrementalSnapshotCount >= checkoutEveryNth;
       const exceedTime =
         checkoutEveryNms &&
-        e.timestamp - lastFullSnapshotEvent.timestamp > checkoutEveryNms;
+        e.timestamp - lastFullSnapshotTime > checkoutEveryNms;
       if (exceedCount || exceedTime) {
         takeFullSnapshot(true);
       }

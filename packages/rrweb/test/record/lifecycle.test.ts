@@ -79,6 +79,23 @@ describe('recorder lifecycle', () => {
   });
 
   describe('full snapshots', () => {
+    it('are taken when an event comes before the first one', () => {
+      const host = createShadowHost();
+      Object.assign(host.shadowRoot!, {
+        adoptedStyleSheets: [{ cssRules: [] }],
+      });
+      document.body.appendChild(host);
+      // Some pages run timers right away.
+      vi.stubGlobal('setTimeout', (callback: () => void) => callback());
+      start({ checkoutEveryNms: 1000 });
+
+      expect(events.map((e) => e.type)).toEqual([
+        EventType.Meta,
+        EventType.IncrementalSnapshot,
+        EventType.FullSnapshot,
+      ]);
+    });
+
     it('do not accumulate mutation buffers of shadow roots', () => {
       document.body.appendChild(createShadowHost());
       document.body.appendChild(createShadowHost());
