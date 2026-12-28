@@ -74,11 +74,11 @@ This feature aims to provide developers with more information about the bug scen
 
 [link](./console.md)
 
-### Keydown Recorder
+### User Action Recorder
 
-A plugin to record the keys that leave no input event, such as Enter, Tab, Escape and shortcuts.
+A plugin to record what an end-to-end test needs: key presses, how clicks were made and form submissions.
 
-[link](./keydown.md)
+[link](./user-action.md)
 
 ### Plugin API
 

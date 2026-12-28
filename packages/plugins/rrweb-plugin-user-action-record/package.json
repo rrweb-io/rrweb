@@ -1,22 +1,22 @@
 {
-  "name": "@rrweb/rrweb-plugin-keydown-record",
-  "version": "2.2.1",
-  "description": "rrweb record plugin that captures keydown events for non-printable keys and keyboard shortcuts",
+  "name": "@rrweb/rrweb-plugin-user-action-record",
+  "version": "2.4.2",
+  "description": "rrweb record plugin that captures key presses, how clicks were made and form submissions",
   "type": "module",
-  "main": "./dist/rrweb-plugin-keydown-record.umd.cjs",
-  "module": "./dist/rrweb-plugin-keydown-record.js",
-  "unpkg": "./dist/rrweb-plugin-keydown-record.umd.cjs",
-  "jsdelivr": "./umd/rrweb-plugin-keydown-record.js",
+  "main": "./dist/rrweb-plugin-user-action-record.umd.cjs",
+  "module": "./dist/rrweb-plugin-user-action-record.js",
+  "unpkg": "./dist/rrweb-plugin-user-action-record.umd.cjs",
+  "jsdelivr": "./umd/rrweb-plugin-user-action-record.js",
   "typings": "dist/index.d.ts",
   "exports": {
     ".": {
       "import": {
         "types": "./dist/index.d.ts",
-        "default": "./dist/rrweb-plugin-keydown-record.js"
+        "default": "./dist/rrweb-plugin-user-action-record.js"
       },
       "require": {
         "types": "./dist/index.d.cts",
-        "default": "./dist/rrweb-plugin-keydown-record.umd.cjs"
+        "default": "./dist/rrweb-plugin-user-action-record.umd.cjs"
       }
     }
   },
@@ -36,11 +36,12 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/rrweb-io/rrweb.git",
-    "directory": "packages/plugins/rrweb-plugin-keydown-record"
+    "directory": "packages/plugins/rrweb-plugin-user-action-record"
   },
   "keywords": [
     "keyboard",
-    "keydown",
+    "click",
+    "form",
     "e2e",
     "rrweb"
   ],
@@ -51,16 +52,16 @@
   },
   "homepage": "https://github.com/rrweb-io/rrweb#readme",
   "devDependencies": {
-    "@rrweb/types": "^2.2.1",
-    "rrweb": "^2.2.1",
+    "@rrweb/types": "^2.4.2",
     "puppeteer": "^20.9.0",
+    "rrweb": "^2.4.2",
     "typescript": "^5.4.5",
-    "vite": "^8.3.6",
+    "vite": "^8.4.6",
     "vite-plugin-dts": "^3.9.1",
-    "vitest": "^1.6.1"
+    "vitest": "^5.1.0"
   },
   "peerDependencies": {
-    "@rrweb/types": "^2.2.1",
-    "rrweb": "^2.2.1"
+    "@rrweb/types": "^2.4.2",
+    "rrweb": "^2.4.2"
   }
 }

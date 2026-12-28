@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>User action record</title>
+    <script src="./index.ts" type="module"></script>
+  </head>
+  <body>
+    <input id="text" type="text" />
+    <input id="password" type="password" />
+    <input id="masked" type="email" />
+    <input id="ignored" type="text" class="rr-ignore" />
+    <div class="rr-block"><input id="blocked-field" type="text" /></div>
+    <div id="zone" class="private-zone"><input id="zoned" type="text" /></div>
+
+    <button id="plain"><span id="inner">Plain</span></button>
+    <label id="label" for="box"><span>Agree</span></label
+    ><input id="box" type="checkbox" />
+
+    <form id="native" target="sink">
+      <input id="email" type="email" name="email" required />
+      <input id="note" name="note" minlength="3" required class="rr-ignore" />
+      <button id="send">Send</button>
+    </form>
+    <iframe name="sink" id="sink"></iframe>
+
+    <form id="page" novalidate>
+      <input id="page-field" required />
+      <button id="page-send">Send</button>
+    </form>
+
+    <form id="mixed">
+      <input id="mixed-open" required />
+      <input id="mixed-private" class="private-field" required />
+      <button id="mixed-send" class="private-button">Send</button>
+    </form>
+
+    <form id="custom" target="sink">
+      <x-field id="custom-field"></x-field>
+      <button id="custom-send">Send</button>
+    </form>
+
+    <form id="leave" action="./left.html"><button id="go">Go</button></form>
+
+    <div class="rr-block"><button id="inside-blocked">Secret</button></div>
+    <button id="blocked" class="rr-block">Secret</button>
+    <form id="blocked-form" class="rr-block" target="sink">
+      <button id="blocked-send">Send</button>
+    </form>
+    <div id="host"></div>
+    <div id="control" role="button" tabindex="0">Custom</div>
+    <div id="unknown" tabindex="0">Could hide a field</div>
+    <div id="editable" class="rr-mask" contenteditable></div>
+    <div id="closed-host"></div>
+    <div id="blocked-host" class="rr-block"></div>
+    <iframe
+      id="frame"
+      srcdoc="<form><input id='framed' required /><button>Send</button></form><input type='password' />"
+    ></iframe>
+  </body>
+</html>

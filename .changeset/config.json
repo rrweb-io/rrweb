@@ -26,7 +26,7 @@
       "@rrweb/rrweb-plugin-canvas-webrtc-replay",
       "@rrweb/rrweb-plugin-network-record",
       "@rrweb/rrweb-plugin-network-replay",
-      "@rrweb/rrweb-plugin-keydown-record"
+      "@rrweb/rrweb-plugin-user-action-record"
     ]
   ],
   "linked": [],
