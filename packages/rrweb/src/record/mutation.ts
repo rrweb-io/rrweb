@@ -1,5 +1,6 @@
 import {
   serializeNodeWithId,
+  cleanupSnapshotLoadListeners,
   transformAttribute,
   IGNORED_NODE,
   ignoreAttribute,
@@ -87,6 +88,7 @@ export default class MutationBuffer {
   private slimDOMOptions: observerParam['slimDOMOptions'];
   private dataURLOptions: observerParam['dataURLOptions'];
   private doc: observerParam['doc'];
+  private snapshotSignal: observerParam['snapshotSignal'];
   private mirror: observerParam['mirror'];
 
   // managers: convenience references to per-recording singletons
@@ -113,6 +115,7 @@ export default class MutationBuffer {
         'slimDOMOptions',
         'dataURLOptions',
         'doc',
+        'snapshotSignal',
         'mirror',
         'iframeManager',
         'stylesheetManager',
@@ -136,6 +139,10 @@ export default class MutationBuffer {
 
   public isFrozen() {
     return this.frozen;
+  }
+
+  public isLocked() {
+    return this.locked;
   }
 
   public lock() {
@@ -163,8 +170,16 @@ export default class MutationBuffer {
     const adds: addedNodeMutation[] = [];
     const addedIds = new Set<number>();
 
+    const removedRoots = new Set<Node>();
     while (this.mapRemoves.length) {
-      this.mirror.removeNodeFromMap(this.mapRemoves.shift()!);
+      const removed = this.mapRemoves.shift()!;
+      if (!inDom(removed)) {
+        removedRoots.add(removed);
+      }
+      this.mirror.removeNodeFromMap(removed);
+    }
+    if (removedRoots.size) {
+      cleanupSnapshotLoadListeners(removedRoots, this.snapshotSignal);
     }
 
     for (const n of this.movedSet) {
@@ -303,6 +318,7 @@ export default class MutationBuffer {
         continue;
       }
       const sn = serializeNodeWithId(n, {
+        signal: this.snapshotSignal,
         doc: this.doc,
         mirror: this.mirror,
         blockClass: this.blockClass,
@@ -330,15 +346,12 @@ export default class MutationBuffer {
           }
           if (hasShadowRoot(n as Node)) {
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-            this.shadowDomManager.addShadowRoot(
-              dom.shadowRoot(n as Node)!,
-              this.doc,
-            );
+            this.shadowDomManager.addShadowRoot(dom.shadowRoot(n as Node)!);
           }
         },
         onIframeLoad: (iframe, childSn) => {
-          this.iframeManager.attachIframe(iframe, childSn);
           this.shadowDomManager.observeAttachShadow(iframe);
+          this.iframeManager.attachIframe(iframe, childSn);
         },
         onStylesheetLoad: (link, childSn) => {
           this.stylesheetManager.attachLinkElement(link, childSn);
