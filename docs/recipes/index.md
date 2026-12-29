@@ -74,6 +74,12 @@ This feature aims to provide developers with more information about the bug scen
 
 [link](./console.md)
 
+### User Action Recorder
+
+A plugin to record what an end-to-end test needs: key presses, how clicks were made and form submissions.
+
+[link](./user-action.md)
+
 ### Plugin API
 
 The plugin API is designed to enable extending the functionality of rrweb without impacting regular use of the core packages.
