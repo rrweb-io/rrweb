@@ -9,7 +9,7 @@ import snapshot, {
   ignoreAttribute,
   serializeNodeWithId,
 } from '../src/snapshot';
-import { elementNode, serializedNodeWithId } from '../src/types';
+import { elementNode, MaskInputFn, serializedNodeWithId } from '../src/types';
 import { Mirror, absolutifyURLs } from '../src/utils';
 
 const serializeNode = (
@@ -464,6 +464,43 @@ describe('form', () => {
       },
     });
     expect(sel?.childNodes).toEqual([]); // shouldn't be stored in childNodes while in transit
+  });
+
+  it('should only record the selected options of selects that maskInputFn leaves as is', () => {
+    const doc = new JSDOM(`
+      <select class="public">
+        <option selected>Price</option>
+        <optgroup><option>Name</option></optgroup>
+      </select>
+      <select class="public" multiple>
+        <option selected>Red</option>
+        <option>Green</option>
+        <option selected>Blue</option>
+      </select>
+      <select><option>No</option><option selected>Yes</option></select>
+      <select><option>Known</option><option value="" selected>Unknown</option></select>
+      <select><option>Some</option><option value="*" selected>All</option></select>
+    `).window.document;
+    doc.querySelector('select')!.value = 'Name';
+    const selected = (maskAllInputs: boolean, maskInputFn?: MaskInputFn) =>
+      JSON.stringify(snapshot(doc, { maskAllInputs, maskInputFn })).match(
+        /(?<="selected":(?:true|"")},"childNodes":\[{"type":3,"textContent":")\w+/g,
+      );
+
+    expect(selected(false)).toEqual([
+      'Name',
+      'Red',
+      'Blue',
+      'Yes',
+      'Unknown',
+      'All',
+    ]);
+    expect(selected(true)).toBeNull();
+    expect(
+      selected(true, (text, element) =>
+        element.className === 'public' ? text : '*'.repeat(text.length),
+      ),
+    ).toEqual(['Name', 'Red', 'Blue']);
   });
 });
 

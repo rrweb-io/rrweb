@@ -639,7 +639,17 @@ function serializeElementNode(
     }
   }
   if (tagName === 'option') {
-    if ((n as HTMLOptionElement).selected && !maskInputOptions['select']) {
+    const option = n as HTMLOptionElement;
+    const select = option.selected && option.closest('select');
+    if (
+      option.selected &&
+      (!maskInputOptions['select'] ||
+        // one masked value is enough, others can look the same when masked
+        (select &&
+          Array.from(select.options).every(
+            ({ value }) => maskInputFn?.(value, select) === value,
+          )))
+    ) {
       attributes.selected = true;
     } else {
       // ignore the html attribute (which corresponds to DOM (n as HTMLOptionElement).defaultSelected)
