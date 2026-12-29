@@ -87,13 +87,11 @@ The player needs at least two events. To build your own controls, use [`@rrweb/r
 
 Events are plain JSON, so you can send them to any server and database. The guide shows how to [send events in batches](guide.md#record), and the recipes cover [reducing storage size](docs/recipes/optimize-storage.md) and [loading long recordings in pages](docs/recipes/pagination.md).
 
-If you do not want to run that backend, use [rrweb Cloud](#rrweb-cloud). You get $50 of free usage every month.
-
 ## rrweb Cloud
 
-**$50 of free usage every month.** See [pricing](https://rrweb.com/pricing).
+If you do not want to run your own backend, [rrweb Cloud](https://rrweb.com) stores and indexes recordings for you. You search and replay them in a dashboard or through an API, and the event format is the same as in the open source packages.
 
-[rrweb Cloud](https://rrweb.com) is the hosted backend from the rrweb team. It receives, stores and indexes recordings, and gives you a dashboard and an API to search and replay them. It uses the same event format as the open source packages.
+The first $50 of usage is free every month. **After that, what you pay goes to the team that develops rrweb, so we can keep building it.** See [pricing](https://rrweb.com/pricing).
 
 [Create a public API key](https://app.rrweb.com/api-keys), then replace `record()` with the browser client:
 
