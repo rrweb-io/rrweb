@@ -41,7 +41,7 @@
 
 rrweb takes a snapshot of the page, then records each DOM change, click, scroll and input as an event. The player rebuilds the page from those events, so you can pause a replay and inspect real HTML and CSS.
 
-Sentry, PostHog, Datadog, Mixpanel, Amplitude, New Relic and Pendo [use rrweb](#whos-using-rrweb).
+rrweb [powers session replay](#powered-by-rrweb) at Sentry, PostHog, Datadog, Mixpanel, Amplitude, New Relic and Pendo.
 
 ## Quick start
 
@@ -112,7 +112,7 @@ Public keys can send recordings but cannot read them. See the [Cloud quickstart]
 
 ## Protect private data
 
-Set privacy rules before you record real users. By default, `record()` masks password inputs and **records everything else people type**. The rrweb Cloud browser client also masks text typed into other form fields by default.
+Set privacy rules before you record real users. By default, `record()` masks password inputs and **records everything else people type**. The [rrweb Cloud browser client](https://rrweb.com/docs/cloud/browser-client) also masks text typed into other form fields by default.
 
 Mask every form field that takes text:
 
@@ -220,7 +220,9 @@ To help with any of these, comment on the pull request or [open an issue](https:
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) to set up the project, run the tests and open a pull request. Report bugs in [GitHub issues](https://github.com/rrweb-io/rrweb/issues) and vulnerabilities through the [security policy](SECURITY.md). Ask questions in [Slack](https://join.slack.com/t/rrweb/shared_invite/zt-41pxl6epj-~N2YyGQxvI5r3V6d59it8w).
 
-## Who's using rrweb?
+<a name="whos-using-rrweb"></a>
+
+## Powered by rrweb
 
 <table>
   <tr>
