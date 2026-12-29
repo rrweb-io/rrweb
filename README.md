@@ -156,7 +156,7 @@ Block any part of the page that holds sensitive data, and keep it out of URLs an
 
 ## Use rrweb with coding agents
 
-The [`rrweb-proof` skill](skills) has a coding agent record its frontend change, check the replay and attach it to the pull request. It uses an rrweb Cloud account.
+The [`rrweb-proof` skill](skills/rrweb-proof) has a coding agent record its frontend change, check the replay and attach it to the pull request. It uses an rrweb Cloud account.
 
 ```sh
 npx skills add rrweb-io/rrweb --skill rrweb-proof
