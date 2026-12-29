@@ -3,6 +3,7 @@ import {
   maskInputValue,
   Mirror,
   getInputType,
+  needMaskingText,
   toLowerCase,
 } from 'rrweb-snapshot';
 import type { FontFaceSet } from 'css-font-loading-module';
@@ -1135,8 +1136,33 @@ function initFontObserver({ fontCb, doc }: observerParam): listenerHandler {
 }
 
 function initSelectionObserver(param: observerParam): listenerHandler {
-  const { doc, mirror, blockClass, blockSelector, selectionCb } = param;
+  const {
+    doc,
+    mirror,
+    blockClass,
+    blockSelector,
+    maskTextClass,
+    maskTextSelector,
+    selectionCb,
+  } = param;
   let collapsed = true;
+
+  const isPrivate = (node: Node) =>
+    isBlocked(node, blockClass, blockSelector, true) ||
+    needMaskingText(node, maskTextClass, maskTextSelector, true);
+
+  // the outermost masked or blocked node around a node
+  const getPrivateSection = (node: Node): Node => {
+    const parent = dom.parentNode(node);
+    return parent && isPrivate(parent) ? getPrivateSection(parent) : node;
+  };
+
+  // replay doesn't have the child nodes that we don't record
+  const getOffset = (node: Node, offset: number) =>
+    offset -
+    Array.from(dom.childNodes(node))
+      .slice(0, offset)
+      .filter((child) => mirror.getId(child) < 0).length;
 
   const updateSelection = callbackWrapper(() => {
     const selection = doc.getSelection();
@@ -1149,21 +1175,26 @@ function initSelectionObserver(param: observerParam): listenerHandler {
     const count = selection.rangeCount || 0;
 
     for (let i = 0; i < count; i++) {
-      const range = selection.getRangeAt(i);
+      const range = selection.getRangeAt(i).cloneRange();
+
+      // start after, and end before, the masked or blocked text it starts and ends in
+      const { startContainer: from, endContainer: to } = range;
+      if (isPrivate(from)) {
+        const section = getPrivateSection(from);
+        range.setStart(section, dom.childNodes(section).length);
+      }
+      if (isPrivate(to)) range.setEnd(getPrivateSection(to), 0);
+      // an empty range clears the old selection in replay, but say nothing about blocked ones
+      if (range.collapsed && isBlocked(from, blockClass, blockSelector, true))
+        continue;
 
       const { startContainer, startOffset, endContainer, endOffset } = range;
 
-      const blocked =
-        isBlocked(startContainer, blockClass, blockSelector, true) ||
-        isBlocked(endContainer, blockClass, blockSelector, true);
-
-      if (blocked) continue;
-
       ranges.push({
         start: mirror.getId(startContainer),
-        startOffset,
+        startOffset: getOffset(startContainer, startOffset),
         end: mirror.getId(endContainer),
-        endOffset,
+        endOffset: getOffset(endContainer, endOffset),
       });
     }
 
