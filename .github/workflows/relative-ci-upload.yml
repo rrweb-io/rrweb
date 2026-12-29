@@ -11,6 +11,7 @@ on:
 jobs:
   relative_ci:
     if: >
+      github.repository == 'rrweb-io/rrweb' &&
       github.event.workflow_run.conclusion == 'success' &&
       (github.event.workflow_run.event == 'pull_request' ||
       github.event.workflow_run.event == 'push')
