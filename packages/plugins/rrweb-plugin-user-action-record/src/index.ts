@@ -88,8 +88,7 @@ const SKIPPED_KEYS = [
   ...['Dead', 'Process', 'Unidentified'],
 ];
 const INPUT_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
-// Controls that take keys as commands. Not any focused element: a closed shadow
-// root hides the password field in it behind its host.
+// Controls that take keys as commands. Grids are not: keys can type in a cell.
 const CONTROLS = [
   ...['a', 'body', 'button', 'summary'],
   ...['button', 'checkbox', 'image', 'radio', 'reset', 'submit'].map(
@@ -97,9 +96,8 @@ const CONTROLS = [
   ),
   ...[
     ...['button', 'checkbox', 'link', 'radio', 'slider', 'switch', 'tab'],
-    ...['grid', 'gridcell', 'listbox', 'option', 'radiogroup', 'tablist'],
+    ...['listbox', 'option', 'radiogroup', 'tablist', 'tree', 'treeitem'],
     ...['menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio'],
-    ...['row', 'tree', 'treegrid', 'treeitem'],
   ].map((role) => `:not(input, select, textarea)[role=${role}]`),
 ].join();
 
@@ -199,7 +197,10 @@ export const getRecordUserActionPlugin: (
         hasClass(target, ignoreClass) ||
         Boolean(ignoreSelector && target.matches(ignoreSelector));
       const isControl = (target: Element): boolean =>
-        target.matches(CONTROLS) && !(target as HTMLElement).isContentEditable;
+        target.matches(CONTROLS) &&
+        !(target as HTMLElement).isContentEditable &&
+        // a custom element can hide a password field in a closed shadow root
+        (!target.tagName.includes('-') || Boolean(target.shadowRoot));
       const isMasked = (target: Element): boolean => {
         const type = getInputType(target);
         if (type === 'password') return true;
@@ -226,8 +227,9 @@ export const getRecordUserActionPlugin: (
             return true;
           case 'text':
             if (!target) return false;
-            // the space bar presses a control
-            if (event.key === ' ' && isControl(target)) return true;
+            // the space bar presses a control; on the body, an app may take text
+            if (event.key === ' ' && isControl(target) && target !== doc.body)
+              return true;
             return recordPrintable && !isMasked(target);
         }
       };

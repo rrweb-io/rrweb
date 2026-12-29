@@ -32,6 +32,9 @@ const protectedFields = {
     return password;
   },
   'editable text': () => document.querySelector('#editable'),
+  'a password field in a custom element that says it is a button': () =>
+    document.querySelector('#closed-control'),
+  'a grid cell': () => document.querySelector('#cell'),
   'an element that could hide a field': () =>
     document.querySelector('#unknown'),
   'the body of an editor in an iframe': () => {
@@ -231,19 +234,16 @@ describe('rrweb-plugin-user-action-record', () => {
       // a role does not turn a text field into a control
       await page.$eval('#text', (el) => el.setAttribute('role', 'listbox'));
       const ids: number[] = [];
-      for (const selector of [
-        '#text',
-        '#unknown',
-        '#control',
-        '#plain',
-        '#box',
-      ]) {
+      await page.keyboard.press('Space'); // on the body
+      const typedIn = ['#text', '#unknown', '#cell', '#closed-control'];
+      const controls = ['#control', '#open-control', '#plain', '#box'];
+      for (const selector of [...typedIn, ...controls]) {
         ids.push(await focus(await page.$(selector)));
         await page.keyboard.type('x ');
       }
 
       expect(await payloads('keydown')).toMatchObject(
-        ids.slice(2).map((id) => ({ id, key: ' ' })),
+        ids.slice(typedIn.length).map((id) => ({ id, key: ' ' })),
       );
     });
 

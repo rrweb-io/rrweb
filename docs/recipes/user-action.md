@@ -53,7 +53,7 @@ One action can lead to several events. Pressing Enter in a form is recorded as a
 
 A `click` by `keyboard` without a `keydown` before it was made with assistive technology.
 
-The space bar is recorded on controls, where it types nothing: links, buttons, checkboxes, radio buttons, and elements with an interactive role such as `button`, `option` or `menuitem`.
+The space bar is recorded only on controls, where it types nothing: links, buttons, checkboxes, radio buttons and elements with an interactive role such as `button`, `option` or `menuitem`. It is not recorded in text fields, on grid cells, on the page itself or on custom elements without an open shadow root, since it could be typed text there.
 
 `prevented` means the page called `preventDefault()`. Pages that send forms themselves do this, so it does not mean the submission failed.
 
@@ -76,7 +76,7 @@ Nothing is recorded on blocked elements. On elements the recorder ignores, no ke
 ## Limits
 
 - Modifier keys pressed on their own, dead keys and key presses during IME composition are not recorded.
-- On an element that takes focus but is not a field and has no interactive role, only keys that type nothing are recorded. A closed shadow root could hide a password field there.
+- On grid cells, custom elements without an open shadow root, and other elements that take focus but are not a field or control, only keys that type nothing are recorded. Text could be typed there, also in a password field that a closed shadow root hides.
 - Forms inside a shadow root are not recorded, since their submit events do not leave it. Clicks and keys inside an open shadow root are.
 - When validation stops a submission that no submit button started, nothing is recorded. This covers `form.requestSubmit()`, also in the click handler of a button that cancels its click, and Enter in a form without a submit button.
 - `form.submit()` fires no event, so it is not recorded.

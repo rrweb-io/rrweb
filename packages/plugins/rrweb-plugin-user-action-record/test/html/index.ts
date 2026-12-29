@@ -8,10 +8,12 @@ for (const id of ['#host', '#blocked-host'])
   document.querySelector(id)!.attachShadow({ mode: 'open' }).innerHTML =
     '<button>Shadow</button><input type="password" /><input />';
 
-document.querySelector('#closed-host')!.attachShadow({
-  mode: 'closed',
-  delegatesFocus: true,
-}).innerHTML = '<input type="password" />';
+document.querySelector('#open-control')!.attachShadow({ mode: 'open' });
+for (const id of ['#closed-host', '#closed-control'])
+  document.querySelector(id)!.attachShadow({
+    mode: 'closed',
+    delegatesFocus: true,
+  }).innerHTML = '<input type="password" />';
 
 customElements.define(
   'x-field',
