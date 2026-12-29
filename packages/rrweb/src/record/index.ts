@@ -28,6 +28,7 @@ import {
   type scrollCallback,
   type canvasMutationParam,
   type adoptedStyleSheetParam,
+  type IWindow,
 } from '@rrweb/types';
 import type { CrossOriginIframeMessageEventContent } from '../types';
 import { IframeManager } from './iframe-manager';
@@ -571,6 +572,9 @@ function record<T = eventWithTime>(
         // Iframes are attached again on every full snapshot, but each document needs to be observed only once.
         if (iframeObservers.has(doc)) return;
         iframeObservers.set(doc, observe(doc));
+        if (iframeEl.contentWindow) {
+          canvasManager.addWindow(iframeEl.contentWindow as IWindow);
+        }
       } catch (error) {
         // TODO: handle internal error
         console.warn(error);
