@@ -36,7 +36,7 @@ import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
 import removeNodeEvents from './events/remove-node';
 import autocompleteMutationEvents from './events/autocomplete-mutation';
-import { ReplayerEvents } from '@rrweb/types';
+import { ReplayerEvents, type eventWithTime } from '@rrweb/types';
 
 interface ISuite {
   code: string;
@@ -240,6 +240,43 @@ describe('replayer', function () {
       replayer['timer']['actions'].length;
     `);
     expect(actionLength).toEqual(events.length);
+  });
+
+  it('casts custom events once and in order when playing from an offset', async () => {
+    const calls = await page.evaluate(async () => {
+      const { rrweb } = window as IWindow;
+      const log: string[] = [];
+      const events = [1000, 1002].map<eventWithTime>((timestamp) => ({
+        type: rrweb.EventType.Custom,
+        timestamp,
+        data: { tag: 'test', payload: null },
+      }));
+      const replayer = new rrweb.Replayer(events, {
+        plugins: [
+          {
+            handler: (event, isSync) =>
+              log.push((isSync ? 'sync ' : 'timed ') + event.timestamp),
+          },
+        ],
+      });
+      replayer.on(rrweb.ReplayerEvents.CustomEvent, () => log.push('custom'));
+      replayer.on(rrweb.ReplayerEvents.EventCast, () => log.push('cast'));
+      const finished = new Promise<void>((resolve) =>
+        replayer.on(rrweb.ReplayerEvents.Finish, () => resolve()),
+      );
+      // The first event is applied synchronously and the second by the timer.
+      replayer.play(1);
+      await finished;
+      return log;
+    });
+    expect(calls).toEqual([
+      'custom',
+      'sync 1000',
+      'cast',
+      'custom',
+      'timed 1002',
+      'cast',
+    ]);
   });
 
   it('will clean actions when pause', async () => {
@@ -1544,6 +1581,63 @@ describe('replayer', function () {
     // If the custom element is defined, the display value will be 'block'.
     expect(displayValue).toEqual('block');
   });
+
+  it.each([true, false])(
+    'repairs legacy textarea text without scanning body children (virtual dom: %s)',
+    async (useVirtualDom) => {
+      const result = await page.evaluate(
+        (events, useVirtualDom) => {
+          const { rrweb } = window as IWindow;
+          const replayer = new rrweb.Replayer(events, { useVirtualDom });
+          replayer.pause(100);
+          const body = replayer.iframe.contentDocument!.body;
+          const append = (
+            parent: Element,
+            offset: number,
+            textContent: string,
+          ) =>
+            replayer.addEvent({
+              timestamp: events[0].timestamp + offset,
+              type: rrweb.EventType.IncrementalSnapshot,
+              data: {
+                source: rrweb.IncrementalSource.Mutation,
+                adds: [
+                  {
+                    parentId: replayer.getMirror().getId(parent),
+                    nextId: null,
+                    node: { id: offset, type: 3, textContent },
+                  },
+                ],
+                removes: [],
+                attributes: [],
+                texts: [],
+              },
+            });
+
+          // Catch-up events before the playhead are applied synchronously.
+          // This first mutation also initializes RRDOM when enabled.
+          append(body.querySelector('textarea')!, 60, 'new');
+          const target = useVirtualDom ? replayer.virtualDom.body! : body;
+          const prototype = Object.getPrototypeOf(target);
+          let reads = 0;
+          Object.defineProperty(target, 'childNodes', {
+            configurable: true,
+            get() {
+              reads++;
+              return Reflect.get(prototype, 'childNodes', this);
+            },
+          });
+          append(body, 70, ' body');
+          append(body, 80, ' text');
+          Reflect.deleteProperty(target, 'childNodes');
+          return { reads, text: target.textContent };
+        },
+        badTextareaEvents,
+        useVirtualDom,
+      );
+      expect(result).toEqual({ reads: 0, text: 'new body text' });
+    },
+  );
 
   it('can deal with legacy duplicate/conflicting values on textareas', async () => {
     await page.evaluate(`events = ${JSON.stringify(badTextareaEvents)}`);

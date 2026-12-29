@@ -1711,10 +1711,13 @@ export class Replayer {
       type TMirror = typeof mirror extends Mirror ? Mirror : RRDOMMirror;
 
       const parentSn = (mirror as TMirror).getMeta(parent as TNode);
+      // Only inspect siblings when a text node could duplicate content
+      // restored from a textarea's value or a style element's _cssText.
       if (
         parentSn &&
         parentSn.type === NodeType.Element &&
-        mutation.node.type === NodeType.Text
+        mutation.node.type === NodeType.Text &&
+        (parentSn.tagName === 'textarea' || parentSn.tagName === 'style')
       ) {
         const prospectiveSiblings = Array.isArray(parent.childNodes)
           ? parent.childNodes
