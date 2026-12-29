@@ -11,6 +11,7 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 jobs:
   release:
     name: Release
+    if: github.repository == 'rrweb-io/rrweb'
     # npm Trusted Publishing (OIDC) and Sigstore provenance require GitHub-hosted runners.
     runs-on: ubuntu-latest
     permissions:
