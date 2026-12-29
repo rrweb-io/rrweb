@@ -32,7 +32,7 @@ Use only synthetic data. Input masking leaves captions and page text visible. An
 
 The agent needs access to a local or test build, browser automation, and permission to update the review description.
 
-To require replay proof for frontend changes, add the [optional rule](#require-proof-in-your-repository) to your repository’s `AGENTS.md`.
+To require replay proof for frontend changes, add the [recommended rule](#require-proof-in-your-repository) to your repository’s `AGENTS.md`.
 
 ## Codex discovery
 
