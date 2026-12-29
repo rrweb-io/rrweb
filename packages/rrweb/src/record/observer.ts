@@ -109,11 +109,20 @@ export function initMutationObserver(
   return stop;
 }
 
+// changedTouches also lists fingers on other, possibly blocked, elements
+function getTargetTouch(evt: TouchEvent): Touch {
+  const ids = Array.from(evt.targetTouches || []).map((t) => t.identifier);
+  const changed = Array.from(evt.changedTouches);
+  return changed.find((t) => ids.includes(t.identifier)) || changed[0];
+}
+
 function initMoveObserver({
   mousemoveCb,
   sampling,
   doc,
   mirror,
+  blockClass,
+  blockSelector,
 }: observerParam): listenerHandler {
   if (sampling.mousemove === false) {
     return () => {
@@ -156,9 +165,11 @@ function initMoveObserver({
     throttle<MouseEvent | TouchEvent | DragEvent>(
       callbackWrapper((evt) => {
         const target = getEventTarget(evt);
+        // shortcut: touches and drags keep their start target, so ones coming in from outside are still recorded; hit-test if that matters
+        if (isBlocked(target as Node, blockClass, blockSelector, true)) return;
         // 'legacy' here as we could switch to https://developer.mozilla.org/en-US/docs/Web/API/Element/pointermove_event
         const { clientX, clientY } = legacy_isTouchEvent(evt)
-          ? evt.changedTouches[0]
+          ? getTargetTouch(evt)
           : evt;
         if (!timeBaseline) {
           timeBaseline = nowTimestamp();

@@ -123,6 +123,81 @@ describe('record', function (this: ISuite) {
     ).toEqual(1);
   });
 
+  it('does not record pointer moves over blocked elements', async () => {
+    await ctx.page.evaluate(() => {
+      document.body.innerHTML = ['', 'class="rr-block"', 'data-block']
+        .map(
+          (attr, i) =>
+            `<div ${attr} style="position:fixed;left:0;top:${i * 100}px">
+              <button style="width:100px;height:100px"></button>
+            </div>`,
+        )
+        .join('');
+      const { record } = (window as unknown as IWindow).rrweb;
+      record({
+        emit: (window as unknown as IWindow).emit,
+        blockSelector: '[data-block]',
+        sampling: { mousemove: 0, mousemoveCallback: 100 },
+      });
+    });
+
+    // public (60 is still unsent when the block starts), inside rr-block,
+    // inside blockSelector, public again
+    for (const y of [50, 60, 150, 250, 70]) await ctx.page.mouse.move(50, y);
+    await ctx.page.waitForTimeout(150);
+
+    const moves = ctx.events.flatMap((e) =>
+      e.type === EventType.IncrementalSnapshot &&
+      e.data.source === IncrementalSource.MouseMove
+        ? e.data.positions.map(({ y }) => y)
+        : [],
+    );
+    expect(moves).toEqual([50, 60, 70]);
+  });
+
+  it('does not record a finger on a blocked element while another moves', async () => {
+    await ctx.page.evaluate(() => {
+      document.body.innerHTML = ['', 'class="rr-block"']
+        .map(
+          (attr, i) =>
+            `<div ${attr} style="position:fixed;top:${
+              i * 100
+            }px;width:100px;height:100px;touch-action:none"></div>`,
+        )
+        .join('');
+      const { record } = (window as unknown as IWindow).rrweb;
+      record({
+        emit: (window as unknown as IWindow).emit,
+        sampling: { mousemove: 0, mousemoveCallback: 0 },
+      });
+    });
+
+    const client = await ctx.page.target().createCDPSession();
+    for (const [type, y] of [
+      ['touchStart', 20],
+      ['touchMove', 30],
+      ['touchMove', 40],
+    ] as const) {
+      await client.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: [
+          { x: 25, y: 10, id: 0 }, // public, but not moving
+          { x: 50, y: 100 + y, id: 1 }, // blocked
+          { x: 50, y, id: 2 }, // public
+        ],
+      });
+    }
+    await waitForRAF(ctx.page);
+
+    const moves = ctx.events.flatMap((e) =>
+      e.type === EventType.IncrementalSnapshot &&
+      e.data.source === IncrementalSource.TouchMove
+        ? e.data.positions.map(({ y }) => y)
+        : [],
+    );
+    expect(moves).toEqual([30, 40]);
+  });
+
   it('can checkout full snapshot by count', async () => {
     await ctx.page.evaluate(() => {
       const { record } = (window as unknown as IWindow).rrweb;
