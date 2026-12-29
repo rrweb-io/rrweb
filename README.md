@@ -34,10 +34,10 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/rrweb-demo.gif" width="100%" alt="A task board beside its live rrweb replay, with the recorded events streaming as JSON below. Someone drags a card to Done and adds a new card, and the replay shows the same steps one second later.">
+  <img src=".github/assets/rrweb-demo.gif" width="100%" alt="A task board being recorded, beside its replay in rrweb-player. Someone drags a card to Done and adds a new card, and the player shows the same steps while the recorded events stream below as JSON. Then the player is rewound and shows the drag again.">
 </p>
 
-<p align="center"><sub>rrweb records the page on the left as events and rebuilds it on the right. The JSON is shortened, and repeated moves share a line.</sub></p>
+<p align="center"><sub>rrweb records the page on the left as events. The player rebuilds it, so you can go back to any moment. JSON shortened.</sub></p>
 
 rrweb takes a snapshot of the page, then records each DOM change, click, scroll and input as an event. The player rebuilds the page from those events, so you can pause a replay and inspect real HTML and CSS.
 
