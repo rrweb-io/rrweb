@@ -47,6 +47,8 @@ export type MaskInputOptions = Partial<{
   textarea: boolean;
   select: boolean;
   password: boolean;
+  hidden: boolean;
+  file: boolean;
 }>;
 
 export type SlimDOMOptions = Partial<{

@@ -354,6 +354,35 @@ describe('record', function (this: ISuite) {
     await assertSnapshot(ctx.events);
   });
 
+  it('masks hidden and file inputs with maskAllInputs', async () => {
+    await ctx.page.evaluate(() => {
+      document.body.innerHTML = `<input type="hidden" value="SECRET"><input type="file"><input type="submit" value="Send">`;
+      const { record } = (window as unknown as IWindow).rrweb;
+      record({
+        emit: (window as unknown as IWindow).emit,
+        maskAllInputs: true,
+      });
+      document.querySelector('input')!.setAttribute('value', 'LATER SECRET');
+    });
+    const file = await ctx.page.$('input[type=file]');
+    await file!.uploadFile(__filename);
+    await waitForRAF(ctx.page);
+
+    const json = JSON.stringify(ctx.events);
+    expect(json).not.toContain('SECRET');
+    expect(json).not.toContain(path.basename(__filename));
+    expect(json).toContain('"value":"Send"');
+    expect(json).toContain('"attributes":{"value":"************"}');
+    expect(ctx.events).toContainEqual(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          source: IncrementalSource.Input,
+          text: expect.stringMatching(/^\*+$/),
+        }),
+      }),
+    );
+  });
+
   it('captures stylesheet rules', async () => {
     await ctx.page.evaluate(() => {
       const { record } = (window as unknown as IWindow).rrweb;
