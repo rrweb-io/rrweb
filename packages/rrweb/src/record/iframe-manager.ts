@@ -4,6 +4,7 @@ import type { CrossOriginIframeMessageEvent } from '../types';
 import CrossOriginIframeMirror from './cross-origin-iframe-mirror';
 import { EventType, NodeType, IncrementalSource } from '@rrweb/types';
 import type {
+  blockClass,
   eventWithTime,
   eventWithoutTime,
   serializedNodeWithId,
@@ -12,7 +13,7 @@ import type {
   IWindow,
 } from '@rrweb/types';
 import type { StylesheetManager } from './stylesheet-manager';
-import { on } from '../utils';
+import { isBlocked, on } from '../utils';
 
 export class IframeManager {
   private iframes: WeakMap<HTMLIFrameElement, true> = new WeakMap();
@@ -34,18 +35,24 @@ export class IframeManager {
     this.handleMessage(message as MessageEvent);
   private stylesheetManager: StylesheetManager;
   private recordCrossOriginIframes: boolean;
+  private blockClass: blockClass;
+  private blockSelector: string | null;
 
   constructor(options: {
     mirror: Mirror;
     mutationCb: mutationCallBack;
     stylesheetManager: StylesheetManager;
     recordCrossOriginIframes: boolean;
+    blockClass: blockClass;
+    blockSelector: string | null;
     wrappedEmit: (e: eventWithoutTime, isCheckout?: boolean) => void;
   }) {
     this.mutationCb = options.mutationCb;
     this.wrappedEmit = options.wrappedEmit;
     this.stylesheetManager = options.stylesheetManager;
     this.recordCrossOriginIframes = options.recordCrossOriginIframes;
+    this.blockClass = options.blockClass;
+    this.blockSelector = options.blockSelector;
     this.crossOriginIframeStyleMirror = new CrossOriginIframeMirror(
       this.stylesheetManager.styleMirror.generateId.bind(
         this.stylesheetManager.styleMirror,
@@ -163,12 +170,17 @@ export class IframeManager {
       iframeEl,
       crossOriginMessageEvent.data.event,
     );
+    if (!transformedEvent) return;
 
-    if (transformedEvent)
-      this.wrappedEmit(
-        transformedEvent,
-        crossOriginMessageEvent.data.isCheckout,
-      );
+    // after transforming, as that also resets the ids when the iframe loads a new page
+    // custom, annotation and plugin events are sent on purpose, so keep those
+    if (
+      transformedEvent.type === EventType.IncrementalSnapshot &&
+      isBlocked(iframeEl, this.blockClass, this.blockSelector, true)
+    )
+      return;
+
+    this.wrappedEmit(transformedEvent, crossOriginMessageEvent.data.isCheckout);
   }
 
   private transformCrossOriginEvent(
