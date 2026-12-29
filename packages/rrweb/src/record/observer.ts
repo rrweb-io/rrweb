@@ -1,5 +1,8 @@
 import {
   type MaskInputOptions,
+  isMaskedInput,
+  hasMaskedEditableText,
+  needMaskingText,
   maskInputValue,
   Mirror,
   getInputType,
@@ -327,10 +330,25 @@ export function initScrollObserver({
   mirror,
   blockClass,
   blockSelector,
+  maskTextClass,
+  maskTextSelector,
+  maskTextFn,
+  maskInputOptions,
+  maskInputFn,
   sampling,
 }: Pick<
   observerParam,
-  'scrollCb' | 'doc' | 'mirror' | 'blockClass' | 'blockSelector' | 'sampling'
+  | 'scrollCb'
+  | 'doc'
+  | 'mirror'
+  | 'blockClass'
+  | 'blockSelector'
+  | 'maskTextClass'
+  | 'maskTextSelector'
+  | 'maskTextFn'
+  | 'maskInputOptions'
+  | 'maskInputFn'
+  | 'sampling'
 >): listenerHandler {
   const updatePosition = callbackWrapper(
     throttle<UIEvent>(
@@ -338,7 +356,9 @@ export function initScrollObserver({
         const target = getEventTarget(evt);
         if (
           !target ||
-          isBlocked(target as Node, blockClass, blockSelector, true)
+          isBlocked(target as Node, blockClass, blockSelector, true) ||
+          // the scroll position of an input follows the width of its text
+          isMaskedInput(target as HTMLElement, maskInputOptions, maskInputFn)
         ) {
           return;
         }
@@ -351,10 +371,16 @@ export function initScrollObserver({
             y: scrollLeftTop.top,
           });
         } else {
+          const el = target as HTMLElement;
+          // the horizontal position follows the width of the typed text
+          const hideX =
+            el.scrollLeft !== 0 &&
+            needMaskingText(el, maskTextClass, maskTextSelector, true) &&
+            hasMaskedEditableText(el, maskTextFn);
           scrollCb({
             id,
-            x: (target as HTMLElement).scrollLeft,
-            y: (target as HTMLElement).scrollTop,
+            x: hideX ? 0 : el.scrollLeft,
+            y: el.scrollTop,
           });
         }
       }),

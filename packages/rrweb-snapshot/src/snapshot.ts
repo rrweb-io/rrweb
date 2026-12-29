@@ -22,6 +22,7 @@ import {
   is2DCanvasBlank,
   isElement,
   isShadowRoot,
+  isMaskedInput,
   maskInputValue,
   isNativeShadowDom,
   stringifyStylesheet,
@@ -307,6 +308,31 @@ export function needMaskingText(
   return false;
 }
 
+/**
+ * Whether an editable element that needs masking has text that is recorded
+ * masked. `maskTextFn` can leave some or all of it readable.
+ */
+export function hasMaskedEditableText(
+  el: HTMLElement,
+  maskTextFn: MaskTextFn | undefined,
+): boolean {
+  // a form's fields can shadow its isContentEditable
+  if (el.isContentEditable !== true) return false;
+  const texts = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode;
+    const text = dom.textContent(node) || '';
+    if (
+      maskTextFn
+        ? maskTextFn(text, dom.parentElement(node)) !== text
+        : /\S/.test(text)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // https://stackoverflow.com/a/36155560
 function onceIframeLoaded(
   iframeEl: HTMLIFrameElement,
@@ -455,8 +481,10 @@ function serializeNode(
         doc,
         blockClass,
         blockSelector,
+        needsMask,
         inlineStylesheet,
         maskInputOptions,
+        maskTextFn,
         maskInputFn,
         dataURLOptions,
         inlineImages,
@@ -545,8 +573,10 @@ function serializeElementNode(
     doc: Document;
     blockClass: string | RegExp;
     blockSelector: string | null;
+    needsMask: boolean;
     inlineStylesheet: boolean;
     maskInputOptions: MaskInputOptions;
+    maskTextFn: MaskTextFn | undefined;
     maskInputFn: MaskInputFn | undefined;
     dataURLOptions?: DataURLOptions;
     inlineImages: boolean;
@@ -563,8 +593,10 @@ function serializeElementNode(
     doc,
     blockClass,
     blockSelector,
+    needsMask,
     inlineStylesheet,
     maskInputOptions = {},
+    maskTextFn,
     maskInputFn,
     dataURLOptions = {},
     inlineImages,
@@ -750,10 +782,14 @@ function serializeElementNode(
     // Since `scrollTop` & `scrollLeft` are always 0 when an element is added to the DOM.
     // And scrolls also get picked up by rrweb's ScrollObserver
     // So we can safely skip the `scrollTop/Left` calls for newly added elements
-    if (n.scrollLeft) {
+    if (
+      n.scrollLeft &&
+      !isMaskedInput(n, maskInputOptions, maskInputFn) &&
+      !(needsMask && hasMaskedEditableText(n, maskTextFn))
+    ) {
       attributes.rr_scrollLeft = n.scrollLeft;
     }
-    if (n.scrollTop) {
+    if (n.scrollTop && !isMaskedInput(n, maskInputOptions, maskInputFn)) {
       attributes.rr_scrollTop = n.scrollTop;
     }
   }

@@ -295,6 +295,30 @@ export function maskInputValue({
   return text;
 }
 
+/** Whether an input's value is recorded differently from what the user sees. */
+export function isMaskedInput(
+  element: HTMLElement,
+  maskInputOptions: MaskInputOptions,
+  maskInputFn?: MaskInputFn,
+): boolean {
+  const { tagName } = element;
+  // a form's fields can shadow its tagName and type, so rule it out first
+  if (!/^(input|select|textarea)$/i.test(tagName)) return false;
+  const value = (element as HTMLInputElement).value || '';
+  const type = getInputType(element);
+  return (
+    value !==
+    maskInputValue({
+      element,
+      maskInputOptions,
+      tagName,
+      type,
+      value,
+      maskInputFn,
+    })
+  );
+}
+
 export function toLowerCase<T extends string>(str: T): Lowercase<T> {
   return str.toLowerCase() as unknown as Lowercase<T>;
 }
