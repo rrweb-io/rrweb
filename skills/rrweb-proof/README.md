@@ -4,7 +4,7 @@ Install [`rrweb-proof`](SKILL.md) to have a coding agent record, verify, and att
 
 ## Install
 
-For noninteractive commands and how to invoke the skill, see [installation by coding agent](https://rrweb.com/docs/cloud/replay-skill#install-a-reviewed-export).
+For noninteractive commands and how to invoke the skill, see [installation by coding agent](https://rrweb.com/docs/cloud/rrweb-proof-skill#install-a-reviewed-export).
 
 Use Node.js 22.20.0 or later with npm. Add the skill to your repository with the [`skills` CLI](https://github.com/vercel-labs/skills). It asks which coding agents to install it for and installs `SKILL.md` with its `references` and `scripts` directories.
 
