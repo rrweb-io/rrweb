@@ -36,6 +36,7 @@ interface IWindow extends Window {
     ) => listenerHandler | undefined) & {
       addAnnotation: (annotation: annotationData) => void;
       takeFullSnapshot: (isCheckout?: boolean | undefined) => void;
+      mirror: typeof import('../src').record.mirror;
     };
 
     freezePage(): void;
@@ -227,6 +228,41 @@ describe('record', function (this: ISuite) {
     await waitForRAF(ctx.page);
     await assertSnapshot(ctx.events);
   });
+
+  it.each([
+    { grouped: false, mask: false, expected: 'house' },
+    { grouped: true, mask: false, expected: 'house' },
+    { grouped: true, mask: true, expected: '*****' },
+  ])(
+    'records programmatic option selection (grouped=$grouped, masked=$mask)',
+    async (test) => {
+      const selectId = await ctx.page.evaluate(({ grouped, mask }) => {
+        const options =
+          '<option value="house">House</option><option selected>Other</option>';
+        const choices = grouped
+          ? '<optgroup>' + options + '</optgroup>'
+          : options;
+        document.body.innerHTML = '<select>' + choices + '</select>';
+        const { rrweb, emit } = window as unknown as IWindow;
+        rrweb.record({ emit, maskInputOptions: { select: mask } });
+        const select = document.querySelector('select')!;
+        select.options[0].selected = true;
+        return rrweb.record.mirror.getId(select);
+      }, test);
+      await waitForRAF(ctx.page);
+
+      const inputs = ctx.events.flatMap((event) =>
+        event.type === EventType.IncrementalSnapshot &&
+        event.data.source === IncrementalSource.Input
+          ? [{ id: event.data.id, text: event.data.text }]
+          : [],
+      );
+      expect(inputs).toEqual([
+        { id: selectId, text: test.expected },
+        // TODO: Cover multiple selections once the replayer supports them.
+      ]);
+    },
+  );
 
   it('should record selection event', async () => {
     await ctx.page.evaluate(() => {
