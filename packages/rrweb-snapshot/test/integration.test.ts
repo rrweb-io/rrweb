@@ -423,6 +423,63 @@ iframe.contentDocument.querySelector('center').clientHeight
     assert(snapshot.includes('-webkit-background-clip: text;'));
   });
 
+  it('keeps a var() shorthand that a later longhand overrides', async () => {
+    const page: puppeteer.Page = await browser.newPage();
+    const rebuilt = (await page.evaluate(`${code}
+      document.head.innerHTML = '<style>.icon { --icon: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27/%3E"); mask: var(--icon); mask-size: 100%; }</style><style>.extra { mask: var(--icon); mask-size: 100%; }</style>';
+      document.body.innerHTML = '<div class="icon"></div><div class="added"></div>';
+      document.styleSheets[1].insertRule('.added { color: rgb(0, 128, 0); }');
+      const { iframe } = rrwebSnapshot.rebuildIntoSandboxedIframe(
+        rrwebSnapshot.snapshot(document), { root: document.body },
+      );
+      const style = (s) => iframe.contentWindow.getComputedStyle(iframe.contentDocument.querySelector(s));
+      [style('.icon').maskImage, style('.added').color];
+    `)) as string[];
+    // the first sheet comes from its text, the second (changed by insertRule) from .cssText
+    expect(rebuilt[0]).toContain('data:image/svg+xml');
+    expect(rebuilt[1]).toBe('rgb(0, 128, 0)');
+  });
+
+  it('keeps a var() mask shorthand changed through CSSOM before a snapshot', async () => {
+    const page: puppeteer.Page = await browser.newPage();
+    const result = (await page
+      .evaluate(
+        `${code}
+        const mask = CSS.supports('mask-image', 'none') ? 'mask' : '-webkit-mask';
+        document.head.innerHTML = '<style>.icon {' +
+          '--first: linear-gradient(black, transparent);' +
+          '--second: linear-gradient(transparent, black);' +
+          mask + ': var(--first) no-repeat;' +
+          mask + '-size: 100% 100%; }</style>';
+        document.body.innerHTML = '<div class="icon"></div>';
+
+        const getMask = (doc) => doc.defaultView.getComputedStyle(
+          doc.querySelector('.icon'),
+        ).getPropertyValue(mask + '-image');
+        const original = getMask(document);
+        const rule = document.styleSheets[0].cssRules[0];
+        rule.style.setProperty(mask, 'var(--second) no-repeat');
+        rule.style.setProperty(mask + '-size', '100% 100%');
+        const live = getMask(document);
+
+        const { iframe } = rrwebSnapshot.rebuildIntoSandboxedIframe(
+          rrwebSnapshot.snapshot(document), { root: document.body },
+        );
+        ({ original, live, replayed: getMask(iframe.contentDocument) });
+      `,
+      )
+      .finally(() => page.close())) as {
+      original: string;
+      live: string;
+      replayed: string;
+    };
+
+    expect(result.original).toContain('linear-gradient');
+    expect(result.live).toContain('linear-gradient');
+    expect(result.live).not.toBe(result.original);
+    expect(result.replayed).toBe(result.live);
+  });
+
   it('images with inline onload should work', async () => {
     const page: puppeteer.Page = await browser.newPage();
 
