@@ -1413,7 +1413,7 @@ export class Replayer {
           if (!target) {
             return this.debugNodeNotFound(d, d.id);
           }
-          target.inputData = d;
+          target.setInput(d);
           break;
         }
         this.applyInput(d);
@@ -1794,6 +1794,26 @@ export class Replayer {
        */
       afterAppend(target, mutation.node.id);
 
+      // During a seek, diff can reuse a dirty option even after removal and
+      // reattachment. Restore the serialized selection before later inputs.
+      if (this.usingVirtualDom && target.nodeName === 'OPTION') {
+        const option = target as RRElement;
+        const owner = option.optionOwner;
+        const id = mutation.node.id;
+        if (
+          owner &&
+          owner.getAttribute('multiple') !== null &&
+          (this.mirror.has(id) || owner.optionInputs?.has(id))
+        ) {
+          option.setInput({
+            source: IncrementalSource.Input,
+            id,
+            text: '',
+            isChecked: option.getAttribute('selected') !== null,
+          });
+        }
+      }
+
       /**
        * https://github.com/rrweb-io/rrweb/pull/887
        * Remove any virtual style rules for stylesheets if a new text node is appended.
@@ -2062,6 +2082,10 @@ export class Replayer {
       return this.debugNodeNotFound(d, d.id);
     }
     try {
+      if (target.nodeName === 'OPTION') {
+        (target as HTMLOptionElement).selected = d.isChecked;
+        return;
+      }
       (target as HTMLInputElement).checked = d.isChecked;
       (target as HTMLInputElement).value = d.text;
     } catch (error) {

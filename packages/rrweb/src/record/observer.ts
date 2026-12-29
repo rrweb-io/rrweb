@@ -1,6 +1,7 @@
 import {
   type MaskInputOptions,
   maskInputValue,
+  needMaskingText,
   Mirror,
   getInputType,
   toLowerCase,
@@ -13,18 +14,24 @@ import {
   getWindowScroll,
   getWindowHeight,
   getWindowWidth,
+  getShadowHost,
   isBlocked,
   legacy_isTouchEvent,
   StyleSheetMirror,
   nowTimestamp,
 } from '../utils';
 import { patch } from '@rrweb/utils';
-import type { observerParam, MutationBufferParam } from '../types';
+import type {
+  observerParam,
+  MutationBufferParam,
+  InputRecorderOptions,
+} from '../types';
 import {
   IncrementalSource,
   MouseInteractions,
   PointerTypes,
   MediaInteractions,
+  NodeType,
 } from '@rrweb/types';
 import type {
   mutationCallBack,
@@ -36,7 +43,6 @@ import type {
   styleSheetRuleCallback,
   viewportResizeCallback,
   inputValue,
-  inputCallback,
   hookResetter,
   hooksParam,
   Arguments,
@@ -49,6 +55,7 @@ import type {
   SelectionRange,
   selectionCallback,
   customElementCallback,
+  serializedNodeWithId,
 } from '@rrweb/types';
 import MutationBuffer from './mutation';
 import { callbackWrapper } from './error-handler';
@@ -101,7 +108,12 @@ export function initMutationObserver(
     childList: true,
     subtree: true,
   });
+  options.inputRecorder.flushMutations.set(rootEl, () => {
+    const records = observer.takeRecords();
+    if (records.length) mutationBuffer.processMutations(records);
+  });
   const stop = () => {
+    options.inputRecorder.flushMutations.delete(rootEl);
     observer.disconnect();
     mutationBuffers.delete(mutationBuffer);
     releaseObserverConstructor();
@@ -391,10 +403,8 @@ function initViewportResizeObserver(
 }
 
 export const INPUT_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
-const lastInputValueMap: WeakMap<EventTarget, inputValue> = new WeakMap();
-function initInputObserver({
+export function createInputRecorder({
   inputCb,
-  doc,
   mirror,
   blockClass,
   blockSelector,
@@ -402,36 +412,193 @@ function initInputObserver({
   ignoreSelector,
   maskInputOptions,
   maskInputFn,
-  sampling,
+  maskTextClass,
+  maskTextSelector,
+  maskTextFn,
   userTriggeredOnInput,
-}: observerParam): listenerHandler {
-  function eventHandler(event: Event) {
-    let target = getEventTarget(event) as HTMLElement | null;
-    const userTriggered = event.isTrusted;
-    const tagName = target && target.tagName;
+}: InputRecorderOptions) {
+  const flushMutations = new WeakMap<Node, () => void>();
+  const emit = callbackWrapper(inputCb);
+  const lastInputValueMap = new WeakMap<
+    Element,
+    inputValue & { replayOptionId?: number }
+  >();
+  // What a replayer has for each option of a multiple select. An entry only
+  // applies to the serialization it was made for, as a newer one replaces it.
+  const optionStates = new WeakMap<
+    Element,
+    { meta: serializedNodeWithId | null; selected?: boolean }
+  >();
 
-    /**
-     * If a site changes the value 'selected' of an option element, the value of its parent element, usually a select element, will be changed as well.
-     * We can treat this change as a value change of the select element the current target belongs to.
-     */
-    if (target && tagName === 'OPTION') {
-      target = dom.parentElement(target);
+  function replayedSelected(option: HTMLOptionElement) {
+    const meta = mirror.getMeta(option);
+    const state = optionStates.get(option);
+    if (state && state.meta === meta) return state.selected;
+    return meta?.type === NodeType.Element && meta.attributes.selected === true;
+  }
+
+  function setReplayedSelected(option: Element, selected?: boolean) {
+    optionStates.set(option, { meta: mirror.getMeta(option), selected });
+  }
+
+  // Even without a value, the option ID reveals the selection. It's only public
+  // if maskInputFn leaves every value as is, as others can look the same masked.
+  function isSelectMasked(select: HTMLSelectElement) {
+    return (
+      Boolean(maskInputOptions.select) &&
+      !(
+        maskInputFn &&
+        Array.from(select.options).every(
+          ({ value }) => maskInputFn(value, select) === value,
+        )
+      )
+    );
+  }
+
+  function isTextMasked(node: Node) {
+    if (needMaskingText(node, maskTextClass, maskTextSelector, true))
+      return true;
+    // Snapshots also mask everything inside masked shadow hosts and iframes,
+    // but ancestor checks stop at the shadow root or document.
+    try {
+      let parent: Element | null | undefined;
+      while (
+        (parent =
+          getShadowHost(parent || node) ||
+          dom.ownerDocument(parent || node)?.defaultView?.frameElement)
+      ) {
+        if (isBlocked(parent, maskTextClass, maskTextSelector, true))
+          return true;
+      }
+    } catch {
+      // needMaskingText also ignores invalid selectors.
+    }
+    return false;
+  }
+
+  // The text a snapshot has for this node, with the same blocking and masking.
+  function recordedText(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.textContent || '';
+      if (!isTextMasked(node)) return text;
+      return maskTextFn
+        ? maskTextFn(text, dom.parentElement(node))
+        : text.replace(/\S/g, '*');
     }
     if (
-      !target ||
-      !tagName ||
-      INPUT_TAGS.indexOf(tagName) < 0 ||
-      isBlocked(target as Node, blockClass, blockSelector, true)
-    ) {
-      return;
-    }
+      node.nodeType !== Node.ELEMENT_NODE ||
+      node.nodeName === 'SCRIPT' ||
+      isBlocked(node, blockClass, blockSelector, false)
+    )
+      return '';
+    return Array.from(dom.childNodes(node), recordedText).join('');
+  }
 
-    if (
-      target.classList.contains(ignoreClass) ||
-      (ignoreSelector && target.matches(ignoreSelector))
-    ) {
-      return;
+  // Older replayers assign this to option.value.
+  function recordedValue(option: HTMLOptionElement) {
+    if (option.hasAttribute('value')) return option.value;
+    return recordedText(option)
+      .replace(/[\t\n\f\r ]+/g, ' ')
+      .replace(/^ | $/g, '');
+  }
+
+  // .value selects the first match, which may differ from selectedIndex.
+  function firstMatch(select: HTMLSelectElement, value: string) {
+    const options = select.options;
+    for (let i = 0; i < options.length; i++) {
+      if (options[i].value === value) return options[i];
     }
+  }
+
+  function recordModeChange(select: HTMLSelectElement, addedIds: Set<number>) {
+    const previous = lastInputValueMap.get(select);
+    if (select.multiple && previous) {
+      // Forward playback matched at input time. A seek resolves the value
+      // at the mode change, after this batch's additions and renames.
+      const match = firstMatch(select, previous.text);
+      if (
+        match?.selected &&
+        mirror.getId(match) === previous.replayOptionId &&
+        (!addedIds.size ||
+          !Array.from(select.selectedOptions).some((item) =>
+            addedIds.has(mirror.getId(item)),
+          ))
+      ) {
+        lastInputValueMap.delete(select);
+        // Other options can be selected already, with their input still pending.
+        for (let i = 0; i < select.options.length; i++) {
+          setReplayedSelected(select.options[i], select.options[i] === match);
+        }
+        return;
+      }
+    }
+    // Replay follows browser defaults and .value while it's a single select.
+    if (select.multiple || previous) {
+      for (let i = 0; i < select.options.length; i++) {
+        setReplayedSelected(select.options[i], undefined);
+      }
+    }
+    recordOptions(select);
+  }
+
+  function recordOptions(
+    select: HTMLSelectElement,
+    userTriggered = false,
+    option?: HTMLOptionElement,
+  ) {
+    lastInputValueMap.delete(select);
+    // Checking for masking reads every option. So when an option changed, record
+    // the whole select, and skip the other options of a bulk change here.
+    if (option && replayedSelected(option) === option.selected) return;
+    if (shouldIgnore(select) || isSelectMasked(select)) return;
+    const { multiple, options } = select;
+    for (let i = 0; i < options.length; i++) {
+      const item = options[i];
+      const selected = item.selected;
+      // Read on each iteration, as emitting can trigger a full snapshot which
+      // already includes the remaining changes.
+      const previous = replayedSelected(item);
+      // On collapse always emit the surviving option.
+      if (previous === selected && (multiple || !selected)) continue;
+      const id = mirror.getId(item);
+      if (id === -1 || !mirror.has(id) || shouldIgnore(item)) continue;
+      setReplayedSelected(item, selected);
+      emit({
+        text: recordedValue(item),
+        isChecked: selected,
+        ...(userTriggeredOnInput && { userTriggered }),
+        id,
+      });
+    }
+  }
+
+  function shouldIgnore(element: HTMLElement) {
+    return (
+      isBlocked(element, blockClass, blockSelector, true) ||
+      element.classList.contains(ignoreClass) ||
+      (ignoreSelector && element.matches(ignoreSelector))
+    );
+  }
+
+  function recordInput(target: HTMLElement | null, event?: Event) {
+    const userTriggered = event?.isTrusted ?? false;
+    const tagName = target?.tagName;
+    if (!target || !tagName) return;
+    if (tagName === 'SELECT' || tagName === 'OPTION') {
+      const option =
+        tagName === 'OPTION' ? (target as HTMLOptionElement) : undefined;
+      const select = option
+        ? option.closest('select')
+        : (target as HTMLSelectElement);
+      if (!select) return;
+      // A synthetic input can run before the multiple mutation is delivered.
+      if (event && !userTriggered) flushMutations.get(select.getRootNode())?.();
+      if (select.multiple) {
+        recordOptions(select, userTriggered, option);
+        return;
+      }
+    }
+    if (INPUT_TAGS.indexOf(tagName) < 0 || shouldIgnore(target)) return;
     let text = (target as HTMLInputElement).value;
     let isChecked = false;
     const type: Lowercase<string> = getInputType(target) || '';
@@ -461,7 +628,7 @@ function initInputObserver({
     // the other radios with the same name attribute will be unchecked.
     const name: string | undefined = (target as HTMLInputElement).name;
     if (type === 'radio' && name && isChecked) {
-      doc
+      target.ownerDocument
         .querySelectorAll(`input[type="radio"][name="${name}"]`)
         .forEach((el) => {
           if (el !== target) {
@@ -476,24 +643,50 @@ function initInputObserver({
         });
     }
   }
-  function cbWithDedup(target: EventTarget, v: inputValue) {
+  function cbWithDedup(target: Element, v: inputValue) {
     const lastInputValue = lastInputValueMap.get(target);
     if (
       !lastInputValue ||
       lastInputValue.text !== v.text ||
       lastInputValue.isChecked !== v.isChecked
     ) {
-      lastInputValueMap.set(target, v);
-      const id = mirror.getId(target as Node);
-      callbackWrapper(inputCb)({
-        ...v,
-        id,
-      });
+      lastInputValueMap.set(
+        target,
+        target.tagName === 'SELECT'
+          ? {
+              ...v,
+              replayOptionId: mirror.getId(
+                firstMatch(target as HTMLSelectElement, v.text),
+              ),
+            }
+          : v,
+      );
+      emit({ ...v, id: mirror.getId(target) });
     }
   }
+  return {
+    recordInput,
+    recordModeChange,
+    isSelectMasked,
+    invalidateInput: (element: Element) => {
+      if (element.nodeName === 'OPTION') setReplayedSelected(element);
+      else lastInputValueMap.delete(element);
+    },
+    flushMutations,
+  };
+}
+
+function initInputObserver({
+  doc,
+  sampling,
+  inputRecorder,
+}: observerParam): listenerHandler {
+  const recordInput = callbackWrapper(inputRecorder.recordInput);
+  const eventHandler = (event: Event) =>
+    recordInput(getEventTarget(event) as HTMLElement | null, event);
   const events = sampling.input === 'last' ? ['change'] : ['input', 'change'];
   const handlers: Array<listenerHandler | hookResetter> = events.map(
-    (eventName) => on(eventName, callbackWrapper(eventHandler), doc),
+    (eventName) => on(eventName, eventHandler, doc),
   );
   const currentWindow = doc.defaultView;
   if (!currentWindow) {
@@ -521,12 +714,8 @@ function initInputObserver({
           p[0],
           p[1],
           {
-            set() {
-              // mock to a normal event
-              callbackWrapper(eventHandler)({
-                target: this as EventTarget,
-                isTrusted: false, // userTriggered to false as this could well be programmatic
-              } as Event);
+            set(this: HTMLElement) {
+              recordInput(this);
             },
           },
           false,
@@ -1220,7 +1409,6 @@ function mergeHooks(o: observerParam, hooks: hooksParam) {
     mouseInteractionCb,
     scrollCb,
     viewportResizeCb,
-    inputCb,
     mediaInteractionCb,
     styleSheetRuleCb,
     styleDeclarationCb,
@@ -1258,12 +1446,6 @@ function mergeHooks(o: observerParam, hooks: hooksParam) {
       hooks.viewportResize(...p);
     }
     viewportResizeCb(...p);
-  };
-  o.inputCb = (...p: Arguments<inputCallback>) => {
-    if (hooks.input) {
-      hooks.input(...p);
-    }
-    inputCb(...p);
   };
   o.mediaInteractionCb = (...p: Arguments<mediaInteractionCallback>) => {
     if (hooks.mediaInteaction) {

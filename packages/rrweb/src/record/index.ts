@@ -4,7 +4,11 @@ import {
   type MaskInputOptions,
   createMirror,
 } from 'rrweb-snapshot';
-import { initObservers, mutationBuffers } from './observer';
+import {
+  createInputRecorder,
+  initObservers,
+  mutationBuffers,
+} from './observer';
 import {
   on,
   getWindowWidth,
@@ -315,10 +319,31 @@ function record<T = eventWithTime>(
     dataURLOptions,
   });
 
+  const inputRecorder = createInputRecorder({
+    mirror,
+    blockClass,
+    blockSelector,
+    ignoreClass,
+    ignoreSelector,
+    maskInputOptions,
+    maskInputFn,
+    maskTextClass,
+    maskTextSelector,
+    maskTextFn,
+    userTriggeredOnInput,
+    inputCb(value) {
+      hooks?.input?.(value);
+      wrappedEmit({
+        type: EventType.IncrementalSnapshot,
+        data: { source: IncrementalSource.Input, ...value },
+      });
+    },
+  });
   const shadowDomManager = new ShadowDomManager({
     mutationCb: wrappedMutationEmit,
     scrollCb: wrappedScrollEmit,
     bypassOptions: {
+      inputRecorder,
       blockClass,
       blockSelector,
       maskTextClass,
@@ -431,6 +456,7 @@ function record<T = eventWithTime>(
     const observe = (doc: Document) => {
       return callbackWrapper(initObservers)(
         {
+          inputRecorder,
           mutationCb: wrappedMutationEmit,
           mousemoveCb: (positions, source) =>
             wrappedEmit({
@@ -455,14 +481,6 @@ function record<T = eventWithTime>(
               data: {
                 source: IncrementalSource.ViewportResize,
                 ...d,
-              },
-            }),
-          inputCb: (v) =>
-            wrappedEmit({
-              type: EventType.IncrementalSnapshot,
-              data: {
-                source: IncrementalSource.Input,
-                ...v,
               },
             }),
           mediaInteractionCb: (p) =>
@@ -517,8 +535,6 @@ function record<T = eventWithTime>(
             });
           },
           blockClass,
-          ignoreClass,
-          ignoreSelector,
           maskTextClass,
           maskTextSelector,
           maskInputOptions,
@@ -527,7 +543,6 @@ function record<T = eventWithTime>(
           recordDOM,
           recordCanvas,
           inlineImages,
-          userTriggeredOnInput,
           collectFonts,
           doc,
           maskInputFn,
