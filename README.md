@@ -41,7 +41,7 @@
 
 rrweb takes a snapshot of the page, then records each DOM change, click, scroll and input as an event. The player rebuilds the page from those events, so you can pause a replay and inspect real HTML and CSS.
 
-rrweb [powers session replay](#powered-by-rrweb) at Sentry, PostHog, Datadog, Mixpanel, Amplitude, New Relic and Pendo.
+rrweb [powers session replay](#powered-by-rrweb) in Sentry, PostHog, Datadog, Mixpanel, Amplitude, New Relic and Pendo.
 
 ## Quick start
 
