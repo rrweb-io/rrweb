@@ -232,6 +232,17 @@ describe('isBlockedElement()', () => {
       subject('<div data-rr-block />', { blockSelector: '[data-rr-block]' }),
     ).toEqual(true);
   });
+
+  it('blocks every element that matches a RegExp', () => {
+    // g and y keep state between matches, and a frozen one can't be changed
+    for (const regex of [/rr-block/g, /rr-block/y, Object.freeze(/rr-block/)]) {
+      const blocked = ['rr-block', 'rr-block', 'public', 'rr-block'].map(
+        (name) =>
+          _isBlockedElement(render(`<div class="${name}" />`), regex, null),
+      );
+      expect(blocked).toEqual([true, true, false, true]);
+    }
+  });
 });
 
 describe('inline images', () => {
