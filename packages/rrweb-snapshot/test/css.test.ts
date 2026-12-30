@@ -98,6 +98,19 @@ li[attr="weirder\\"("] a.\\:hover {background-color: red;}`);
 li[attr="has,comma"] a.\\:hover {background: red;}`,
       );
     });
+
+    it('leaves an escaped :hover in a class name unchanged', () => {
+      const cssText = '.dark\\:hover\\:bg-blue:hover {background: blue;}';
+      expect(parse(pseudoClassPlugin, cssText)).toEqual(
+        `.dark\\:hover\\:bg-blue:hover,
+.dark\\:hover\\:bg-blue.\\:hover {background: blue;}`,
+      );
+    });
+
+    it('does not add a selector when every :hover is escaped', () => {
+      const cssText = '.md\\:hover\\:underline {text-decoration: underline;}';
+      expect(parse(pseudoClassPlugin, cssText)).toEqual(cssText);
+    });
   });
 });
 
