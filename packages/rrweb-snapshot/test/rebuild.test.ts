@@ -601,6 +601,37 @@ ul li.specified c.\\:hover img {
     );
   });
 
+  it('keeps elements that follow the body after it', () => {
+    const element = (id: number, tagName: string) => ({
+      id,
+      type: NodeType.Element as const,
+      tagName,
+      attributes: {},
+      childNodes: [],
+    });
+    rebuild(
+      {
+        id: 1,
+        type: NodeType.Document,
+        childNodes: [
+          {
+            ...element(2, 'html'),
+            childNodes: [
+              element(3, 'head'),
+              element(4, 'body'),
+              // Browser extensions add elements here.
+              element(5, 'div'),
+            ],
+          },
+        ],
+      },
+      { doc: document, cache, mirror, UNSAFE_allowUnprotectedRebuild: true },
+    );
+    expect(
+      Array.from(document.documentElement.children, (child) => child.tagName),
+    ).toEqual(['HEAD', 'BODY', 'DIV']);
+  });
+
   it('should not incorrectly interpret at rules', () => {
     // the ':hover' in the below is a decoy which is not part of the selector,
     const should_not_modify =
