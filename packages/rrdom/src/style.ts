@@ -27,19 +27,29 @@ export function toCSSText(style: Record<string, string>): string {
 }
 
 /**
+ * The names of custom properties are case-sensitive and can contain almost any character, so they
+ * are never converted.
+ */
+export const isCustomProperty = (name: string): boolean =>
+  name.startsWith('--');
+
+/**
  * Camelize a hyphen-delimited string.
  */
 const camelizeRE = /-([a-z])/g;
-const CUSTOM_PROPERTY_REGEX = /^--[a-zA-Z0-9-]+$/;
 export const camelize = (str: string): string => {
-  if (CUSTOM_PROPERTY_REGEX.test(str)) return str;
-  return str.replace(camelizeRE, (_, c: string) => (c ? c.toUpperCase() : ''));
+  if (isCustomProperty(str)) return str;
+  return str
+    .toLowerCase()
+    .replace(camelizeRE, (_, c: string) => c.toUpperCase());
 };
 
 /**
- * Hyphenate a camelCase string.
+ * Hyphenate a camelCase string. A leading capital is a vendor prefix: `WebkitLineClamp` becomes
+ * `-webkit-line-clamp`.
  */
-const hyphenateRE = /\B([A-Z])/g;
+const hyphenateRE = /[A-Z]/g;
 export const hyphenate = (str: string): string => {
-  return str.replace(hyphenateRE, '-$1').toLowerCase();
+  if (isCustomProperty(str)) return str;
+  return str.replace(hyphenateRE, '-$&').toLowerCase();
 };
