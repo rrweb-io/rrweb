@@ -1,5 +1,5 @@
 import { NodeType as RRNodeType } from '@rrweb/types';
-import { parseCSSText, camelize, toCSSText } from './style';
+import { parseCSSText, camelize, isCustomProperty, toCSSText } from './style';
 export interface IRRNode {
   parentElement: IRRNode | null;
   parentNode: IRRNode | null;
@@ -449,13 +449,14 @@ export class BaseRRElement extends BaseRRNode implements IRRElement {
     const style = (
       this.attributes.style ? parseCSSText(this.attributes.style) : {}
     ) as CSSStyleDeclaration;
-    const hyphenateRE = /\B([A-Z])/g;
+    const isCamelCase = (name: string) =>
+      !isCustomProperty(name) && /\B[A-Z]/.test(name);
     style.setProperty = (
       name: string,
       value: string | null,
       priority?: string | null,
     ) => {
-      if (hyphenateRE.test(name)) return;
+      if (isCamelCase(name)) return;
       const normalizedName = camelize(name);
       if (!value) delete style[normalizedName];
       else style[normalizedName] = value;
@@ -463,7 +464,7 @@ export class BaseRRElement extends BaseRRNode implements IRRElement {
       this.attributes.style = toCSSText(style);
     };
     style.removeProperty = (name: string) => {
-      if (hyphenateRE.test(name)) return '';
+      if (isCamelCase(name)) return '';
       const normalizedName = camelize(name);
       const value = style[normalizedName] || '';
       delete style[normalizedName];

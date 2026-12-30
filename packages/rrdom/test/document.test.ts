@@ -608,6 +608,66 @@ describe('Basic RRDocument implementation', () => {
       expect(style.removeProperty('margin')).toEqual('');
     });
 
+    it('keeps other property names intact when a property changes', () => {
+      const node = document.createElement('div');
+      for (const declaration of [
+        '-webkit-line-clamp: 2;',
+        '-moz-border-radius: 10px;',
+        '-ms-transform: none;',
+        '--myColor: red;',
+        '--my-color: red;',
+        '--foo_bar: red;',
+        '--größe: 1px;',
+      ]) {
+        node.setAttribute('style', declaration);
+        node.style.setProperty('color', 'blue');
+        expect(node.getAttribute('style')).toEqual(
+          `${declaration} color: blue;`,
+        );
+        node.style.removeProperty('color');
+        expect(node.getAttribute('style')).toEqual(declaration);
+      }
+
+      // the names of other properties are case-insensitive
+      node.setAttribute('style', 'Width: 1px; -WEBKIT-Line-Clamp: 2');
+      node.style.setProperty('color', 'blue');
+      expect(node.getAttribute('style')).toEqual(
+        'width: 1px; -webkit-line-clamp: 2; color: blue;',
+      );
+    });
+
+    it('can set and remove vendor-prefixed and custom properties', () => {
+      const node = document.createElement('div');
+      for (const name of [
+        '-webkit-line-clamp',
+        '--myColor',
+        '--foo_bar',
+        '--größe',
+      ]) {
+        node.setAttribute('style', 'color: blue;');
+        node.style.setProperty(name, '1');
+        expect(node.getAttribute('style')).toEqual(`color: blue; ${name}: 1;`);
+        expect(node.style.removeProperty(name)).toEqual('1');
+        expect(node.getAttribute('style')).toEqual('color: blue;');
+      }
+
+      // custom properties that differ only in case are different properties
+      node.setAttribute('style', '--myColor: red; --mycolor: green;');
+      node.style.removeProperty('--mycolor');
+      expect(node.getAttribute('style')).toEqual('--myColor: red;');
+    });
+
+    it('keeps rejecting camelCase names when they are repeated', () => {
+      const node = document.createElement('div');
+      node.setAttribute('style', 'background-color: red;');
+      const style = node.style;
+      for (let i = 0; i < 2; i++) {
+        style.setProperty('backgroundColor', 'blue');
+        expect(style.removeProperty('backgroundColor')).toEqual('');
+        expect(node.getAttribute('style')).toEqual('background-color: red;');
+      }
+    });
+
     it('can parse more inline styles correctly', () => {
       const node = document.createElement('div');
       // general
