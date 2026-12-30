@@ -49,6 +49,7 @@ vi.mock('@rrweb/record', () => {
         height: 768,
       },
     });
+    options.emit?.({ timestamp: 1, type: EventType.FullSnapshot, data: {} });
     return vi.fn();
   });
   record.addCustomEvent = mockState.addCustomEvent;
@@ -248,19 +249,14 @@ describe('@rrweb/browser-client load diagnostics', () => {
       ].map((event, index) => ({
         ...event,
         // Each event carries its place in the recording, and the callback
-        // sees the same number that is sent. The recorder's Meta event, left
-        // out below, took 0.
-        sequenceId: index + 1,
+        // sees the same number that is sent. Meta and FullSnapshot took 0 and 1.
+        sequenceId: index + 2,
       }));
+      expect(emit.mock.calls.map(([event]) => event).slice(2)).toEqual(
+        expected,
+      );
       expect(
-        emit.mock.calls
-          .map(([event]) => event)
-          .filter((event) => event.type !== EventType.Meta),
-      ).toEqual(expected);
-      expect(
-        mockState.send.mock.calls
-          .map(([event]) => JSON.parse(event))
-          .filter((event) => event.type !== EventType.Meta),
+        mockState.send.mock.calls.map(([event]) => JSON.parse(event)).slice(2),
       ).toEqual(expected);
       expect(mockState.addAnnotation).not.toHaveBeenCalled();
       expect(mockState.addCustomEvent).not.toHaveBeenCalled();
@@ -286,6 +282,7 @@ describe('@rrweb/browser-client load diagnostics', () => {
     client.start(options);
     expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
       EventType.Meta,
+      EventType.FullSnapshot,
     ]);
     client.stop(false);
     emit.mockClear();
@@ -295,10 +292,11 @@ describe('@rrweb/browser-client load diagnostics', () => {
     client.start(options);
     expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
       EventType.Meta,
+      EventType.FullSnapshot,
       EventType.Custom,
       EventType.Annotation,
     ]);
-    expect(mockState.send).toHaveBeenCalledTimes(3);
+    expect(mockState.send).toHaveBeenCalledTimes(4);
     client.stop(false);
   });
 
