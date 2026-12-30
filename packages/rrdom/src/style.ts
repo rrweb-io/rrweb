@@ -33,23 +33,36 @@ export function toCSSText(style: Record<string, string>): string {
 export const isCustomProperty = (name: string): boolean =>
   name.startsWith('--');
 
+/** Far more than there are CSS properties, and a limit for recordings with made-up names. */
+const MAX_CACHED_NAMES = 2000;
+
+/** Recordings use the same few property names over and over, so conversions are remembered. */
+function cached(convert: (name: string) => string) {
+  const results = new Map<string, string>();
+  return (name: string): string => {
+    if (isCustomProperty(name)) return name;
+    let result = results.get(name);
+    if (result === undefined) {
+      result = convert(name);
+      if (results.size < MAX_CACHED_NAMES) results.set(name, result);
+    }
+    return result;
+  };
+}
+
 /**
  * Camelize a hyphen-delimited string.
  */
 const camelizeRE = /-([a-z])/g;
-export const camelize = (str: string): string => {
-  if (isCustomProperty(str)) return str;
-  return str
-    .toLowerCase()
-    .replace(camelizeRE, (_, c: string) => c.toUpperCase());
-};
+export const camelize = cached((str) =>
+  str.toLowerCase().replace(camelizeRE, (_, c: string) => c.toUpperCase()),
+);
 
 /**
  * Hyphenate a camelCase string. A leading capital is a vendor prefix: `WebkitLineClamp` becomes
  * `-webkit-line-clamp`.
  */
 const hyphenateRE = /[A-Z]/g;
-export const hyphenate = (str: string): string => {
-  if (isCustomProperty(str)) return str;
-  return str.replace(hyphenateRE, '-$&').toLowerCase();
-};
+export const hyphenate = cached((str) =>
+  str.replace(hyphenateRE, '-$&').toLowerCase(),
+);

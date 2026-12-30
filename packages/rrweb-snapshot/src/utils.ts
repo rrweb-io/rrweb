@@ -339,6 +339,34 @@ export function is2DCanvasBlank(canvas: HTMLCanvasElement): boolean {
   return true;
 }
 
+/**
+ * Are the attributes the same as JSON, including their order? Only writes the JSON if it has to:
+ * this runs for every node that a recording adds again.
+ */
+function areAttributesEqual(
+  a: elementNode['attributes'],
+  b: elementNode['attributes'],
+): boolean {
+  if (a === b) return true;
+  const names = Object.keys(a);
+  const otherNames = Object.keys(b);
+  let isSame = names.length === otherNames.length;
+  for (let i = 0; isSame && i < names.length; i++) {
+    const name = names[i];
+    const value = a[name];
+    const otherValue = b[name];
+    isSame = name === otherNames[i] && value === otherValue;
+    if (
+      name === otherNames[i] &&
+      typeof value === 'string' &&
+      typeof otherValue === 'string' &&
+      value !== otherValue
+    )
+      return false;
+  }
+  return isSame || JSON.stringify(a) === JSON.stringify(b);
+}
+
 export function isNodeMetaEqual(a: serializedNode, b: serializedNode): boolean {
   if (!a || !b || a.type !== b.type) return false;
   if (a.type === NodeType.Document)
@@ -358,8 +386,7 @@ export function isNodeMetaEqual(a: serializedNode, b: serializedNode): boolean {
   else if (a.type === NodeType.Element)
     return (
       a.tagName === (b as elementNode).tagName &&
-      JSON.stringify(a.attributes) ===
-        JSON.stringify((b as elementNode).attributes) &&
+      areAttributesEqual(a.attributes, (b as elementNode).attributes) &&
       a.isSVG === (b as elementNode).isSVG &&
       a.needBlock === (b as elementNode).needBlock
     );
