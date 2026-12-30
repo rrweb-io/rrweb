@@ -1,5 +1,5 @@
 import { NodeType as RRNodeType } from '@rrweb/types';
-import { parseCSSText, camelize, isCustomProperty, toCSSText } from './style';
+import { InlineStyle } from './inline-style';
 export interface IRRNode {
   parentElement: IRRNode | null;
   parentNode: IRRNode | null;
@@ -409,6 +409,7 @@ export class BaseRRElement extends BaseRRNode implements IRRElement {
   public shadowRoot: IRRElement | null = null;
   public scrollLeft?: number;
   public scrollTop?: number;
+  private inlineStyle?: InlineStyle;
 
   constructor(tagName: string) {
     super();
@@ -445,33 +446,10 @@ export class BaseRRElement extends BaseRRNode implements IRRElement {
     return this.attributes.class || '';
   }
 
-  public get style() {
-    const style = (
-      this.attributes.style ? parseCSSText(this.attributes.style) : {}
-    ) as CSSStyleDeclaration;
-    const isCamelCase = (name: string) =>
-      !isCustomProperty(name) && /\B[A-Z]/.test(name);
-    style.setProperty = (
-      name: string,
-      value: string | null,
-      priority?: string | null,
-    ) => {
-      if (isCamelCase(name)) return;
-      const normalizedName = camelize(name);
-      if (!value) delete style[normalizedName];
-      else style[normalizedName] = value;
-      if (priority === 'important') style[normalizedName] += ' !important';
-      this.attributes.style = toCSSText(style);
-    };
-    style.removeProperty = (name: string) => {
-      if (isCamelCase(name)) return '';
-      const normalizedName = camelize(name);
-      const value = style[normalizedName] || '';
-      delete style[normalizedName];
-      this.attributes.style = toCSSText(style);
-      return value;
-    };
-    return style;
+  public get style(): CSSStyleDeclaration {
+    if (!this.inlineStyle?.isCurrent(this.attributes))
+      this.inlineStyle = new InlineStyle(this.attributes);
+    return this.inlineStyle.declaration;
   }
 
   public getAttribute(name: string): string | null {

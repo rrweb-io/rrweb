@@ -153,6 +153,25 @@ describe('utils', () => {
       expect(isNodeMetaEqual(element1, element3)).toBeFalsy();
       expect(isNodeMetaEqual(element2, element3)).toBeFalsy();
     });
+
+    it('should compare attributes like JSON', () => {
+      const values = ['', 'a', '1', 1, 0, true, null, undefined, { a: 'b' }];
+      const all: Record<string, unknown>[] = [{}];
+      for (const x of values)
+        for (const y of values)
+          all.push({ x }, { x, y }, { y, x }, { x: y }, { y: x });
+      const element = (attributes: unknown) =>
+        ({ ...element1, attributes } as serializedNode);
+      const wrong = [];
+      for (const a of all)
+        for (const b of all)
+          if (
+            isNodeMetaEqual(element(a), element(b)) !==
+            (JSON.stringify(a) === JSON.stringify(b))
+          )
+            wrong.push([a, b]);
+      expect(wrong).toEqual([]);
+    });
   });
   describe('extractFileExtension', () => {
     test('absolute path', () => {

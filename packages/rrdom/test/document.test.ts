@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { NodeType as RRNodeType } from '@rrweb/types';
+import * as styleText from '../src/style';
 import {
   BaseRRDocument,
   BaseRRDocumentType,
@@ -606,6 +607,74 @@ describe('Basic RRDocument implementation', () => {
       );
       // remove a non-exist property
       expect(style.removeProperty('margin')).toEqual('');
+    });
+
+    it('writes the style attribute when it is read', () => {
+      const node = document.createElement('div');
+      node.attributes.style =
+        'color: blue; -webkit-line-clamp: 2; --myColor: a';
+      const toText = vi.spyOn(styleText, 'toCSSText');
+      const parse = vi.spyOn(styleText, 'parseCSSText');
+      for (let i = 0; i < 100; i++) node.style.setProperty('width', `${i}px`);
+      node.style.removeProperty('color');
+      node.style.removeProperty('-webkit-line-clamp');
+      node.style.removeProperty('--myColor');
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(toText).not.toHaveBeenCalled();
+      expect(node.getAttribute('style')).toEqual('width: 99px;');
+      expect({ ...node.attributes }).toEqual({ style: 'width: 99px;' });
+      expect(toText).toHaveBeenCalledTimes(1);
+      node.style.setProperty('height', '1px');
+      expect(node.toString()).toEqual('DIV style="width: 99px; height: 1px;" ');
+      expect(parse).toHaveBeenCalledTimes(1);
+      vi.restoreAllMocks();
+    });
+
+    it('follows changes of the attribute after a change of the style', () => {
+      const node = document.createElement('div');
+      const change = () => node.style.setProperty('color', 'red');
+      change();
+      delete node.attributes.style;
+      expect(node.style.color).toBeUndefined();
+      change();
+      node.attributes.style = 'width: 1px';
+      expect(node.attributes.style).toEqual('width: 1px');
+      expect(node.style.color).toBeUndefined();
+      change();
+      expect(node.attributes.style).toEqual('width: 1px; color: red;');
+      change();
+      node.setAttribute('style', 'height: 1px');
+      change();
+      expect(node.attributes.style).toEqual('height: 1px; color: red;');
+      change();
+      node.removeAttribute('style');
+      expect(node.getAttribute('style')).toBeNull();
+      expect('style' in node.attributes).toBe(false);
+      expect(node.style.color).toBeUndefined();
+      change();
+      delete node.attributes.style;
+      expect(node.style.color).toBeUndefined();
+      node.style.removeProperty('color');
+      expect(node.attributes.style).toEqual('');
+    });
+
+    it('accepts properties with the names of its methods', () => {
+      const node = document.createElement('div');
+      node.style.setProperty('remove-property', null);
+      node.style.setProperty('set-property', 'red');
+      node.style.setProperty('color', 'red');
+      expect(node.style.removeProperty('color')).toEqual('red');
+      expect(node.attributes.style).toEqual('');
+    });
+
+    it('keeps the order of attributes', () => {
+      const node = document.createElement('div');
+      node.attributes.style = 'color: blue';
+      node.attributes.title = 'a';
+      node.style.setProperty('color', 'red');
+      expect(Object.keys(node.attributes)).toEqual(['style', 'title']);
+      expect(node.toString()).toEqual('DIV style="color: red;" title="a" ');
+      expect(Object.keys(node.attributes)).toEqual(['style', 'title']);
     });
 
     it('keeps other property names intact when a property changes', () => {

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import { NodeType as RRNodeType } from '@rrweb/types';
@@ -17,6 +17,7 @@ import {
   RRStyleElement,
   RRText,
 } from '../src/document-nodejs';
+import { RRStyleDeclaration } from '../src/style-declaration';
 import { buildFromDom } from 'rrdom';
 
 describe('RRDocument for nodejs environment', () => {
@@ -386,6 +387,81 @@ describe('RRDocument for nodejs environment', () => {
       );
       // remove a non-exist property
       expect(style.removeProperty('margin')).toEqual('');
+    });
+
+    it('can remove the style attribute', () => {
+      const node = rrdom.createElement('div');
+      const style = node.style;
+      node.setAttribute('style', 'color: blue; width: 78% !important;');
+      node.setAttribute('title', 'a');
+      node.removeAttribute('Style');
+      expect(node.getAttribute('style')).toEqual('');
+      expect(node.style).toBe(style);
+      expect(style.length).toEqual(0);
+      expect(style.color).toEqual('');
+      node.removeAttribute('title');
+      expect(node.getAttribute('title')).toBeNull();
+
+      // it can be set again
+      style.setProperty('color', 'red');
+      expect(node.getAttribute('style')).toEqual('color: red;');
+    });
+
+    it('keeps the style text up to date with every kind of change', () => {
+      const style = rrdom.createElement('div').style;
+      style.cssText = 'color: blue; margin: 1px 2px';
+      expect(style.cssText).toEqual('color: blue; margin: 1px 2px;');
+      style.setProperty('--custom', 'x');
+      style.color = 'red';
+      expect(style.cssText).toEqual(
+        'color: red; margin: 1px 2px; --custom: x;',
+      );
+      style.removeProperty('margin');
+      expect(style.cssText).toEqual('color: red; --custom: x;');
+    });
+
+    it('does not serialize styles while changing them', () => {
+      const node = rrdom.createElement('div');
+      const getPropertyValue = vi.spyOn(node.style, 'getPropertyValue');
+      node.setAttribute('style', 'color: red; top: 1px; left: 2px;');
+      node.style.setProperty('width', '3px');
+      node.style.removeProperty('top');
+      expect(getPropertyValue).not.toHaveBeenCalled();
+      expect(node.getAttribute('style')).toEqual(
+        'color: red; left: 2px; width: 3px;',
+      );
+    });
+
+    it('parses the style attribute when it is read', () => {
+      const setCssText = vi.spyOn(
+        RRStyleDeclaration.prototype,
+        'cssText',
+        'set',
+      );
+      const node = rrdom.createElement('div');
+      node.setAttribute('style', 'color: red');
+      node.setAttribute('style', 'color: blue');
+      expect(setCssText).not.toHaveBeenCalled();
+      expect(node.getAttribute('style')).toEqual('color: blue;');
+      expect(node.getAttribute('style')).toEqual('color: blue;');
+      expect(setCssText).toHaveBeenCalledTimes(1);
+
+      // a style that somebody has stays up to date
+      const style = node.style;
+      node.setAttribute('style', 'color: green; top: 1px');
+      expect(style.color).toEqual('green');
+      expect(style.length).toEqual(2);
+      setCssText.mockRestore();
+    });
+
+    it('accepts any text as the style attribute', () => {
+      const node = rrdom.createElement('div');
+      for (const text of ['@media print {', '}', 'color', '{', '"']) {
+        node.setAttribute('style', 'color: red');
+        expect(() => node.setAttribute('style', text)).not.toThrow();
+        expect(node.getAttribute('style')).toEqual('');
+        expect(node.style.length).toEqual(0);
+      }
     });
 
     it('can parse more inline styles correctly', () => {
