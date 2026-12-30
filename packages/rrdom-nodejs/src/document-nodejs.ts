@@ -1,6 +1,5 @@
 import { NodeType as RRNodeType } from '@rrweb/types';
 import type { NWSAPI } from 'nwsapi';
-import type { CSSStyleDeclaration as CSSStyleDeclarationType } from 'cssstyle';
 import {
   BaseRRCDATASection,
   BaseRRComment,
@@ -14,12 +13,11 @@ import {
   type IRRDocument,
   type CSSStyleDeclaration,
 } from 'rrdom';
+import { RRStyleDeclaration } from './style-declaration';
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-var-requires
 const nwsapi = require('nwsapi');
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-var-requires
 const cssom = require('cssom');
-// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-var-requires
-const cssstyle = require('cssstyle');
 
 export class RRWindow {
   scrollLeft = 0;
@@ -196,18 +194,19 @@ export class RRDocument extends BaseRRDocument implements IRRDocument {
 export class RRDocumentType extends BaseRRDocumentType {}
 
 export class RRElement extends BaseRRElement {
-  private _style: CSSStyleDeclarationType;
+  private _style: RRStyleDeclaration | null = null;
+  /** The last text of the `style` attribute, for as long as nothing has needed it parsed. */
+  private _unparsedStyle: string | null = null;
+  /** Has `style` been read? Its reader can keep the object, so it has to stay up to date. */
+  private _isStyleShared = false;
+
   constructor(tagName: string) {
     super(tagName);
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-    this._style = new cssstyle.CSSStyleDeclaration();
-    const style = this._style;
     Object.defineProperty(this.attributes, 'style', {
-      get() {
-        return style.cssText;
-      },
-      set(cssText: string) {
-        style.cssText = cssText;
+      get: () => this.parsedStyle().cssText,
+      set: (cssText: string) => {
+        this._unparsedStyle = cssText;
+        if (this._isStyleShared) this.parsedStyle();
       },
     });
   }
@@ -215,7 +214,26 @@ export class RRElement extends BaseRRElement {
   // eslint-disable-next-line @typescript-eslint/ban-ts-comment
   // @ts-ignore
   get style() {
-    return this._style as unknown as CSSStyleDeclaration;
+    this._isStyleShared = true;
+    return this.parsedStyle() as unknown as CSSStyleDeclaration;
+  }
+
+  /**
+   * Recordings set the `style` attribute far more often than anything reads it, and parsing it is
+   * slow. So that waits until the first read.
+   */
+  private parsedStyle(): RRStyleDeclaration {
+    const style = (this._style ??= new RRStyleDeclaration());
+    if (this._unparsedStyle !== null) {
+      const cssText = this._unparsedStyle;
+      this._unparsedStyle = null;
+      try {
+        style.cssText = cssText;
+      } catch {
+        // cssstyle throws on some invalid texts, such as an at-rule. An attribute can have any text.
+      }
+    }
+    return style;
   }
 
   attachShadow(_init: ShadowRootInit): RRElement {
@@ -241,7 +259,10 @@ export class RRElement extends BaseRRElement {
   }
 
   removeAttribute(name: string) {
-    delete this.attributes[name.toLowerCase()];
+    const lowerName = name.toLowerCase();
+    // `style` is an accessor that can't be deleted. Without styles, it's an empty string.
+    if (lowerName === 'style') this.attributes.style = '';
+    else delete this.attributes[lowerName];
   }
 
   get firstElementChild(): RRElement | null {
