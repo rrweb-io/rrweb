@@ -36,7 +36,7 @@ import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
 import removeNodeEvents from './events/remove-node';
 import autocompleteMutationEvents from './events/autocomplete-mutation';
-import { ReplayerEvents } from '@rrweb/types';
+import { EventType, IncrementalSource, ReplayerEvents } from '@rrweb/types';
 
 interface ISuite {
   code: string;
@@ -1093,6 +1093,84 @@ describe('replayer', function () {
     await waitForRAF(page);
     await page.evaluate('replayer.pause(600);');
     await checkCorrectness();
+  });
+
+  it('keeps a change to a constructed stylesheet that was created in the same seek', async () => {
+    const element = (
+      id: number,
+      tagName: string,
+      childNodes: unknown[] = [],
+    ) => ({
+      type: 2,
+      tagName,
+      attributes: {},
+      childNodes,
+      id,
+    });
+    const constructedStyleEvents = [
+      {
+        type: EventType.Meta,
+        data: { href: 'about:blank', width: 800, height: 600 },
+        timestamp: 1000,
+      },
+      {
+        type: EventType.FullSnapshot,
+        data: {
+          node: {
+            type: 0,
+            id: 1,
+            childNodes: [
+              element(2, 'html', [element(3, 'head'), element(4, 'body')]),
+            ],
+          },
+          initialOffset: { top: 0, left: 0 },
+        },
+        timestamp: 1001,
+      },
+      // Makes the replayer use its virtual DOM.
+      {
+        type: EventType.IncrementalSnapshot,
+        data: {
+          source: IncrementalSource.Mutation,
+          adds: [],
+          removes: [],
+          texts: [],
+          attributes: [{ id: 4, attributes: { title: 'changed' } }],
+        },
+        timestamp: 1100,
+      },
+      {
+        type: EventType.IncrementalSnapshot,
+        data: {
+          source: IncrementalSource.AdoptedStyleSheet,
+          id: 1,
+          styles: [
+            { styleId: 1, rules: [{ rule: 'div { color: red; }', index: 0 }] },
+          ],
+          styleIds: [1],
+        },
+        timestamp: 1200,
+      },
+      {
+        type: EventType.IncrementalSnapshot,
+        data: {
+          source: IncrementalSource.StyleSheetRule,
+          styleId: 1,
+          adds: [{ rule: 'p { color: blue; }', index: 1 }],
+        },
+        timestamp: 1300,
+      },
+    ];
+    const rules = await page.evaluate(`
+      const { Replayer } = rrweb;
+      const replayer = new Replayer(${JSON.stringify(constructedStyleEvents)});
+      replayer.pause(301);
+      Array.from(
+        replayer.iframe.contentDocument.adoptedStyleSheets[0].cssRules,
+        (rule) => rule.cssText,
+      );
+    `);
+    expect(rules).toEqual(['div { color: red; }', 'p { color: blue; }']);
   });
 
   it('can replay modification events for adoptedStyleSheet', async () => {

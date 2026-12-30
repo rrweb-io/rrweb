@@ -171,14 +171,12 @@ export class Replayer {
   // In the fast-forward mode, only the last selection data needs to be applied.
   private lastSelectionData: selectionData | null = null;
 
-  // In the fast-forward mode using VirtualDom optimization, all stylesheetRule, and styleDeclaration events on constructed StyleSheets will be delayed to get applied until the flush stage.
+  // In the fast-forward mode using VirtualDom optimization, all events that create, adopt or change constructed StyleSheets will be delayed to get applied until the flush stage. They stay in order, as a StyleSheet has to be created before it can be changed.
   private constructedStyleMutations: (
     | styleSheetRuleData
     | styleDeclarationData
+    | adoptedStyleSheetData
   )[] = [];
-
-  // Similar to the reason for constructedStyleMutations.
-  private adoptedStyleSheets: adoptedStyleSheetData[] = [];
 
   private stallControllers: StallController[] = [];
   private stallTimeOffset: number | null = null;
@@ -302,14 +300,11 @@ export class Replayer {
         }
 
         this.constructedStyleMutations.forEach((data) => {
-          this.applyStyleSheetMutation(data);
+          if (data.source === IncrementalSource.AdoptedStyleSheet)
+            this.applyAdoptedStyleSheet(data);
+          else this.applyStyleSheetMutation(data);
         });
         this.constructedStyleMutations = [];
-
-        this.adoptedStyleSheets.forEach((data) => {
-          this.applyAdoptedStyleSheet(data);
-        });
-        this.adoptedStyleSheets = [];
       }
 
       if (this.mousePos) {
@@ -1503,7 +1498,7 @@ export class Replayer {
         break;
       }
       case IncrementalSource.AdoptedStyleSheet: {
-        if (this.usingVirtualDom) this.adoptedStyleSheets.push(d);
+        if (this.usingVirtualDom) this.constructedStyleMutations.push(d);
         else this.applyAdoptedStyleSheet(d);
         break;
       }

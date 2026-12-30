@@ -674,11 +674,12 @@ export function buildNodeWithSN(
           // being applied upon rebuild.  Presumably FF doesn't finished parsing the styles
           // in time, and applies e.g. a default margin:0 to elements which have a non-zero
           // margin set in CSS, along with a transition on them
+          const afterBody = (body as HTMLBodyElement).nextSibling;
           htmlElement.removeChild(body);
           // append <head> and <style>s
           node.appendChild(childNode);
           // now append <body>
-          htmlElement.appendChild(body);
+          htmlElement.insertBefore(body, afterBody);
         } else {
           node.appendChild(childNode);
         }
