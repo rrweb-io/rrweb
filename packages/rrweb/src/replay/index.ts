@@ -62,6 +62,7 @@ import type {
   canvasMutationData,
   styleValueWithPriority,
   mouseMovePos,
+  mouseInteractionData,
   IWindow,
   canvasMutationCommand,
   canvasMutationParam,
@@ -163,7 +164,7 @@ export class Replayer {
 
   private mousePos: mouseMovePos | null = null;
   private touchActive: boolean | null = null;
-  private lastMouseDownEvent: [Node, Event] | null = null;
+  private lastMouseDownEvent: [number, Event] | null = null;
 
   // Keep the rootNode of the last hovered element. So  when hovering a new element, we can remove the last hovered element's :hover style.
   private lastHoveredRootNode: Document | ShadowRoot;
@@ -331,8 +332,9 @@ export class Replayer {
       this.touchActive = null;
 
       if (this.lastMouseDownEvent) {
-        const [target, event] = this.lastMouseDownEvent;
-        target.dispatchEvent(event);
+        const [id, event] = this.lastMouseDownEvent;
+        // The node may have been removed again since the mouse went down.
+        this.mirror.getNode(id)?.dispatchEvent(event);
       }
       this.lastMouseDownEvent = null;
 
@@ -1288,6 +1290,10 @@ export class Replayer {
           break;
         }
         const event = new Event(toLowerCase(MouseInteractions[d.type]));
+        if (isSync) {
+          this.queueMouseInteraction(d, event);
+        }
+        // Always a node of the real page, never a virtual one: it's handed to listeners.
         const target = this.mirror.getNode(d.id);
         if (!target) {
           return this.debugNodeNotFound(d, d.id);
@@ -1315,24 +1321,8 @@ export class Replayer {
           case MouseInteractions.TouchEnd:
           case MouseInteractions.MouseDown:
           case MouseInteractions.MouseUp:
-            if (isSync) {
-              if (d.type === MouseInteractions.TouchStart) {
-                this.touchActive = true;
-              } else if (d.type === MouseInteractions.TouchEnd) {
-                this.touchActive = false;
-              }
-              if (d.type === MouseInteractions.MouseDown) {
-                this.lastMouseDownEvent = [target, event];
-              } else if (d.type === MouseInteractions.MouseUp) {
-                this.lastMouseDownEvent = null;
-              }
-              this.mousePos = {
-                x: d.x || 0,
-                y: d.y || 0,
-                id: d.id,
-                debugData: d,
-              };
-            } else {
+            // In sync mode this was handled by queueMouseInteraction
+            if (!isSync) {
               if (d.type === MouseInteractions.TouchStart) {
                 // don't draw a trail as user has lifted finger and is placing at a new point
                 this.tailPositions.length = 0;
@@ -1362,9 +1352,7 @@ export class Replayer {
             }
             break;
           case MouseInteractions.TouchCancel:
-            if (isSync) {
-              this.touchActive = false;
-            } else {
+            if (!isSync) {
               this.mouse.classList.remove('touch-active');
             }
             break;
@@ -2309,6 +2297,47 @@ export class Replayer {
       if (mutation.previousId || mutation.nextId) {
         this.legacy_resolveMissingNode(map, parent, node, mutation);
       }
+    }
+  }
+
+  /**
+   * While fast-forwarding, remember the pointer state so that it can be applied on Flush.
+   * The target is kept as an id, because a node that was added during the same
+   * fast-forward only exists in the virtual dom until then.
+   */
+  private queueMouseInteraction(d: mouseInteractionData, event: Event) {
+    // Whether the pointer is down doesn't depend on its target being known.
+    switch (d.type) {
+      case MouseInteractions.TouchStart:
+        this.touchActive = true;
+        break;
+      case MouseInteractions.TouchEnd:
+      case MouseInteractions.TouchCancel:
+        this.touchActive = false;
+        break;
+      case MouseInteractions.MouseUp:
+        this.lastMouseDownEvent = null;
+        break;
+    }
+
+    const mirror = this.usingVirtualDom ? this.virtualDom.mirror : this.mirror;
+    // As in normal playback, ignore the position if the target isn't on the page at this point.
+    if (!mirror.getNode(d.id)) return;
+
+    switch (d.type) {
+      case MouseInteractions.MouseDown:
+        this.lastMouseDownEvent = [d.id, event];
+      // fall through
+      case MouseInteractions.Click:
+      case MouseInteractions.TouchStart:
+      case MouseInteractions.TouchEnd:
+      case MouseInteractions.MouseUp:
+        this.mousePos = {
+          x: d.x || 0,
+          y: d.y || 0,
+          id: d.id,
+          debugData: d,
+        };
     }
   }
 
