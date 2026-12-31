@@ -9,6 +9,7 @@ import {
 } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/main';
+import './empty-opened-documents';
 
 const start = 1700000000000;
 // Focuses the recorded #name field two seconds in.

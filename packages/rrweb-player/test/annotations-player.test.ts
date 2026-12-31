@@ -11,6 +11,7 @@ import {
   MouseInteractions,
   NodeType,
 } from '@rrweb/types';
+import './empty-opened-documents';
 import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/Player.svelte';
 import PublicPlayer from '../src/main';
