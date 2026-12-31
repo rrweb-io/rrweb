@@ -34,7 +34,7 @@
   $: toolbar = toolbarSettings(features?.toolbar);
   export let controls: PlayerControls = {};
   $: hasPlaybackControl = showController &&
-    (toolbar.kind === 'classic' || !modules.toolbar || controls.play !== false);
+    (toolbar.kind === 'classic' || !modules.toolbar || controls?.play !== false);
   export let icons: PlayerIcons = {};
   export let recordingTimeZone: string | undefined = undefined;
   const jumpListeners = new Set<(event: JumpEvent) => unknown>();
@@ -611,7 +611,7 @@
       {modules}
       playerElement={player}
       {toolbar}
-      controlVisibility={controls}
+      controlVisibility={controls ?? {}}
       {icons}
       {recordingTimeZone}
       fullscreen={display.kind === 'fullscreen'}
