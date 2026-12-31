@@ -48,7 +48,7 @@ describe('same-origin iframe observers', function (this: ISuite) {
       <!DOCTYPE html>
       <html>
         <body>
-          <iframe srcdoc="<p>in iframe</p>"></iframe>
+          <iframe src="about:blank#1" sandbox="allow-same-origin" srcdoc="<p>in iframe</p><p class='rr-mask'>secret</p>"></iframe>
         </body>
       </html>
     `);
@@ -63,7 +63,10 @@ describe('same-origin iframe observers', function (this: ISuite) {
     await ctx.page.evaluate(() => {
       const win = window as unknown as IWindow;
       win.iframeDocument = document.querySelector('iframe')!.contentDocument!;
-      win.rrweb.record({ emit: win.emit });
+      win.rrweb.record({
+        emit: win.emit,
+        keepIframeSrcFn: (src) => src.startsWith('about:'),
+      });
     });
     await waitForRAF(ctx.page);
   });
@@ -141,5 +144,56 @@ describe('same-origin iframe observers', function (this: ISuite) {
     });
     await waitForRAF(ctx.page);
     expect(attributeMutations()).toHaveLength(1);
+  });
+
+  it('only records srcdoc and its src when it cannot see into the iframe', async () => {
+    await ctx.page.evaluate(() => {
+      const iframe = document.createElement('iframe');
+      document.body.append(iframe);
+      // we can still see into the empty page it has now, but not into srcdoc
+      iframe.setAttribute('sandbox', '');
+      iframe.srcdoc = 'sandboxed';
+    });
+    await waitForRAF(ctx.page);
+    await ctx.page.evaluate(() =>
+      Promise.all(
+        Array.from(document.querySelectorAll('iframe'), (iframe) => {
+          iframe.src = `about:blank#${iframe.sandbox}`;
+          iframe.srcdoc += ' changed';
+          return new Promise((resolve) => (iframe.onload = resolve));
+        }),
+      ),
+    );
+    await waitForRAF(ctx.page);
+    await ctx.page.evaluate(() =>
+      document.querySelectorAll('iframe').forEach((iframe) => {
+        // keepIframeSrcFn should get the full url, which has a lowercase about:
+        iframe.src = 'ABOUT:blank#used';
+        iframe.removeAttribute('srcdoc');
+      }),
+    );
+    await waitForRAF(ctx.page);
+    await ctx.page.evaluate(() => {
+      const iframe = document.querySelector('iframe')!;
+      iframe.setAttribute('sandbox', '');
+      iframe.srcdoc = 'now sandboxed';
+    });
+    await waitForRAF(ctx.page);
+
+    const events = JSON.stringify(ctx.events);
+    expect(events.match(/"srcdoc":(null|"[^"]*")/g)).toEqual([
+      '"srcdoc":"sandboxed"',
+      '"srcdoc":"sandboxed changed"',
+      '"srcdoc":null',
+      '"srcdoc":"now sandboxed"',
+    ]);
+    expect(events.match(/"src":"[^"]*"/g)).toEqual([
+      '"src":"about:blank#"',
+      // of the readable one, once its srcdoc is removed
+      '"src":"about:blank#used"',
+    ]);
+    expect(events).not.toContain('secret');
+    expect(events.match(/in iframe/g)).toHaveLength(2);
+    expect(events).toContain('"textContent":" changed"');
   });
 });
