@@ -2201,7 +2201,11 @@ describe('player annotations', () => {
 
     // The tap fires no focus event, then a pointerleave right after it.
     time.dispatchEvent(
-      new PointerEvent('pointerdown', { pointerType: 'touch' }),
+      new PointerEvent('pointerdown', {
+        pointerType: 'touch',
+        bubbles: true,
+        composed: true,
+      }),
     );
     time.dispatchEvent(
       new PointerEvent('pointerleave', {
@@ -2779,7 +2783,7 @@ describe('player annotations', () => {
     speedService.send({ type: 'FAST_FORWARD', payload: { speed: 5 } });
     await tick();
     dialog
-      .querySelector<HTMLButtonElement>('button[aria-label="1× speed"]')!
+      .querySelector<HTMLButtonElement>('button[aria-label="1× normal speed"]')!
       .click();
     await tick();
     expect(replayer.service.state.value).toBe('playing');
