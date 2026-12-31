@@ -1,5 +1,13 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  onTestFinished,
+} from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL as NodeURL } from 'node:url';
 import { pack } from '@rrweb/packer';
@@ -1577,7 +1585,162 @@ describe('player fullscreen', () => {
       '280px',
     ]);
     expect(wrapper.style.transform).toContain('scale(0.625)');
+
+    // Also when it opens without the player's controls.
+    fullscreenElement = root;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    await tick();
+    expect([viewport.style.width, viewport.style.height]).toEqual([
+      '1200px',
+      '800px',
+    ]);
   });
+
+  it.each([
+    [
+      'fullscreenchange',
+      'fullscreenElement',
+      'exitFullscreen',
+      'requestFullscreen',
+    ],
+    [
+      'webkitfullscreenchange',
+      'webkitFullscreenElement',
+      'webkitExitFullscreen',
+      'webkitRequestFullscreen',
+    ],
+  ])(
+    'turns the compact toolbar into its fullscreen form on %s',
+    async (event, property, exit, request) => {
+      // Older Safari has only the prefixed names.
+      Reflect.deleteProperty(document, 'fullscreenElement');
+      Reflect.deleteProperty(document, 'exitFullscreen');
+      Object.defineProperty(document, exit, {
+        configurable: true,
+        value: exitFullscreen,
+      });
+      onTestFinished(() => void Reflect.deleteProperty(document, exit));
+      Object.defineProperty(document, property, {
+        configurable: true,
+        get: () => fullscreenElement,
+      });
+      onTestFinished(() => void Reflect.deleteProperty(document, property));
+      await mountToolbar();
+      const button = (label: string) =>
+        target.querySelector(`[aria-label="${label}"]`);
+      expect(button('Fullscreen')).not.toBeNull();
+
+      // The page around the player going fullscreen is not the player's.
+      fullscreenElement = target;
+      document.dispatchEvent(new Event(event));
+      await tick();
+      expect(button('Exit fullscreen')).toBeNull();
+
+      fullscreenElement = target.querySelector('.rr-player');
+      const requestFullscreen = vi.fn();
+      Object.assign(fullscreenElement!, {
+        requestFullscreen: undefined,
+        [request]: requestFullscreen,
+      });
+      document.dispatchEvent(new Event(event));
+      await tick();
+      expect(button('Exit fullscreen')).not.toBeNull();
+      (button('Exit fullscreen') as HTMLElement).click();
+      expect(exitFullscreen).toHaveBeenCalledOnce();
+      expect(requestFullscreen).not.toHaveBeenCalled();
+
+      fullscreenElement = null;
+      document.dispatchEvent(new Event(event));
+      await tick();
+      expect(button('Exit fullscreen')).toBeNull();
+      expect(button('Fullscreen')).not.toBeNull();
+    },
+  );
+
+  it.each([
+    ['classic controls', mount],
+    ['compact toolbar', mountToolbar],
+    [
+      "host's own button",
+      (props: Record<string, unknown>) =>
+        mountToolbar({ ...props, controls: { fullscreen: false } }),
+    ],
+  ])(
+    'follows the screen size while fullscreen with the %s',
+    async (_, open) => {
+      const observed = new Map<Element, () => void>();
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(private callback: () => void) {}
+          observe(element: Element) {
+            observed.set(element, this.callback);
+          }
+          disconnect() {
+            for (const [element, callback] of observed)
+              if (callback === this.callback) observed.delete(element);
+          }
+        },
+      );
+      try {
+        const player = await open({ width: 640, height: 360 });
+        const { iframe } = player.getReplayer();
+        Object.defineProperties(iframe, {
+          offsetWidth: { value: 800 },
+          offsetHeight: { value: 400 },
+        });
+        const root = target.querySelector<HTMLElement>('.rr-player')!;
+        const viewport = root.querySelector<HTMLElement>(
+          '.rr-player__viewport',
+        )!;
+        const screen = (width: number, height: number) =>
+          Object.defineProperties(root, {
+            clientWidth: { configurable: true, value: width },
+            clientHeight: { configurable: true, value: height },
+          });
+        screen(1200, 800);
+        fullscreenElement = root;
+        document.dispatchEvent(new Event('fullscreenchange'));
+        await tick();
+        expect(viewport.style.width).toBe('1200px');
+        const controls = 800 - parseFloat(viewport.style.height);
+        expect(controls).toBeGreaterThan(0);
+
+        screen(800, 1200);
+        observed.get(root)!();
+        await tick();
+        expect([viewport.style.width, viewport.style.height]).toEqual([
+          '800px',
+          `${1200 - controls}px`,
+        ]);
+        // Nor does hiding the page around it for a while.
+        screen(0, 0);
+        observed.get(root)!();
+        await tick();
+        expect(observed.has(root)).toBe(true);
+        // Taking the button away does not end real fullscreen.
+        player.$set({ controls: { fullscreen: false } });
+        await tick();
+        screen(400, 1200);
+        observed.get(root)!();
+        await tick();
+        expect(
+          root.querySelector<HTMLElement>('.replayer-wrapper')!.style.transform,
+        ).toContain('scale(0.5)');
+        expect(exitFullscreen).not.toHaveBeenCalled();
+        // Its styles are for a filled window only.
+        expect(root.hasAttribute('data-rr-fills-window')).toBe(false);
+
+        fullscreenElement = null;
+        document.dispatchEvent(new Event('fullscreenchange'));
+        await tick();
+        expect(observed.has(root)).toBe(false);
+        expect(viewport.style.width).toBe('640px');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('keeps the replay scale while a hidden player is resized', async () => {
     const player = await mount();
@@ -2621,6 +2784,139 @@ describe('player annotations', () => {
       shadowPlayer.$destroy();
       host.remove();
     }
+  });
+
+  it('fills the window only from the compact toolbar and only without fullscreen', async () => {
+    const player = await mountToolbar({
+      features: { toolbar: { recordingStartTime: false } },
+    });
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+    const fills = () => root.hasAttribute('popover');
+    // happy-dom has no layout to find what a tap lands on.
+    Object.assign(document, { elementFromPoint: () => root });
+    onTestFinished(
+      () => void Reflect.deleteProperty(document, 'elementFromPoint'),
+    );
+
+    // Browsers had fullscreen before they had popovers.
+    const native = vi.fn(() => Promise.resolve());
+    Object.assign(root, { requestFullscreen: native, showPopover: undefined });
+    player.toggleFullscreen();
+    expect(native).toHaveBeenCalledOnce();
+
+    // iOS 16 has no popovers either.
+    Object.assign(root, {
+      requestFullscreen: undefined,
+      showPopover: undefined,
+    });
+    expect(() => player.toggleFullscreen()).not.toThrow();
+    expect(fills()).toBe(false);
+
+    Object.assign(root, {
+      showPopover: () => {
+        throw new DOMException('refused', 'InvalidStateError');
+      },
+    });
+    expect(() => player.toggleFullscreen()).not.toThrow();
+    expect(fills()).toBe(false);
+    expect(root.hasAttribute('data-rr-fills-window')).toBe(false);
+    await tick();
+    expect(target.querySelector('[aria-label="Fullscreen"]')).not.toBeNull();
+
+    Object.assign(root, { showPopover: vi.fn() });
+
+    for (const [name, result] of [
+      ['requestFullscreen', Promise.resolve()],
+      ['requestFullscreen', Promise.reject(new TypeError('refused'))],
+      ['webkitRequestFullscreen', undefined],
+    ] as const) {
+      const request = vi.fn(() => result);
+      Object.assign(root, { requestFullscreen: undefined, [name]: request });
+      player.toggleFullscreen();
+      await tick();
+      expect(request).toHaveBeenCalledOnce();
+      expect(fills()).toBe(false);
+      // A refused request leaves the button as it was.
+      expect(target.querySelector('[aria-label="Fullscreen"]')).not.toBeNull();
+    }
+
+    // A browser that has fullscreen can turn it off for the page.
+    Object.assign(document, { fullscreenEnabled: false });
+    onTestFinished(
+      () => void Reflect.deleteProperty(document, 'fullscreenEnabled'),
+    );
+    Object.assign(root, {
+      requestFullscreen: () => Promise.reject(new TypeError('disabled')),
+      webkitRequestFullscreen: undefined,
+    });
+    player.toggleFullscreen();
+    await tick();
+    expect(fills()).toBe(false);
+
+    // A host's own button still opens real fullscreen without the player's.
+    const request = vi.fn(() => Promise.resolve());
+    Object.assign(root, { requestFullscreen: request });
+    player.$set({ controls: { fullscreen: false } });
+    await tick();
+    player.toggleFullscreen();
+    expect(request).toHaveBeenCalledOnce();
+    player.$set({ controls: {}, showController: false });
+    await tick();
+    player.toggleFullscreen();
+    expect(request).toHaveBeenCalledTimes(2);
+    player.$set({ showController: true });
+    await tick();
+    Object.assign(root, { requestFullscreen: undefined });
+
+    Object.assign(root, { webkitRequestFullscreen: undefined });
+    // A detached player cannot show above the page.
+    root.remove();
+    expect(() => player.toggleFullscreen()).not.toThrow();
+    expect(fills()).toBe(false);
+    target.append(root);
+    player.toggleFullscreen();
+    await tick();
+    expect(fills()).toBe(true);
+    // So does leaving out some other control.
+    player.$set({ controls: { speed: false } });
+    await tick();
+    expect(fills()).toBe(true);
+    // Another element going fullscreen, such as a video, leaves it alone.
+    document.dispatchEvent(new Event('fullscreenchange'));
+    await tick();
+    expect(
+      target.querySelector('[aria-label="Exit fullscreen"]'),
+    ).not.toBeNull();
+    player.toggleFullscreen();
+    await tick();
+    expect(fills()).toBe(false);
+
+    player.toggleFullscreen();
+    await tick();
+    expect(fills()).toBe(true);
+    // The classic controls have no button to leave it.
+    player.$set({ features: { toolbar: false } });
+    await tick();
+    expect(fills()).toBe(false);
+    player.toggleFullscreen();
+    expect(fills()).toBe(false);
+    // Nor do they without any options, or with options that were cleared.
+    player.$set({ features: undefined, controls: undefined });
+    await tick();
+    player.toggleFullscreen();
+    expect(fills()).toBe(false);
+    player.$set({ features: { toolbar: true } });
+    await tick();
+    player.toggleFullscreen();
+    await tick();
+    expect(fills()).toBe(true);
+    // The toolbar follows controls that are cleared while it shows.
+    player.$set({ controls: { fullscreen: false } });
+    await tick();
+    expect(fills()).toBe(false);
+    player.$set({ controls: undefined });
+    await tick();
+    expect(target.querySelector('[aria-label="Fullscreen"]')).not.toBeNull();
   });
 
   it('ignores the result of a prefixed fullscreen request', async () => {

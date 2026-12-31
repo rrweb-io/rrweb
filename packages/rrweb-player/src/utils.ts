@@ -84,6 +84,16 @@ export function formatTime(ms: number): string {
   return `${padZero(minute)}:${padZero(second)}`;
 }
 
+/** iPhones have none of these: Safari there only makes videos fullscreen. */
+export function canOpenFullscreen(el: HTMLElement): boolean {
+  return Boolean(
+    typeof el.requestFullscreen === 'function' ||
+      el.mozRequestFullScreen ||
+      el.webkitRequestFullscreen ||
+      el.msRequestFullscreen,
+  );
+}
+
 export function openFullscreen(el: HTMLElement): Promise<void> {
   if (el.requestFullscreen) {
     return el.requestFullscreen();

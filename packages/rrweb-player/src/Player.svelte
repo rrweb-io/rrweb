@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { Replayer } from '@rrweb/replay';
   import { unpack } from '@rrweb/packer/unpack';
   import type { eventWithTime } from '@rrweb/types';
   import {
     inlineCss,
+    canOpenFullscreen,
     openFullscreen,
     exitFullscreen,
     getFullscreenElement,
@@ -142,14 +143,141 @@
   }
 
   let fullscreenListener: undefined | (() => void);
-  // Fullscreen keeps its own measured size, so the embedded width and
-  // height props are never overwritten.
+  // An expanded player keeps its own measured size, so the embedded width and
+  // height props are never overwritten. It fills the window on iPhones, which
+  // have no fullscreen for it.
   let display:
     | { kind: 'embedded' }
-    | { kind: 'fullscreen'; size: { width: number; height: number } } = {
-    kind: 'embedded',
-  };
-  let fullscreenObserver: ResizeObserver | undefined;
+    | {
+        kind: 'fullscreen' | 'window';
+        size: { width: number; height: number };
+      } = { kind: 'embedded' };
+  let expandedObserver: ResizeObserver | undefined;
+  function expand(kind: 'fullscreen' | 'window') {
+    const measure = () => {
+      display = {
+        kind,
+        size: { width: player.clientWidth, height: player.clientHeight },
+      };
+    };
+    measure();
+    if (expandedObserver || typeof ResizeObserver === 'undefined') return;
+    expandedObserver = new ResizeObserver(() => {
+      // The page hid the player, or moved it, which closes its popover.
+      if (kind === 'window' && !player.clientWidth) leaveWindow();
+      else measure();
+    });
+    expandedObserver.observe(player);
+  }
+  function embed() {
+    expandedObserver?.disconnect();
+    expandedObserver = undefined;
+    display = { kind: 'embedded' };
+  }
+  // The window is only filled while the toolbar has the button to leave it.
+  $: canFillWindow =
+    toolbar.kind === 'compact' &&
+    Boolean(modules.toolbar) &&
+    showController &&
+    controls?.fullscreen !== false;
+  $: if (!canFillWindow && display.kind === 'window') {
+    exitWindow();
+    // Set here too, so Svelte runs what depends on it after this statement.
+    display = { kind: 'embedded' };
+  }
+  // Puts the page back as it was before the player filled the window.
+  let restorePage: undefined | (() => void);
+  function fillWindow() {
+    // A popover is above the whole page, whatever contains the player.
+    player.setAttribute('popover', 'manual');
+    try {
+      player.showPopover();
+    } catch {
+      // Browsers refuse while another popover is opening or closing.
+      player.removeAttribute('popover');
+      return;
+    }
+    player.toggleAttribute('data-rr-fills-window', true);
+    // Holds the player's place, so the page keeps its height and scroll.
+    const place = player.cloneNode() as HTMLElement;
+    place.removeAttribute('popover');
+    place.removeAttribute('data-rr-fills-window');
+    place.style.visibility = 'hidden';
+    place.style.flexShrink = '0';
+    player.after(place);
+    const lock = player.ownerDocument.createElement('style');
+    lock.textContent = ':root { overflow: hidden !important; }';
+    // An iframe named head would take the place of document.head.
+    player.ownerDocument.querySelector(':root')?.append(lock);
+    restorePage = () => {
+      place.remove();
+      lock.remove();
+    };
+    expand('window');
+  }
+  // Each puts the page, or a scrolling part of it around the player, back where
+  // it was.
+  let restoreScroll: (() => void)[] = [];
+  function readPageScroll() {
+    // The browser lists what is around the player, shadow roots included.
+    let path: EventTarget[] = [];
+    player.addEventListener(
+      'rr-player-path',
+      (event) => (path = event.composedPath()),
+      { once: true },
+    );
+    player.dispatchEvent(new Event('rr-player-path', { composed: true }));
+    const view = player.ownerDocument.defaultView;
+    restoreScroll = path.flatMap((target) => {
+      // Not every page scrolls through one of its elements.
+      if (target === view) {
+        const { scrollX: left, scrollY: top } = view;
+        return () => view.scrollTo({ left, top, behavior: 'instant' });
+      }
+      // A document can have an image named scrollLeft.
+      if (
+        target === player ||
+        target === player.ownerDocument ||
+        !('scrollLeft' in target)
+      )
+        return [];
+      // A form can have an input named like any of its properties, so none are
+      // read from the element itself.
+      const { prototype } = Element;
+      const left = Reflect.get(prototype, 'scrollLeft', target) as number;
+      const top = Reflect.get(prototype, 'scrollTop', target) as number;
+      const scrollTo: (options: ScrollToOptions) => void = prototype.scrollTo;
+      return () => scrollTo.call(target, { left, top, behavior: 'instant' });
+    });
+  }
+  // The page can make everything in the player ignore taps, with inert or a
+  // disabled fieldset around it.
+  function takesTaps() {
+    // The middle of the window. Safari before 26.4 misreports the player's own
+    // box when the page around it is zoomed.
+    const { innerWidth = 0, innerHeight = 0 } =
+      player.ownerDocument.defaultView ?? {};
+    const hit = (
+      player.getRootNode() as Document | ShadowRoot
+    ).elementFromPoint(innerWidth / 2, innerHeight / 2);
+    return player.contains(hit) && !player.matches('fieldset:disabled *');
+  }
+  function leaveWindow() {
+    player.removeAttribute('popover');
+    player.removeAttribute('data-rr-fills-window');
+    restorePage?.();
+    restorePage = undefined;
+    restoreScroll = [];
+    embed();
+  }
+  function exitWindow() {
+    const restore = restoreScroll;
+    leaveWindow();
+    // Before iOS 26.4 the page can scroll although it is locked, and turning
+    // the phone can move what scrolls inside it. Wait for the player to have
+    // its size again, or the page may be too short.
+    void tick().then(() => restore.forEach((scroll) => scroll()));
+  }
   let controller: {
     toggle: () => void;
     focusPlayControl: () => void;
@@ -158,7 +286,7 @@
   } & Controller;
 
   $: viewportSize =
-    display.kind === 'fullscreen'
+    display.kind !== 'embedded'
       ? {
           width: display.size.width,
           height: Math.max(
@@ -217,6 +345,24 @@
 
   export const toggleFullscreen: RRwebPlayerExpose['toggleFullscreen'] = () => {
     if (!player) return;
+    if (display.kind === 'window') {
+      exitWindow();
+      return;
+    }
+    if (
+      canFillWindow &&
+      player.isConnected &&
+      !canOpenFullscreen(player) &&
+      typeof player.showPopover === 'function' &&
+      // The host already shows the player in a popover of its own.
+      !player.hasAttribute('popover')
+    ) {
+      readPageScroll();
+      fillWindow();
+      // The button to leave would not work either.
+      if (!takesTaps()) exitWindow();
+      return;
+    }
     // A browser can refuse fullscreen, for example without a user gesture.
     const request =
       getFullscreenElement(player) === player
@@ -327,33 +473,17 @@
       frameObserver.observe(replayer.iframe);
     }
 
-    const measureFullscreen = () => {
-      if (player && getFullscreenElement(player) === player) {
-        display = {
-          kind: 'fullscreen',
-          size: { width: player.clientWidth, height: player.clientHeight },
-        };
-      }
-    };
     fullscreenListener = onFullscreenChange(player.ownerDocument, () => {
-      if (getFullscreenElement(player) === player) {
-        measureFullscreen();
-        if (!fullscreenObserver && typeof ResizeObserver !== 'undefined') {
-          fullscreenObserver = new ResizeObserver(measureFullscreen);
-          fullscreenObserver.observe(player);
-        }
-      } else {
-        fullscreenObserver?.disconnect();
-        fullscreenObserver = undefined;
-        display = { kind: 'embedded' };
-      }
+      if (getFullscreenElement(player) === player) expand('fullscreen');
+      else if (display.kind !== 'window') embed();
     });
   });
 
   onDestroy(() => {
     replayer?.off('state-change', syncPlayback);
     frameObserver?.disconnect();
-    fullscreenObserver?.disconnect();
+    expandedObserver?.disconnect();
+    restorePage?.();
     fullscreenListener && fullscreenListener();
   });
 </script>
@@ -373,6 +503,44 @@
     width: 100vw !important;
     height: 100vh !important;
     border-radius: 0;
+  }
+
+  /* Fills the window, over the browser's own popover styles. Page styles do
+     not move or resize it, as they cannot with native fullscreen. */
+  .rr-player[data-rr-fills-window] {
+    position: fixed !important;
+    inset: 0 !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    transform: none !important;
+    translate: none !important;
+    rotate: none !important;
+    scale: none !important;
+    /* The replay stays above the controls, also in vertical text. */
+    writing-mode: horizontal-tb !important;
+    /* The page can turn taps off around it, but the button to leave needs them. */
+    pointer-events: auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  /* Until the player has noticed that its popover closed, whatever display the
+     page gives it. */
+  .rr-player[data-rr-fills-window]:not(:popover-open) {
+    display: none !important;
+  }
+
+  /* As browsers draw behind a fullscreen element, which may be see-through. */
+  .rr-player[data-rr-fills-window]::backdrop {
+    background: #000;
   }
 
   .rr-player.rr-player--toolbar {
@@ -577,10 +745,10 @@
       {modules}
       playerElement={player}
       {toolbar}
-      controlVisibility={controls}
+      controlVisibility={controls ?? {}}
       {icons}
       {recordingTimeZone}
-      fullscreen={display.kind === 'fullscreen'}
+      fullscreen={display.kind !== 'embedded'}
       on:ui-jump={({ detail }) => [...jumpListeners].forEach(listener => listener(detail))}
       {replayer}
       bind:captionText

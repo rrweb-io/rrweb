@@ -61,8 +61,14 @@ export function observeAnchor(
   }
   resize?.observe(container);
   resize?.observe(trigger);
+  // The controls move when the replay above them changes height.
+  const replay = container.querySelector('.rr-player__viewport');
+  if (replay) resize?.observe(replay);
   const row = trigger.parentElement;
   const controls = new MutationObserver(position);
+  const filling = new MutationObserver(position);
+  // Filling the window moves the player, even when it keeps its size.
+  filling.observe(container, { attributeFilter: ['data-rr-fills-window'] });
   if (row) controls.observe(row, { childList: true });
   row?.addEventListener('scroll', position);
   const view = container.ownerDocument.defaultView;
@@ -75,6 +81,7 @@ export function observeAnchor(
     destroy() {
       resize?.disconnect();
       controls.disconnect();
+      filling.disconnect();
       row?.removeEventListener('scroll', position);
       view?.removeEventListener('scroll', position, true);
       view?.removeEventListener('resize', position);
