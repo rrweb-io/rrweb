@@ -5,6 +5,7 @@
     ".eslintrc.js",
     ".prettierrc",
     "vite.config.default.ts",
+    "vitest.shared.mts",
     "tsconfig.base.json",
     "tsconfig.json"
   ],
@@ -16,10 +17,8 @@
       "env": ["RELATIVE_CI_STATS"],
       "outputs": [
         "build/**",
-        "lib/**",
-        "es/**",
+        "umd/**",
         "dist/**",
-        "typings/**",
         ".svelte-kit/**",
         "types/**"
       ]
