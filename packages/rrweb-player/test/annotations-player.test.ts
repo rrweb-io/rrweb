@@ -5,6 +5,7 @@ import { fileURLToPath, URL as NodeURL } from 'node:url';
 import { pack } from '@rrweb/packer';
 import { tick } from 'svelte';
 import { retargetClosedRoot } from './closed-root';
+import './empty-opened-documents';
 import { EventType, IncrementalSource, NodeType } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/Player.svelte';
