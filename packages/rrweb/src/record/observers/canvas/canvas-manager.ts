@@ -15,6 +15,7 @@ import { CanvasContext } from '@rrweb/types';
 import initCanvas2DMutationObserver from './2d';
 import initCanvasContextObserver from './canvas';
 import initCanvasWebGLMutationObserver from './webgl';
+import initCanvasWebGPUFrameObserver from './webgpu';
 import ImageBitmapDataURLWorker from '../../workers/image-bitmap-data-url-worker?worker&inline';
 import type { ImageBitmapDataURLRequestWorker } from '../../workers/image-bitmap-data-url-worker';
 
@@ -170,6 +171,63 @@ export class CanvasManager {
       return matchedCanvas;
     };
 
+    // The image of a WebGPU canvas can't be read back once its frame has been presented, so
+    // hold on to the latest frame of each canvas until the next snapshot is due.
+    const webGPUFrames: Map<HTMLCanvasElement, ImageBitmap> = new Map();
+    let stopped = false;
+
+    const dropWebGPUFrame = (canvas: HTMLCanvasElement) => {
+      webGPUFrames.get(canvas)?.close();
+      webGPUFrames.delete(canvas);
+    };
+
+    const holdWebGPUFrame = async (canvas: HTMLCanvasElement) => {
+      dropWebGPUFrame(canvas);
+      if (
+        canvas.width === 0 ||
+        canvas.height === 0 ||
+        !win.document.contains(canvas) ||
+        isBlocked(canvas, blockClass, blockSelector, true)
+      )
+        return;
+      // not set yet if the context was created before recording started
+      (canvas as ICanvas).__context = 'webgpu';
+      try {
+        const bitmap = await createImageBitmap(canvas);
+        dropWebGPUFrame(canvas);
+        if (stopped) bitmap.close();
+        else webGPUFrames.set(canvas, bitmap);
+      } catch {
+        // the canvas can't be read, e.g. because its GPU device was lost
+      }
+    };
+
+    const webGPUFrameReset = initCanvasWebGPUFrameObserver(
+      win,
+      (canvas) => void holdWebGPUFrame(canvas),
+    );
+
+    const sendWebGPUFrames = () => {
+      webGPUFrames.forEach((bitmap, canvas) => {
+        if (
+          !win.document.contains(canvas) ||
+          isBlocked(canvas, blockClass, blockSelector, true)
+        )
+          return dropWebGPUFrame(canvas);
+
+        const id = this.mirror.getId(canvas);
+        if (id === -1 || snapshotInProgressMap.get(id)) return;
+
+        snapshotInProgressMap.set(id, true);
+        webGPUFrames.delete(canvas);
+        const { width, height } = bitmap;
+        worker.postMessage(
+          { id, bitmap, width, height, dataURLOptions: options.dataURLOptions },
+          [bitmap],
+        );
+      });
+    };
+
     const takeCanvasSnapshots = (timestamp: DOMHighResTimeStamp) => {
       if (
         lastSnapshotTime &&
@@ -180,9 +238,12 @@ export class CanvasManager {
       }
       lastSnapshotTime = timestamp;
 
+      sendWebGPUFrames();
       getCanvas()
         // eslint-disable-next-line @typescript-eslint/no-misused-promises
         .forEach(async (canvas: HTMLCanvasElement) => {
+          if ((canvas as ICanvas).__context === 'webgpu') return;
+
           const id = this.mirror.getId(canvas);
           if (snapshotInProgressMap.get(id)) return;
 
@@ -232,7 +293,11 @@ export class CanvasManager {
     rafId = requestAnimationFrame(takeCanvasSnapshots);
 
     this.resetObservers = () => {
+      stopped = true;
       canvasContextReset();
+      webGPUFrameReset();
+      webGPUFrames.forEach((bitmap) => bitmap.close());
+      webGPUFrames.clear();
       cancelAnimationFrame(rafId);
     };
   }

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>canvas webgpu</title>
+  </head>
+  <body>
+    <canvas id="myCanvas" width="40" height="20"></canvas>
+    <script>
+      const colors = { red: [1, 0, 0, 1], green: [0, 1, 0, 1] };
+      let device;
+      let context;
+
+      // Resolves to false when this machine has no WebGPU adapter.
+      window.setupWebGPU = async () => {
+        const adapter = await navigator.gpu?.requestAdapter();
+        if (!adapter) return false;
+        device = await adapter.requestDevice();
+        return true;
+      };
+
+      window.configureCanvas = () => {
+        context = document.getElementById('myCanvas').getContext('webgpu');
+        context.configure({
+          device,
+          format: navigator.gpu.getPreferredCanvasFormat(),
+          alphaMode: 'opaque',
+        });
+      };
+
+      // Fills the canvas with a color, optionally waiting for a promise
+      // between acquiring the texture and drawing to it.
+      window.draw = async (color, beforeSubmit) => {
+        const view = context.getCurrentTexture().createView();
+        if (beforeSubmit) await beforeSubmit;
+        const encoder = device.createCommandEncoder();
+        encoder
+          .beginRenderPass({
+            colorAttachments: [
+              {
+                view,
+                clearValue: colors[color],
+                loadOp: 'clear',
+                storeOp: 'store',
+              },
+            ],
+          })
+          .end();
+        device.queue.submit([encoder.finish()]);
+      };
+    </script>
+  </body>
+</html>
