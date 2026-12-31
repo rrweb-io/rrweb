@@ -15,6 +15,7 @@ import { CanvasContext } from '@rrweb/types';
 import initCanvas2DMutationObserver from './2d';
 import initCanvasContextObserver from './canvas';
 import initCanvasWebGLMutationObserver from './webgl';
+import initCanvasWebGPUFrameObserver from './webgpu';
 import ImageBitmapDataURLWorker from '../../workers/image-bitmap-data-url-worker?worker&inline';
 import type { ImageBitmapDataURLRequestWorker } from '../../workers/image-bitmap-data-url-worker';
 
@@ -170,38 +171,61 @@ export class CanvasManager {
       return matchedCanvas;
     };
 
-    const snapshotCanvas = async (canvas: HTMLCanvasElement, id: number) => {
-      if (['webgl', 'webgl2'].includes((canvas as ICanvas).__context)) {
-        // if the canvas hasn't been modified recently,
-        // its contents won't be in memory and `createImageBitmap`
-        // will return a transparent imageBitmap
+    // The image of a WebGPU canvas can't be read back once its frame has been presented, so
+    // hold on to the latest frame of each canvas until the next snapshot is due.
+    const webGPUFrames: Map<HTMLCanvasElement, ImageBitmap> = new Map();
+    let stopped = false;
 
-        const context = canvas.getContext((canvas as ICanvas).__context) as
-          | WebGLRenderingContext
-          | WebGL2RenderingContext
-          | null;
-        if (context?.getContextAttributes()?.preserveDrawingBuffer === false) {
-          // Hack to load canvas back into memory so `createImageBitmap` can grab it's contents.
-          // Context: https://twitter.com/Juice10/status/1499775271758704643
-          // Preferably we set `preserveDrawingBuffer` to true, but that's not always possible,
-          // especially when canvas is loaded before rrweb.
-          // This hack can wipe the background color of the canvas in the (unlikely) event that
-          // the canvas background was changed but clear was not called directly afterwards.
-          // Example of this hack having negative side effect: https://visgl.github.io/react-map-gl/examples/layers
-          context.clear(context.COLOR_BUFFER_BIT);
-        }
+    const dropWebGPUFrame = (canvas: HTMLCanvasElement) => {
+      webGPUFrames.get(canvas)?.close();
+      webGPUFrames.delete(canvas);
+    };
+
+    const holdWebGPUFrame = async (canvas: HTMLCanvasElement) => {
+      dropWebGPUFrame(canvas);
+      if (
+        canvas.width === 0 ||
+        canvas.height === 0 ||
+        !win.document.contains(canvas) ||
+        isBlocked(canvas, blockClass, blockSelector, true)
+      )
+        return;
+      // not set yet if the context was created before recording started
+      (canvas as ICanvas).__context = 'webgpu';
+      try {
+        const bitmap = await createImageBitmap(canvas);
+        dropWebGPUFrame(canvas);
+        if (stopped) bitmap.close();
+        else webGPUFrames.set(canvas, bitmap);
+      } catch {
+        // the canvas can't be read, e.g. because its GPU device was lost
       }
-      const bitmap = await createImageBitmap(canvas);
-      worker.postMessage(
-        {
-          id,
-          bitmap,
-          width: canvas.width,
-          height: canvas.height,
-          dataURLOptions: options.dataURLOptions,
-        },
-        [bitmap],
-      );
+    };
+
+    const webGPUFrameReset = initCanvasWebGPUFrameObserver(
+      win,
+      (canvas) => void holdWebGPUFrame(canvas),
+    );
+
+    const sendWebGPUFrames = () => {
+      webGPUFrames.forEach((bitmap, canvas) => {
+        if (
+          !win.document.contains(canvas) ||
+          isBlocked(canvas, blockClass, blockSelector, true)
+        )
+          return dropWebGPUFrame(canvas);
+
+        const id = this.mirror.getId(canvas);
+        if (id === -1 || snapshotInProgressMap.get(id)) return;
+
+        snapshotInProgressMap.set(id, true);
+        webGPUFrames.delete(canvas);
+        const { width, height } = bitmap;
+        worker.postMessage(
+          { id, bitmap, width, height, dataURLOptions: options.dataURLOptions },
+          [bitmap],
+        );
+      });
     };
 
     const takeCanvasSnapshots = (timestamp: DOMHighResTimeStamp) => {
@@ -214,31 +238,66 @@ export class CanvasManager {
       }
       lastSnapshotTime = timestamp;
 
-      getCanvas().forEach((canvas: HTMLCanvasElement) => {
-        const id = this.mirror.getId(canvas);
-        if (snapshotInProgressMap.get(id)) return;
+      sendWebGPUFrames();
+      getCanvas()
+        // eslint-disable-next-line @typescript-eslint/no-misused-promises
+        .forEach(async (canvas: HTMLCanvasElement) => {
+          if ((canvas as ICanvas).__context === 'webgpu') return;
 
-        // The browser throws if the canvas is 0 in size
-        // Uncaught (in promise) DOMException: Failed to execute 'createImageBitmap' on 'Window': The source image width is 0.
-        // Assuming the same happens with height
-        if (canvas.width === 0 || canvas.height === 0) return;
+          const id = this.mirror.getId(canvas);
+          if (snapshotInProgressMap.get(id)) return;
 
-        snapshotInProgressMap.set(id, true);
-        if ((canvas as ICanvas).__context === 'webgpu') {
-          setTimeout(() => {
-            requestAnimationFrame(() => void snapshotCanvas(canvas, id));
-          });
-        } else {
-          void snapshotCanvas(canvas, id);
-        }
-      });
+          // The browser throws if the canvas is 0 in size
+          // Uncaught (in promise) DOMException: Failed to execute 'createImageBitmap' on 'Window': The source image width is 0.
+          // Assuming the same happens with height
+          if (canvas.width === 0 || canvas.height === 0) return;
+
+          snapshotInProgressMap.set(id, true);
+          if (['webgl', 'webgl2'].includes((canvas as ICanvas).__context)) {
+            // if the canvas hasn't been modified recently,
+            // its contents won't be in memory and `createImageBitmap`
+            // will return a transparent imageBitmap
+
+            const context = canvas.getContext((canvas as ICanvas).__context) as
+              | WebGLRenderingContext
+              | WebGL2RenderingContext
+              | null;
+            if (
+              context?.getContextAttributes()?.preserveDrawingBuffer === false
+            ) {
+              // Hack to load canvas back into memory so `createImageBitmap` can grab it's contents.
+              // Context: https://twitter.com/Juice10/status/1499775271758704643
+              // Preferably we set `preserveDrawingBuffer` to true, but that's not always possible,
+              // especially when canvas is loaded before rrweb.
+              // This hack can wipe the background color of the canvas in the (unlikely) event that
+              // the canvas background was changed but clear was not called directly afterwards.
+              // Example of this hack having negative side effect: https://visgl.github.io/react-map-gl/examples/layers
+              context.clear(context.COLOR_BUFFER_BIT);
+            }
+          }
+          const bitmap = await createImageBitmap(canvas);
+          worker.postMessage(
+            {
+              id,
+              bitmap,
+              width: canvas.width,
+              height: canvas.height,
+              dataURLOptions: options.dataURLOptions,
+            },
+            [bitmap],
+          );
+        });
       rafId = requestAnimationFrame(takeCanvasSnapshots);
     };
 
     rafId = requestAnimationFrame(takeCanvasSnapshots);
 
     this.resetObservers = () => {
+      stopped = true;
       canvasContextReset();
+      webGPUFrameReset();
+      webGPUFrames.forEach((bitmap) => bitmap.close());
+      webGPUFrames.clear();
       cancelAnimationFrame(rafId);
     };
   }
