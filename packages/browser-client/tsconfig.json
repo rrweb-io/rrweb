@@ -12,6 +12,9 @@
       "path": "../record"
     },
     {
+      "path": "../plugins/rrweb-plugin-sequential-id-record"
+    },
+    {
       "path": "../types"
     },
     {
