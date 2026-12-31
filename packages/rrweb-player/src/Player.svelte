@@ -158,7 +158,7 @@
     limit > 1 &&
     showController &&
     toolbar.kind === 'compact' &&
-    controls.zoom !== false;
+    controls?.zoom !== false;
   function focusOfPlayer():
     | { kind: 'unmounted' }
     | { kind: 'own-focus'; element: Element }
@@ -658,7 +658,7 @@
       {modules}
       playerElement={player}
       {toolbar}
-      controlVisibility={controls}
+      controlVisibility={controls ?? {}}
       {icons}
       {recordingTimeZone}
       fullscreen={display.kind === 'fullscreen'}

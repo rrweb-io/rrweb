@@ -2632,6 +2632,17 @@ describe('player annotations', () => {
     }
   });
 
+  it('shows every control again once the host clears its choice', async () => {
+    const player = await mountToolbar({
+      controls: { play: false, zoom: false },
+      features: { toolbar: true, zoom: {} },
+    });
+    expect(target.querySelector('[data-rr-panel="zoom"]')).toBeNull();
+    player.$set({ controls: undefined });
+    await tick();
+    expect(target.querySelector('[data-rr-panel="zoom"]')).not.toBeNull();
+  });
+
   it('ignores the result of a prefixed fullscreen request', async () => {
     const player = await mount();
     const element = target.querySelector<HTMLElement>('.rr-player')!;
