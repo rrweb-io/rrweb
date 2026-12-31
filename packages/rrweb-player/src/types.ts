@@ -128,7 +128,7 @@ export type RRwebPlayerExpose = {
   /** Return to the fitted replay. */
   fit: () => void;
   /**
-   * Show the replay at the size it was recorded, as the True size label in
+   * Show the replay at the size it was recorded, as the True size row in
    * the Zoom panel does. The zoom then follows the player's size until
    * `setZoom()`, `fit()` or the viewer chooses another zoom. Does nothing
    * unless `features.zoom` is set.

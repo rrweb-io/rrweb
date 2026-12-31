@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
   import { magnify, stepZoom, zoomChange, type PlayerIcons, type ZoomSelection } from '../features';
+  import OptionCheck from './OptionCheck.svelte';
   import ControlPopover from './ControlPopover.svelte';
   import ToolbarSwitch from './ToolbarSwitch.svelte';
   import { keepSliderKeys, type PanelState } from './control-panel';
@@ -91,11 +92,6 @@
     {zoomText}
   </p>
   <div class="rr-control-range">
-    <button
-      type="button"
-      aria-label="Fit replay to window"
-      on:click={() => choose({ kind: 'fit' })}>Fit</button
-    >
     <div class="rr-zoom-track">
       <input
         bind:this={zoomSlider}
@@ -108,7 +104,7 @@
         aria-valuetext={atTrueSize
           ? 'True size'
           : zoom === 1
-            ? 'Fit to window'
+            ? 'Fit to screen'
             : `${Math.round(zoom * 100)}% of fitted size`}
         on:pointerdown={press}
         on:pointerup={release}
@@ -123,39 +119,46 @@
           aria-hidden="true"
           style:--rr-mark-at={trueSizeAt}
         />
-        <button
-          bind:this={trueSizeLabel}
-          type="button"
-          class="rr-zoom-mark-label"
-          class:start={trueSizeAt < 0.15}
-          class:end={trueSizeAt > 0.85}
-          style:--rr-mark-at={trueSizeAt}
-          aria-pressed={atTrueSize}
-          aria-label="Show the replay at its recorded size"
-          on:click={() => choose({ kind: 'true-size' })}>True size</button
-        >
       {/if}
     </div>
     <span class="rr-zoom-max" aria-hidden="true">{maxText}</span>
   </div>
-  <label for={switchId + '-follow-cursor'} class="rr-setting"
-    ><span>Follow cursor</span><ToolbarSwitch
-      id={switchId + '-follow-cursor'}
-      label="Follow cursor"
-      bind:checked={followCursor}
-    /></label
-  >
-  <p class="rr-control-hint">
-    Drag the replay to move around. Escape returns to Fit.
-  </p>
+  <ul class="rr-options rr-rows">
+    <li>
+      <button
+        type="button"
+        class="rr-option rr-row"
+        aria-pressed={zoom === 1 && !atTrueSize}
+        on:click={() => choose({ kind: 'fit' })}
+        >Fit to screen<OptionCheck /></button
+      >
+    </li>
+    {#if canTrueSize}
+      <li>
+        <button
+          bind:this={trueSizeLabel}
+          type="button"
+          class="rr-option rr-row"
+          aria-pressed={atTrueSize}
+          on:click={() => choose({ kind: 'true-size' })}
+          >True size <span class="rr-option__note">{Math.round(trueZoom * 100)}%</span
+          ><OptionCheck /></button
+        >
+      </li>
+    {/if}
+  </ul>
+  <div class="rr-rows">
+    <label for={switchId + '-follow-cursor'} class="rr-setting rr-row"
+      ><span>Follow cursor</span><ToolbarSwitch
+        id={switchId + '-follow-cursor'}
+        label="Follow cursor"
+        bind:checked={followCursor}
+      /></label
+    >
+  </div>
 </ControlPopover>
 
 <style>
-  .rr-control-range + .rr-setting {
-    margin-top: 12px;
-    padding-top: 12px;
-    border-top: 1px solid var(--rr-line);
-  }
   .rr-zoom-track {
     position: relative;
     display: flex;
@@ -176,37 +179,10 @@
     pointer-events: none;
   }
   .rr-zoom-mark.covered { visibility: hidden; }
-  .rr-control-range .rr-zoom-mark-label {
-    position: absolute;
-    top: 100%;
-    left: calc(7px + var(--rr-mark-at) * (100% - 14px));
-    transform: translateX(-50%);
-    min-width: 0;
-    height: auto;
-    padding: 0 4px;
-    border-radius: 4px;
-    background: none;
-    color: var(--rr-muted);
-    font-size: 11px;
-    line-height: 16px;
-  }
-  .rr-control-range .rr-zoom-mark-label.start { transform: translateX(-11px); }
-  .rr-control-range .rr-zoom-mark-label.end { transform: translateX(calc(-100% + 11px)); }
-  .rr-control-range .rr-zoom-mark-label:hover { background: var(--rr-subtle); color: var(--rr-text); }
-  .rr-control-range .rr-zoom-mark-label[aria-pressed='true'] {
-    background: none;
-    color: var(--rr-text);
-  }
-  .rr-control-range:has(.rr-zoom-mark-label) { padding-bottom: 16px; }
   .rr-zoom-max {
     flex: none;
     color: var(--rr-muted);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
-  }
-  .rr-control-hint {
-    margin: 12px 0 0;
-    color: var(--rr-muted);
-    font-size: 11px;
   }
 </style>

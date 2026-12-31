@@ -35,6 +35,7 @@
   import { popupPosition, observeAnchor } from './popover-position';
   import { onMount } from 'svelte';
   import { replayTookFocus } from './replay-focus';
+  import type { PanelState } from './control-panel';
   import { formatTime } from '../utils';
 
   export let currentTime: number;
@@ -45,6 +46,11 @@
   export let recordingTimeZone: string | undefined = undefined;
   export let container: HTMLElement;
   export let showStart = true;
+  /**
+   * The toolbar's open popup. Focus or a tap pins this one, until focus leaves
+   * or a press lands elsewhere. Focus the replay takes leaves it open.
+   */
+  export let active: PanelState = { kind: 'closed' };
 
   const id = `rrweb-recording-start-${++nextId}`;
   const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -56,17 +62,15 @@
       ? 'available'
       : 'unavailable';
   $: hasStart = popupAvailability === 'available';
-  $: if (!hasStart) popup = { kind: 'closed' };
+  $: if (!hasStart && open) close();
 
   let trigger: HTMLElement;
-  // Touch and keyboard users can keep reading the popup until focus leaves.
-  // Focus the replay takes leaves it open until the next press elsewhere.
-  let popup:
-    | { kind: 'closed' }
-    | { kind: 'open'; until: 'pointer-leaves' | 'blur' | 'outside-press' } = {
-    kind: 'closed',
-  };
-  $: open = popup.kind === 'open';
+  const isOpen = (state: PanelState) =>
+    state.kind !== 'closed' && state.panel === 'time';
+  $: open = isOpen(active);
+  function close() {
+    if (isOpen(active)) active = { kind: 'closed' };
+  }
   // Remember the initiating pointer through focus so a tap can keep the popup open.
   let press: 'none' | 'hover-pointer' | 'direct-pointer' = 'none';
   let tooltip: HTMLElement | undefined;
@@ -77,11 +81,10 @@
       // The popup is not capped, so it needs its whole height above.
       placement = popupPosition(container, trigger, 236, tooltip?.offsetHeight);
   }
-  function show(until: 'pointer-leaves' | 'blur') {
-    if (!hasStart) return;
+  function show(kind: 'hover' | 'pinned') {
+    if (!hasStart || (kind === 'hover' && active.kind === 'pinned')) return;
     position();
-    if (popup.kind === 'open' && popup.until !== 'pointer-leaves') return;
-    popup = { kind: 'open', until };
+    active = { kind, panel: 'time' };
   }
   // Closes at once, unless the pointer moves between the time and the popup.
   // The popup reaches down over the gap between them, so crossing it stays
@@ -93,8 +96,7 @@
       (trigger.contains(next) || tooltip?.contains(next))
     )
       return;
-    if (popup.kind === 'open' && popup.until === 'pointer-leaves')
-      popup = { kind: 'closed' };
+    if (active.kind === 'hover') close();
   }
   function pressTime(event: PointerEvent) {
     insidePress = event;
@@ -105,7 +107,7 @@
     // A tap on the time it already focuses gets no focus event.
     const root = trigger.getRootNode() as Document | ShadowRoot;
     if (press === 'direct-pointer' && root.activeElement === trigger)
-      show('blur');
+      show('pinned');
   }
   function observe(_node: HTMLElement) {
     return observeAnchor(container, trigger, position);
@@ -116,17 +118,16 @@
   let insidePress: Event | undefined;
   onMount(() => {
     const doc = trigger.ownerDocument;
-    const close = (event: KeyboardEvent) => {
-      if (open && event.key === 'Escape') popup = { kind: 'closed' };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
     };
     const outside = (event: PointerEvent) => {
-      if (popup.kind === 'open' && popup.until === 'outside-press' && event !== insidePress)
-        popup = { kind: 'closed' };
+      if (event !== insidePress) close();
     };
-    doc.addEventListener('keydown', close);
+    doc.addEventListener('keydown', escape);
     doc.addEventListener('pointerdown', outside);
     return () => {
-      doc.removeEventListener('keydown', close);
+      doc.removeEventListener('keydown', escape);
       doc.removeEventListener('pointerdown', outside);
     };
   });
@@ -141,27 +142,21 @@
   bind:this={trigger}
   tabindex={hasStart ? 0 : undefined}
   aria-describedby={open ? id : undefined}
-  on:pointerenter={() => show('pointer-leaves')}
+  on:pointerenter={() => show('hover')}
   on:pointerleave={leave}
   on:pointerdown={pressTime}
   on:pointerup={() => (press = 'none')}
   on:pointercancel={() => (press = 'none')}
   on:focus={() => {
-    show(press === 'hover-pointer' ? 'pointer-leaves' : 'blur');
+    show(press === 'hover-pointer' ? 'hover' : 'pinned');
     press = 'none';
   }}
   on:blur={(event) => {
     press = 'none';
-    if (fromReplay(event)) {
-      if (popup.kind === 'open' && popup.until === 'blur')
-        popup = { kind: 'open', until: 'outside-press' };
-      return;
-    }
-    const hovered = trigger.matches(':hover') || tooltip?.matches(':hover');
-    popup =
-      popup.kind === 'open' && hovered
-        ? { kind: 'open', until: 'pointer-leaves' }
-        : { kind: 'closed' };
+    if (!isOpen(active) || fromReplay(event)) return;
+    if (trigger.matches(':hover') || tooltip?.matches(':hover'))
+      active = { kind: 'hover', panel: 'time' };
+    else close();
   }}
 >
   <span class="rr-timeline__time">{formatTime(Math.max(0, currentTime))}</span>
@@ -219,8 +214,6 @@
     border-radius: 8px;
     background: var(--rr-overlay);
     /* Shows through a translucent overlay color, as the toolbar's panels do. */
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
     color: var(--rr-text);
     box-shadow: 0 8px 24px #11103e24;
     overflow-wrap: anywhere;

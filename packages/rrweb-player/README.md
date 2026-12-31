@@ -157,7 +157,7 @@ toolbar. It is off unless you turn it on.
 
 - Play or pause, the jump buttons when `features.jump` is set, and the
   current and total time.
-- A speed panel with a slider over the `speedOption` range and a button for
+- A speed panel with a slider over the `speedOption` range and a row for
   each `speedOption` value. Its button is marked while the speed differs
   from `speed`.
 - A settings panel with Skip inactive and, when the recording has captions
@@ -183,7 +183,7 @@ with light text therefore gives a fully dark toolbar.
 `--rrweb-player-overlay` sets the background of the toolbar's panels and the
 recording time popup apart from the toolbar itself, and defaults to the
 surface. A translucent color, such as `rgba(255, 255, 255, 0.7)`, shows the
-replay blurred behind them.
+replay behind them.
 
 ```css
 .customer-replay {
@@ -202,7 +202,7 @@ the color described above.
 | `--rrweb-player-track`            | The unplayed part of the timeline.                                          | The text color mixed into the surface. |
 | `--rrweb-player-played`           | The played part of the timeline.                                            | The accent mixed into the surface.     |
 | `--rrweb-player-playhead-halo`    | A `box-shadow` around the playhead.                                         | `none`                                 |
-| `--rrweb-player-control-selected` | The background of pressed buttons and the selected speed.                   | The accent mixed into the surface.     |
+| `--rrweb-player-control-selected` | The background of pressed buttons and the selected speed or zoom.           | The accent mixed into the surface.     |
 
 This example gives a transparent player a translucent bar and dark bands
 around the page. The panels default to the surface color, so a transparent
@@ -312,13 +312,13 @@ A zoomed replay can be dragged or moved with the arrow keys, and Escape
 returns it to the fitted size. Dragging or panning turns cursor following
 off; the toolbar's Follow cursor switch turns it back on. While zoomed, the view follows the recorded
 cursor; set `follow: false` to start with that off. With `features.toolbar`,
-a Zoom panel has a Fit button, a slider and a Follow cursor switch. When the
+a Zoom panel has a slider, a Fit to screen row and a Follow cursor switch. When the
 recording is shown smaller than it was recorded and its recorded size is within
-`max`, a mark on the slider shows where the recorded size falls, and its True
-size label shows the replay at that size and keeps it there when the player
-resizes. A drag that ends near the mark snaps to it. `trueSize: false` leaves
-the mark out.
-`player.trueSize()` makes the same choice as the True size label.
+`max`, a mark on the slider shows where the recorded size falls. A True size
+row gives that size as a percentage. Selecting it shows the replay at that size
+and keeps it there when the player resizes. A drag that ends near the mark
+snaps to it. `trueSize: false` leaves the mark and the row out.
+`player.trueSize()` makes the same choice as the True size row.
 `start` sets the zoom the replay opens at: `'fit'` (the default),
 `'true-size'`, or a scale such as `2`. The Zoom button is marked while the
 zoom differs from it.

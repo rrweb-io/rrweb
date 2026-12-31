@@ -8,7 +8,7 @@ export type PlayerFeatures = {
   jump?: { seconds?: number; keyboard?: 'player' | 'page' };
   /**
    * Off unless set. Replaces the classic button row with a compact toolbar:
-   * play, jumps (when `jump` is set), the time, a speed panel, a settings
+   * play, jumps (when `jump` is set), a speed panel, the time, a settings
    * panel and fullscreen. Hovering or focusing the time shows when the
    * recording started; `recordingStartTime: false` leaves that popup out and
    * keeps the time a plain readout. `true` uses the defaults.

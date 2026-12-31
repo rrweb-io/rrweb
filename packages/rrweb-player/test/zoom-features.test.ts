@@ -60,10 +60,11 @@ function layOutReplay(width = 800, height = 600) {
     configurable: true,
   });
 }
-const trueSizeLabel = () =>
-  target.querySelector<HTMLButtonElement>(
-    '[aria-label="Show the replay at its recorded size"]',
-  );
+const zoomOption = (name: string) =>
+  [...target.querySelectorAll<HTMLButtonElement>('.rr-option')].find((row) =>
+    row.textContent?.trim().startsWith(name),
+  ) ?? null;
+const trueSizeLabel = () => zoomOption('True size');
 const zoomValue = () =>
   target.querySelector('.rr-control-value')?.textContent?.trim();
 const zoomSlider = () =>
@@ -491,9 +492,7 @@ describe('replay zoom', () => {
   it('keeps Fit usable while the replay already fits', async () => {
     await mount({ toolbar: true, zoom: {} });
     await openZoomPanel();
-    const fit = target.querySelector<HTMLButtonElement>(
-      '[aria-label="Fit replay to window"]',
-    )!;
+    const fit = zoomOption('Fit to screen')!;
     // A focused button that turns disabled loses focus, closing the panel.
     expect(fit.disabled).toBe(false);
     fit.focus();
@@ -643,6 +642,26 @@ describe('replay zoom', () => {
     await tick();
     expect(replay().style.getPropertyValue('scale')).toBe('');
     expect(follow().checked).toBe(true);
+  });
+
+  it('closes the time popup with Escape before it returns to Fit', async () => {
+    await mount({ toolbar: true, zoom: {} });
+    player.setZoom(2);
+    const time = target.querySelector<HTMLElement>('.rr-time-pill')!;
+    time.focus();
+    await tick();
+    const escape = async () => {
+      time.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+      await tick();
+    };
+    expect(target.querySelector('[role="tooltip"]')).not.toBeNull();
+    await escape();
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+    expect(replay().style.getPropertyValue('scale')).toBe('2');
+    await escape();
+    expect(replay().style.getPropertyValue('scale')).toBe('');
   });
 
   it('returns to Fit with Escape from inside the player', async () => {
@@ -818,10 +837,7 @@ describe('replay zoom', () => {
     await mount({ toolbar: true, zoom: {} }, { width: 400, height: 300 });
     recordedSize();
     await openZoomPanel();
-    const trueSize = () =>
-      target.querySelector<HTMLButtonElement>(
-        '[aria-label="Show the replay at its recorded size"]',
-      );
+    const trueSize = () => zoomOption('True size');
     const value = () =>
       target.querySelector('.rr-control-value')?.textContent?.trim();
     const slider = () =>
@@ -847,7 +863,26 @@ describe('replay zoom', () => {
     expect(trueSize()!.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('chooses True size from trueSize() as the True size label does', async () => {
+  it('does not mark Fit while True size holds the replay at the fitted size', async () => {
+    await mount({ toolbar: true, zoom: {} }, { width: 400, height: 300 });
+    layOutReplay();
+    recordedSize();
+    await openZoomPanel();
+    zoomOption('True size')!.click();
+    await tick();
+    // At 800x600 the fitted size is the recorded size.
+    player.$set({ width: 800, height: 600 });
+    await tick();
+    expect(zoomValue()).toBe('True size · 100%');
+    const fit = zoomOption('Fit to screen')!;
+    expect(fit.getAttribute('aria-pressed')).toBe('false');
+    fit.click();
+    await tick();
+    expect(zoomValue()).toBe('Fit');
+    expect(fit.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('chooses True size from trueSize() as the True size row does', async () => {
     // Called at startup, before the replayer reports the recording's size.
     await mount({ toolbar: true, zoom: {} }, { width: 400, height: 300 });
     player.trueSize();
@@ -921,9 +956,7 @@ describe('replay zoom', () => {
     await mount({ toolbar: true, zoom: {} }, { width: 400, height: 300 });
     recordedSize();
     await openZoomPanel();
-    const label = target.querySelector<HTMLButtonElement>(
-      '[aria-label="Show the replay at its recorded size"]',
-    )!;
+    const label = zoomOption('True size')!;
     label.focus();
     label.click();
     await tick();
@@ -931,11 +964,7 @@ describe('replay zoom', () => {
     await tick();
     recordedSize();
     await tick();
-    expect(
-      target.querySelector(
-        '[aria-label="Show the replay at its recorded size"]',
-      ),
-    ).toBeNull();
+    expect(zoomOption('True size')).toBeNull();
     expect(document.activeElement).toBe(
       target.querySelector('[aria-label="Replay zoom"]'),
     );
@@ -948,11 +977,7 @@ describe('replay zoom', () => {
     Object.defineProperty(iframe, 'offsetWidth', { value: 800 });
     Object.defineProperty(iframe, 'offsetHeight', { value: 600 });
     await openZoomPanel();
-    target
-      .querySelector<HTMLButtonElement>(
-        '[aria-label="Show the replay at its recorded size"]',
-      )!
-      .click();
+    zoomOption('True size')!.click();
     await tick();
     expect(replay().style.getPropertyValue('scale')).toBe('2');
     player.$set({ width: 200, height: 150 });
@@ -963,7 +988,7 @@ describe('replay zoom', () => {
     expect(replay().style.getPropertyValue('scale')).toBe('2.5');
   });
 
-  it('marks true size on the slider, with its label under the mark', async () => {
+  it('marks true size on the slider and offers Fit and True size as choices under it', async () => {
     await mount({ toolbar: true, zoom: {} }, { width: 400, height: 300 });
     recordedSize();
     await openZoomPanel();
@@ -972,17 +997,35 @@ describe('replay zoom', () => {
     expect(Number(mark.style.getPropertyValue('--rr-mark-at'))).toBeCloseTo(
       1 / 3,
     );
-    expect(trueSizeLabel()!.style.getPropertyValue('--rr-mark-at')).toBe(
-      mark.style.getPropertyValue('--rr-mark-at'),
-    );
     expect(target.querySelector('.rr-zoom-max')?.textContent).toBe('4×');
+    // The slider row holds only the slider and its limit.
     const range = target.querySelector('.rr-control-range')!;
-    expect(range.firstElementChild?.textContent).toBe('Fit');
+    expect(range.querySelector('button')).toBeNull();
+    expect(
+      range.firstElementChild?.querySelector('input[type="range"]'),
+    ).not.toBeNull();
     expect(range.lastElementChild?.className).toContain('rr-zoom-max');
+    expect(target.querySelector('.rr-control-panel')?.textContent).not.toMatch(
+      /Drag the replay|Escape returns/,
+    );
+    const fit = zoomOption('Fit to screen')!;
+    const options = [...target.querySelectorAll('.rr-options .rr-option')];
+    expect(options).toEqual([fit, trueSizeLabel()]);
+    expect(fit.textContent?.trim()).toBe('Fit to screen');
+    expect(trueSizeLabel()!.textContent?.replace(/\s+/g, '')).toBe(
+      'Truesize200%',
+    );
+    expect(fit.getAttribute('aria-pressed')).toBe('true');
+    expect(trueSizeLabel()!.getAttribute('aria-pressed')).toBe('false');
     trueSizeLabel()!.click();
     await tick();
     expect(trueSizeLabel()!.getAttribute('aria-pressed')).toBe('true');
+    expect(fit.getAttribute('aria-pressed')).toBe('false');
     expect(replay().style.getPropertyValue('scale')).toBe('2');
+    fit.click();
+    await tick();
+    expect(fit.getAttribute('aria-pressed')).toBe('true');
+    expect(replay().style.getPropertyValue('scale')).toBe('');
   });
 
   it('snaps a drag that ends near the mark to true size, but not a key step', async () => {
@@ -1113,11 +1156,7 @@ describe('replay zoom', () => {
     );
     recordedSize();
     await openZoomPanel();
-    expect(
-      target.querySelector(
-        '[aria-label="Show the replay at its recorded size"]',
-      ),
-    ).toBeNull();
+    expect(zoomOption('True size')).toBeNull();
     player.$destroy();
     target.remove();
 
@@ -1125,10 +1164,6 @@ describe('replay zoom', () => {
     await mount({ toolbar: true, zoom: {} }, { width: 800, height: 600 });
     recordedSize();
     await openZoomPanel();
-    expect(
-      target.querySelector(
-        '[aria-label="Show the replay at its recorded size"]',
-      ),
-    ).toBeNull();
+    expect(zoomOption('True size')).toBeNull();
   });
 });
