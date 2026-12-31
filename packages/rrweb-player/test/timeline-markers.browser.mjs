@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
+import { assertOnePopup } from './one-popup.mjs';
+import { assertPopupSpacing } from './popup-spacing.mjs';
 import { EventType } from '@rrweb/types';
 
 const timedMarker = (name) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\([^)]*\\))?\\. `);
@@ -147,6 +149,7 @@ try {
       await ranges(browser);
       await chapters(browser);
       await foldedChapters(browser);
+      await trackRows(browser);
       console.log(`${name}: passed`);
     } finally {
       await browser.close();
@@ -1044,6 +1047,75 @@ async function foldedChapters(browser) {
     );
     if (focused !== 'more')
       throw new Error(`picking a folded chapter focused ${focused}`);
+  } finally {
+    await page.close();
+  }
+}
+
+// A row in the Timeline tracks panel lights across its full width on hover,
+// and a click away from the switch still flips it.
+async function trackRows(browser) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/chapters`);
+    await page.waitForFunction(() => !!window.player);
+    await assertOnePopup(page, [
+      'speed',
+      'time',
+      'chapters',
+      'settings',
+      'tracks',
+    ]);
+    await page.locator('.rr-toolbar__control[data-rr-panel="chapters"]').click();
+    await assertPopupSpacing(
+      page.locator('.rr-control-panel[data-rr-panel="chapters"]'),
+      'chapters',
+      { rows: 2 },
+    );
+    const chapter = page.locator('.rr-chapter').nth(1);
+    await chapter.hover();
+    assert.ok(
+      await chapter.evaluate((el) => {
+        const probe = document.createElement('i');
+        probe.style.background = 'var(--rr-subtle)';
+        el.append(probe);
+        const same =
+          getComputedStyle(el).backgroundColor ===
+          getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return same;
+      }),
+      'a chapter row does not use the neutral hover',
+    );
+    await page.locator('.rr-toolbar__control[data-rr-panel="tracks"]').click();
+    const panel = page.locator('.rr-control-panel[data-rr-panel="tracks"]');
+    await assertPopupSpacing(panel, 'tracks', { rows: 3 });
+    for (const selector of ['.rr-layer-row', '.rr-track-toggle']) {
+      const row = panel.locator(selector).first();
+      const tint = () =>
+        row.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const resting = await tint();
+      const { width, height } = await row.boundingBox();
+      const position = { x: width / 2, y: height / 2 };
+      await row.hover({ position });
+      assert.notEqual(await tint(), resting, `${selector} is not lit on hover`);
+      assert.equal(
+        await tint(),
+        await row.evaluate((el) => {
+          const probe = document.createElement('i');
+          probe.style.background = 'var(--rr-subtle)';
+          el.append(probe);
+          const color = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return color;
+        }),
+        `${selector} does not use the neutral hover`,
+      );
+      const input = row.locator('input');
+      const before = await input.isChecked();
+      await row.click({ position });
+      assert.equal(await input.isChecked(), !before, `${selector} did not flip`);
+    }
   } finally {
     await page.close();
   }

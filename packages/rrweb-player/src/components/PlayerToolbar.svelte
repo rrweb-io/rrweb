@@ -9,6 +9,7 @@
   import TimePill from './TimePill.svelte';
   import ToolbarSwitch from './ToolbarSwitch.svelte';
   import ControlIcon from './ControlIcon.svelte';
+  import OptionCheck from './OptionCheck.svelte';
   import ControlPopover from './ControlPopover.svelte';
   import { formatTime } from '../utils';
   import type {
@@ -16,7 +17,7 @@
     PlayerControls,
     PlayerIcons,
   } from '../features';
-  import type { Panel, PanelState } from './control-panel';
+  import { keepSliderKeys, type Panel, type PanelState } from './control-panel';
   export let recordingStartTime: boolean;
   export let jumpButtons: 'off' | 'on';
   export let jumpShortcuts = false;
@@ -184,11 +185,13 @@
     .join(', ');
   $: showMore = collapsed && (showReplaySwitches || overflowItems.length > 0);
   $: visible = showMore || Object.values(show).some(Boolean);
-  $: if (
-    panel.kind !== 'closed' &&
-    (!(panel.panel === 'more' ? showMore : show[panel.panel]) ||
-      (panel.panel === 'settings' && collapsed))
-  )
+  // The popups whose control is in the toolbar right now.
+  $: available = {
+    ...show,
+    more: showMore,
+    settings: show.settings && !collapsed,
+  };
+  $: if (panel.kind !== 'closed' && !available[panel.panel])
     panel = { kind: 'closed' };
   $: minSpeed = Math.min(...speedOption);
   $: maxSpeed = Math.max(...speedOption);
@@ -215,11 +218,6 @@
     );
     return Math.abs(nearest - raw) < 0.005 ? nearest : Number(raw.toFixed(2));
   }
-  // The slider's own keys move it. Inside a closed shadow root, page
-  // shortcuts cannot see that the key came from a slider, so stop it here.
-  function keepSliderKeys(event: KeyboardEvent) {
-    if (/^(Arrow|Home$|End$|Page)/.test(event.key)) event.stopPropagation();
-  }
   $: current = chapters.find((chapter) => isCurrent(chapter.key, currentChapter));
   function pickChapter(key: string, event: Event) {
     const panelElement = (event.currentTarget as HTMLElement).closest('.rr-control-panel');
@@ -236,7 +234,7 @@
 
 {#snippet replaySwitches()}
     {#if hasCaptions}
-      <label for={switchId + '-captions'} class="rr-setting"
+      <label for={switchId + '-captions'} class="rr-setting rr-row"
         ><span>Captions</span><ToolbarSwitch
           id={switchId + '-captions'}
           label="Captions"
@@ -245,7 +243,7 @@
         /></label
       >
     {/if}
-    <label for={switchId + '-skip-inactive'} class="rr-setting"
+    <label for={switchId + '-skip-inactive'} class="rr-setting rr-row"
       ><span>Skip inactive</span><ToolbarSwitch
         id={switchId + '-skip-inactive'}
         label="Skip inactive"
@@ -299,96 +297,6 @@
       ><ControlIcon {icons} {seconds} name="jump-forward" /></button
     >
   {/if}
-  {#if show.time}
-    <TimePill
-      {container}
-      {currentTime}
-      {totalTime}
-      {startedAt}
-      {recordingTimeZone}
-      showStart={recordingStartTime}
-    />
-  {/if}
-  {#if show.chapters}
-    <ControlPopover
-      {icons}
-      label="Chapters"
-      triggerLabel={current ? `Chapters, current: ${current.text}` : 'Chapters'}
-      icon="chapters"
-      {container}
-      {overflowTrigger}
-      bind:active={panel}
-    >
-      <span slot="trigger" class="rr-chapter-current"
-        ><span class="rr-chapter-current__text">{current ? current.text : 'Chapters'}</span
-        ><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"
-          ><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg
-        ></span
-      >
-      <ul class="rr-chapters">
-        {#each chapters as chapter (chapter.key)}
-          <li>
-            <button
-              type="button"
-              class="rr-chapter"
-              aria-current={isCurrent(chapter.key, currentChapter) ? 'true' : undefined}
-              on:click={(event) => pickChapter(chapter.key, event)}
-              ><span class="rr-chapter__time">{formatTime(chapter.timeOffset)}</span
-              ><span class="rr-chapter__text">{chapter.text}</span></button
-            >
-          </li>
-        {/each}
-      </ul>
-    </ControlPopover>
-  {/if}
-  <div class="rr-control-spacer" />
-  {#if showMore}
-    <ControlPopover
-      {icons}
-      label="More replay controls"
-      changed={changedInMore || undefined}
-      icon="more"
-      {container}
-      bind:trigger={moreTrigger}
-      bind:active={panel}
-    >
-      <svg slot="trigger" width="18" height="18" viewBox="0 0 24 24" fill="none"
-        stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-        <path d="M4 6h16M4 12h16M4 18h16" />
-      </svg>
-      {#if overflowItems.length}
-        <ul class="rr-more-controls">
-          {#each overflowItems as { icon, label } (icon)}
-            <li>
-              <button
-                type="button"
-                aria-haspopup="dialog"
-                data-rr-overflow-panel={icon}
-                on:mousedown|preventDefault
-                on:click={() => openFromMore(icon)}
-              >
-                {#if icon === 'chapters'}
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-                    <path d="M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10" />
-                  </svg>
-                {:else}
-                  <ControlIcon {icons} name={icon} />
-                {/if}
-                {label}
-                {#if changed[icon]}<span class="rr-more-value">{changed[icon]}</span>{/if}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      {#if showReplaySwitches}
-        <div class="rr-more-switches">
-          {@render replaySwitches()}
-        </div>
-      {/if}
-    </ControlPopover>
-  {/if}
   {#if show.speed}
   <ControlPopover
     {icons}
@@ -425,22 +333,114 @@
         on:click={() => changeSpeed(speed + 0.25)}>+</button
       >
     </div>
-    <div class="rr-speed-presets">
+    <ul class="rr-speed-presets rr-options rr-rows">
       {#each speedOption as value}
-        <div>
+        <li>
           <button
             type="button"
-            aria-label={`${value}× speed`}
+            class="rr-option rr-row"
+            aria-label={`${value}× ${value === 1 ? 'normal ' : ''}speed`}
             aria-pressed={speed === value}
             on:click={() => changeSpeed(value)}
-            ><span class:normal={value === 1}
-              >{speedText(value)}</span
-            ></button
-          >{#if value === 1}<small>Normal</small>{/if}
-        </div>
+            >{speedText(value)}{#if value === 1}<span class="rr-option__note">Normal</span
+              >{/if}<OptionCheck /></button
+          >
+        </li>
       {/each}
-    </div>
+    </ul>
   </ControlPopover>
+  {/if}
+  {#if show.time}
+    <TimePill
+      {container}
+      {currentTime}
+      {totalTime}
+      {startedAt}
+      {recordingTimeZone}
+      showStart={recordingStartTime}
+      bind:active={panel}
+    />
+  {/if}
+  {#if show.chapters}
+    <ControlPopover
+      {icons}
+      label="Chapters"
+      triggerLabel={current ? `Chapters, current: ${current.text}` : 'Chapters'}
+      icon="chapters"
+      {container}
+      {overflowTrigger}
+      bind:active={panel}
+    >
+      <span slot="trigger" class="rr-chapter-current"
+        ><span class="rr-chapter-current__text">{current ? current.text : 'Chapters'}</span
+        ><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"
+          ><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg
+        ></span
+      >
+      <ul class="rr-rows">
+        {#each chapters as chapter (chapter.key)}
+          <li>
+            <button
+              type="button"
+              class="rr-chapter rr-row"
+              aria-current={isCurrent(chapter.key, currentChapter) ? 'true' : undefined}
+              on:click={(event) => pickChapter(chapter.key, event)}
+              ><span class="rr-chapter__time">{formatTime(chapter.timeOffset)}</span
+              ><span class="rr-chapter__text">{chapter.text}</span></button
+            >
+          </li>
+        {/each}
+      </ul>
+    </ControlPopover>
+  {/if}
+  <div class="rr-control-spacer" />
+  {#if showMore}
+    <ControlPopover
+      {icons}
+      label="More replay controls"
+      changed={changedInMore || undefined}
+      icon="more"
+      {container}
+      bind:trigger={moreTrigger}
+      bind:active={panel}
+    >
+      <svg slot="trigger" width="18" height="18" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+      {#if overflowItems.length}
+        <ul class="rr-more-controls rr-rows">
+          {#each overflowItems as { icon, label } (icon)}
+            <li>
+              <button
+                type="button"
+                class="rr-row"
+                aria-haspopup="dialog"
+                data-rr-overflow-panel={icon}
+                on:mousedown|preventDefault
+                on:click={() => openFromMore(icon)}
+              >
+                {#if icon === 'chapters'}
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                    <path d="M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10" />
+                  </svg>
+                {:else}
+                  <ControlIcon {icons} name={icon} />
+                {/if}
+                {label}
+                {#if changed[icon]}<span class="rr-more-value">{changed[icon]}</span>{/if}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if showReplaySwitches}
+        <div class="rr-rows">
+          {@render replaySwitches()}
+        </div>
+      {/if}
+    </ControlPopover>
   {/if}
   {#if show.settings}
   <ControlPopover
@@ -451,7 +451,7 @@
     {overflowTrigger}
     bind:active={panel}
   >
-    <div class="rr-replay-settings">
+    <div class="rr-rows">
       {@render replaySwitches()}
     </div>
   </ControlPopover>
@@ -465,34 +465,36 @@
       {overflowTrigger}
       bind:active={panel}
     >
-      <label for={switchId + '-markers'} class="rr-setting rr-track-toggle"
-        ><span><strong>Timeline markers</strong></span><ToolbarSwitch
-          id={switchId + '-markers'}
-          label="Timeline markers"
-          checked={markers}
-          on:change={(event) => change('markers', event)}
-        /></label
-      >
-      {#if markers && kindSwitches === 'shown'}
-        <div class="rr-layer-list">
-          {#each markerKinds as kind, index (kind.key)}
-            <label for={`${switchId}-kind-${index}`} class="rr-layer-row">
-              <span
-                aria-hidden="true"
-                class="rr-kind-swatch rr-kind-swatch--{kind.display ?? 'tick'}"
-                style:background={kind.color ?? 'var(--rr-muted)'}
-              />
-              <span>{kind.label}</span>
-              <ToolbarSwitch
-                id={`${switchId}-kind-${index}`}
-                label={kind.label}
-                checked={kind.shown}
-                on:change={(event) => changeKind(kind.key, event)}
-              />
-            </label>
-          {/each}
-        </div>
-      {/if}
+      <div class="rr-rows">
+        <label for={switchId + '-markers'} class="rr-setting rr-row rr-track-toggle"
+          ><span><strong>Timeline markers</strong></span><ToolbarSwitch
+            id={switchId + '-markers'}
+            label="Timeline markers"
+            checked={markers}
+            on:change={(event) => change('markers', event)}
+          /></label
+        >
+        {#if markers && kindSwitches === 'shown'}
+          <div class="rr-layer-list rr-rows">
+            {#each markerKinds as kind, index (kind.key)}
+              <label for={`${switchId}-kind-${index}`} class="rr-layer-row rr-row">
+                <span
+                  aria-hidden="true"
+                  class="rr-kind-swatch rr-kind-swatch--{kind.display ?? 'tick'}"
+                  style:background={kind.color ?? 'var(--rr-muted)'}
+                />
+                <span>{kind.label}</span>
+                <ToolbarSwitch
+                  id={`${switchId}-kind-${index}`}
+                  label={kind.label}
+                  checked={kind.shown}
+                  on:change={(event) => changeKind(kind.key, event)}
+                />
+              </label>
+            {/each}
+          </div>
+        {/if}
+      </div>
     </ControlPopover>
   {/if}
   {#if show.download}
@@ -504,17 +506,17 @@
     {overflowTrigger}
     bind:active={panel}
   >
-    <ul class="rr-downloads">
+    <ul class="rr-downloads rr-rows">
       {#if downloadJson}
         <li>
-          <button type="button" on:click={() => dispatch('download')}
+          <button type="button" class="rr-row" on:click={() => dispatch('download')}
             >rrweb events (JSON)</button
           >
         </li>
       {/if}
       {#each downloadLinks as link}
         <li>
-          <a href={link.href} target="_blank" rel="noopener noreferrer"
+          <a class="rr-row" href={link.href} target="_blank" rel="noopener noreferrer"
             >{link.label}{#if link.description}<small>{link.description}</small
               >{/if}</a
           >
@@ -563,11 +565,6 @@
     position: absolute;
     inset-inline-start: 0;
   }
-  .rr-more-controls {
-    list-style: none;
-    padding: 0;
-    margin: -4px;
-  }
   /* A setting away from its default takes the accent and a dot, so it shows
      without relying on color. The dot is a border, which forced colors keep. */
   .rr-toolbar :global(.rr-toolbar__control[data-rr-changed]) {
@@ -587,40 +584,25 @@
     color: var(--rr-accent);
     font-variant-numeric: tabular-nums;
   }
-  .rr-more-controls button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 8px;
-    border-radius: 6px;
-    text-align: left;
-  }
-  .rr-more-controls + .rr-more-switches {
-    margin-top: 8px;
-    border-top: 1px solid var(--rr-line);
-  }
-  .rr-more-switches :global(.rr-setting) {
-    min-height: 34px;
-    padding-inline: 4px;
-  }
   .rr-more-controls :global(svg) {
     flex: none;
   }
-  .rr-track-toggle { padding-block: 8px; gap: 16px; }
   .rr-track-toggle strong { font-weight: 500; }
-  .rr-layer-list { padding-left: 12px; border-left: 1px solid var(--rr-line); }
-  .rr-kind-swatch { flex: none; width: 3px; height: 12px; margin-inline: 4px; border-radius: 1.5px; }
+  .rr-layer-list { position: relative; }
+  /* The line that ties the kinds to their switch, over the rows' hover. */
+  .rr-layer-list::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 8px;
+    width: 1px;
+    background: var(--rr-line);
+    pointer-events: none;
+  }
+  .rr-kind-swatch { flex: none; width: 3px; height: 12px; margin-inline: 4px 5px; border-radius: 1.5px; }
   .rr-kind-swatch--dot { width: 8px; height: 8px; margin-inline: 2px; border-radius: 50%; }
   .rr-kind-swatch--chapter { width: 12px; height: 4px; margin-inline: 0; border-radius: 2px; }
-  .rr-layer-row > :global(.switch) { margin-left: auto; }
-  .rr-layer-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-block: 4px;
-    cursor: pointer;
-  }
+  .rr-toolbar .rr-layer-row.rr-row { padding-left: 21px; }
   .rr-toolbar {
     display: flex;
     align-items: center;
@@ -650,10 +632,15 @@
     flex-shrink: 0;
     border-radius: 50%;
   }
-  .rr-toolbar :global(button:hover),
   .rr-toolbar :global(button:active),
   .rr-toolbar :global(button.active) {
     background: var(--rr-accent-soft);
+  }
+  /* A touch screen keeps :hover on the last thing tapped. */
+  @media (hover: hover) {
+    .rr-toolbar :global(button:hover) {
+      background: var(--rr-accent-soft);
+    }
   }
   .rr-toolbar :global(button:focus-visible),
   .rr-toolbar :global(input:focus-visible) {
@@ -686,25 +673,6 @@
     white-space: nowrap;
   }
   .rr-chapter-current svg { flex: none; }
-  .rr-chapters {
-    margin: -6px -8px;
-    padding: 0;
-    list-style: none;
-  }
-  .rr-chapters li {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .rr-toolbar .rr-chapter {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    gap: 10px;
-    padding: 6px 8px;
-    border-radius: 6px;
-    text-align: left;
-  }
   .rr-chapter__time {
     flex: none;
     color: var(--rr-muted);
@@ -720,130 +688,14 @@
     flex: 1;
     min-width: 0;
   }
-  .rr-control-value {
-    margin: 0 0 4px;
-    text-align: center;
-    font-size: 16px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-  .rr-control-range {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .rr-control-range button {
-    min-width: 28px;
-    height: 28px;
-    border-radius: 999px;
-    background: var(--rr-subtle);
-  }
-  input[type='range'] {
-    min-width: 0;
-    flex: 1;
-    height: 32px;
-    margin: 0;
-    background: transparent;
-    accent-color: var(--rr-accent);
-    cursor: pointer;
-    -webkit-appearance: none;
-    appearance: none;
-  }
-  input[type='range']::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: 999px;
-    background: var(--rr-track);
-  }
-  input[type='range']::-moz-range-track {
-    height: 4px;
-    border-radius: 999px;
-    background: var(--rr-track);
-  }
-  input[type='range']::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 14px;
-    height: 14px;
-    margin-top: -5px;
-    border: 2px solid var(--rr-surface);
-    border-radius: 50%;
-    background: var(--rr-accent);
-  }
-  input[type='range']::-moz-range-thumb {
-    width: 10px;
-    height: 10px;
-    border: 2px solid var(--rr-surface);
-    border-radius: 50%;
-    background: var(--rr-accent);
-  }
-  /* One row of equal columns, however many presets the host passes. */
-  .rr-speed-presets {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 6px;
-    margin-top: 8px;
-    text-align: center;
-  }
-  .rr-speed-presets button {
-    width: 100%;
-    padding: 6px 0;
-    background: var(--rr-subtle);
-    border-radius: 999px;
-    font-size: 11px;
-  }
-  .rr-speed-presets button[aria-pressed='true'] {
-    background: var(--rr-accent-soft);
-  }
-  .normal {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
   small {
     display: block;
     margin-top: 4px;
     color: var(--rr-muted);
     font-size: 10px;
   }
-  .rr-setting {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    cursor: pointer;
-  }
-  .rr-downloads {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .rr-downloads button,
-  .rr-downloads a {
-    display: block;
-    width: 100%;
-    padding: 8px;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .rr-downloads button:hover,
-  .rr-downloads a:hover {
-    background: var(--rr-subtle);
-  }
-  .rr-downloads button:focus-visible,
-  .rr-downloads a:focus-visible {
-    outline: 2px solid var(--rr-focus);
-    outline-offset: -2px;
-  }
-  .rr-replay-settings .rr-setting + .rr-setting {
-    margin-top: 12px;
-    padding-top: 12px;
-    border-top: 1px solid var(--rr-line);
-  }
+  /* A description sits under its label. A page's own link font stays out. */
+  .rr-toolbar .rr-downloads .rr-row { display: block; font: inherit; }
   @container (max-width: 440px) {
     .rr-toolbar {
       gap: 0;

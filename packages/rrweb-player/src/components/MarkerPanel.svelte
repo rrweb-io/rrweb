@@ -85,10 +85,7 @@
     box-sizing: border-box;
     padding: 4px;
     border-radius: 6px;
-    /* A host's translucent color shows the blur behind it. */
     background: var(--rrweb-player-tooltip, #242936);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
     /* A thin light scrollbar inside the dark panel, on a clear track. */
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.4) transparent;
