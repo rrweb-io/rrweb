@@ -178,7 +178,7 @@ toolbar. It is off unless you turn it on.
 
 - Play or pause, the jump buttons when `features.jump` is set, and the
   current and total time.
-- A speed panel with a slider over the `speedOption` range and a button for
+- A speed panel with a slider over the `speedOption` range and a row for
   each `speedOption` value. Its button is marked while the speed differs
   from `speed`.
 - A settings panel with Skip inactive and, when the recording has captions
@@ -204,7 +204,7 @@ with light text therefore gives a fully dark toolbar.
 `--rrweb-player-overlay` sets the background of the toolbar's panels and the
 recording time popup apart from the toolbar itself, and defaults to the
 surface. A translucent color, such as `rgba(255, 255, 255, 0.7)`, shows the
-replay blurred behind them.
+replay behind them.
 
 ```css
 .customer-replay {

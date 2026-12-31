@@ -4,6 +4,13 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
+import {
+  assertNeverTwo,
+  assertOnePopup,
+  popupTrigger,
+  shownPopups,
+} from './one-popup.mjs';
+import { assertPopupSpacing } from './popup-spacing.mjs';
 
 const page = (
   props,
@@ -110,16 +117,37 @@ const routes = new Map([
   ],
   ['/classic', page('', styleOf(dashboard))],
   ['/narrow', page('features:{toolbar:true,jump:{}},width:260,height:200')],
+  ['/wide', page('features:{toolbar:true,jump:{}}')],
+  [
+    '/download',
+    page(
+      "features:{toolbar:true,download:{links:[{label:'Video (MP4)',href:'https://example.com/a.mp4',description:'1080p'},{label:'Audio',href:'https://example.com/a.mp3'}]}}",
+    ),
+  ],
+  ['/all', page('features:{toolbar:true,jump:{},download:{}}')],
+  [
+    '/captions',
+    page('features:{toolbar:true}').replace(
+      ' { type: 3,',
+      " { type: 8, timestamp: start+2000, data: {type:'caption',text:'Hello'} },\n { type: 3,",
+    ),
+  ],
+  [
+    '/narrow-download',
+    page(
+      "features:{toolbar:true,jump:{},download:{links:[1,2,3].map((n)=>({label:'Video '+n,href:'https://example.com/'+n}))}},width:260,height:200",
+    ),
+  ],
   ['/tiny', page('features:{toolbar:true,jump:{}},width:160,height:120')],
   // The toolbar sits about 100px from the top of the viewport.
-  ['/mid', page('features:{toolbar:true}', 'position:absolute;top:-330px;left:0')],
+  [
+    '/mid',
+    page('features:{toolbar:true}', 'position:absolute;top:-330px;left:0'),
+  ],
   // The toolbar sits near the top of the viewport, with no room above it.
   [
     '/top',
-    page(
-      'features:{toolbar:true}',
-      'position:absolute;top:-390px;left:0',
-    ),
+    page('features:{toolbar:true}', 'position:absolute;top:-390px;left:0'),
   ],
 ]);
 const server = createServer(async (request, response) => {
@@ -142,7 +170,12 @@ try {
     const browser = await engines[name].launch({ headless: true });
     try {
       await themeTokens(browser);
+      await controlOrder(browser);
       await speedPresets(browser);
+      await popupRows(browser);
+      await onePopup(browser);
+      await foldedTabOrder(browser);
+      await touchKeepsNoHover(browser);
       await overflowMenu(browser);
       await changedMarks(browser);
       await changedMarkInForcedColors(browser);
@@ -291,32 +324,130 @@ async function themeTokens(browser) {
   await tab.close();
 }
 
-// However many presets the host passes, they share one row of equal widths.
+// Speed sits with the playback controls, right after the jumps and before
+// the time.
+async function controlOrder(browser) {
+  const tab = await open(browser, '/wide');
+  const order = await tab.locator('.rr-toolbar').evaluate((toolbar) =>
+    [...toolbar.children]
+      .filter((el) => el.getBoundingClientRect().width > 0)
+      .slice(0, 5)
+      .map((el) =>
+        el.classList.contains('rr-time-pill')
+          ? 'time'
+          : el.getAttribute('aria-label') ??
+            el.querySelector('[aria-label]')?.getAttribute('aria-label'),
+      ),
+  );
+  assert.deepEqual(
+    order.map((label) => label?.replace(/ \d+ seconds?$/, '')),
+    ['Play', 'Back', 'Forward', 'Playback speed', 'time'],
+    JSON.stringify(order),
+  );
+  await tab.close();
+}
+
+// The presets are full-width rows under the slider, in the host's order. The
+// chosen one shows a check, so it does not rely on its tint.
 async function speedPresets(browser) {
   const tab = await open(browser, '/dashboard');
   await tab
     .locator('.rr-toolbar__control[aria-label="Playback speed"]')
     .click();
-  const boxes = await tab
+  const list = await tab.locator('.rr-speed-presets').boundingBox();
+  const slider = await tab
+    .locator('.rr-control-panel .rr-control-range')
+    .boundingBox();
+  assert.ok(
+    list.y >= slider.y + slider.height,
+    `presets are not under the slider: ${JSON.stringify({ list, slider })}`,
+  );
+  const rows = await tab
     .locator('.rr-speed-presets button')
     .evaluateAll((buttons) =>
       buttons.map((button) => {
-        const { top, width } = button.getBoundingClientRect();
-        return { text: button.textContent.trim(), top, width };
+        const { top, bottom, width } = button.getBoundingClientRect();
+        const check = button.querySelector('.rr-option__check');
+        return {
+          text: button.textContent.trim(),
+          top,
+          bottom,
+          width,
+          pressed: button.getAttribute('aria-pressed'),
+          checked:
+            check.checkVisibility({ visibilityProperty: true }) &&
+            check.getBoundingClientRect().width > 0,
+        };
       }),
     );
   assert.deepEqual(
-    boxes.map(({ text }) => text.split(/\s/)[0]),
+    rows.map(({ text }) => text.match(/^[\d.]+×/)?.[0]),
     ['0.25×', '1×', '2×', '4×', '8×'],
   );
   assert.ok(
-    boxes.every(({ top }) => Math.abs(top - boxes[0].top) < 1),
-    `presets wrap: ${JSON.stringify(boxes)}`,
+    rows.every(({ width }) => Math.abs(width - slider.width) < 1),
+    `presets are not full width: ${JSON.stringify({ slider, rows })}`,
   );
   assert.ok(
-    boxes.every(({ width }) => Math.abs(width - boxes[0].width) < 1),
-    `presets differ in width: ${JSON.stringify(boxes)}`,
+    rows.every((row, i) => {
+      const gap = i === 0 ? 2 : row.top - rows[i - 1].bottom;
+      return gap >= 1 && gap <= 2.5;
+    }),
+    `presets are not 1 to 2px apart: ${JSON.stringify(rows)}`,
   );
+  assert.deepEqual(
+    rows.map(({ pressed, checked }) => [pressed, checked]),
+    rows.map(({ text }) =>
+      text.startsWith('1×') ? ['true', true] : ['false', false],
+    ),
+  );
+  // Choosing another speed moves the check to it.
+  await tab.locator('.rr-speed-presets button[aria-label="2× speed"]').click();
+  assert.deepEqual(
+    await tab
+      .locator('.rr-speed-presets button')
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((button) =>
+            button
+              .querySelector('.rr-option__check')
+              .checkVisibility({ visibilityProperty: true }),
+          )
+          .map((button) => [
+            button.getAttribute('aria-label'),
+            button.getAttribute('aria-pressed'),
+          ]),
+      ),
+    [['2× speed', 'true']],
+  );
+  // Hovering a row is neutral, and the chosen row keeps its own tint.
+  const tintOnHover = async (label) => {
+    const row = tab.locator(`.rr-speed-presets button[aria-label="${label}"]`);
+    await row.hover();
+    return row.evaluate((button) => {
+      const probe = document.createElement('i');
+      button.append(probe);
+      const resolve = (token) => {
+        probe.style.background = `var(${token})`;
+        return getComputedStyle(probe).backgroundColor;
+      };
+      const tint = getComputedStyle(button).backgroundColor;
+      const result = {
+        neutral: tint === resolve('--rr-subtle'),
+        selected: tint === resolve('--rr-accent-soft'),
+      };
+      probe.remove();
+      return result;
+    });
+  };
+  assert.deepEqual(await tintOnHover('4× speed'), {
+    neutral: true,
+    selected: false,
+  });
+  assert.deepEqual(await tintOnHover('2× speed'), {
+    neutral: false,
+    selected: true,
+  });
   await tab.close();
 }
 
@@ -326,7 +457,11 @@ async function speedPresets(browser) {
 async function overflowMenu(browser) {
   const wide = await open(browser, '/');
   assert.equal(await wide.locator('button[data-rr-panel="more"]').count(), 0);
-  assert.ok(await wide.locator('.rr-toolbar__control[aria-label="Playback speed"]').isVisible());
+  assert.ok(
+    await wide
+      .locator('.rr-toolbar__control[aria-label="Playback speed"]')
+      .isVisible(),
+  );
   await wide.close();
 
   const tab = await open(browser, '/narrow');
@@ -335,21 +470,28 @@ async function overflowMenu(browser) {
   assert.ok(await tab.locator('button[data-rr-play]').isVisible());
   assert.ok(await tab.locator('.rr-time-pill').isVisible());
   assert.equal(
-    await tab.locator('.rr-toolbar__control[aria-label="Playback speed"]').isVisible(),
+    await tab
+      .locator('.rr-toolbar__control[aria-label="Playback speed"]')
+      .isVisible(),
     false,
   );
   const toolbar = await tab.locator('.rr-toolbar').evaluate((row) => ({
     scroll: row.scrollWidth,
     client: row.clientWidth,
   }));
-  assert.ok(toolbar.scroll <= toolbar.client, `still overflows: ${JSON.stringify(toolbar)}`);
+  assert.ok(
+    toolbar.scroll <= toolbar.client,
+    `still overflows: ${JSON.stringify(toolbar)}`,
+  );
 
   await more.click();
   const menu = tab.getByRole('dialog', { name: 'More replay controls' });
   await menu.waitFor();
-  await menu.getByRole('switch', { name: 'Skip inactive' }).or(
-    menu.getByLabel('Skip inactive'),
-  ).first().waitFor();
+  await menu
+    .getByRole('switch', { name: 'Skip inactive' })
+    .or(menu.getByLabel('Skip inactive'))
+    .first()
+    .waitFor();
   await menu.getByRole('button', { name: 'Playback speed' }).click();
   const speed = tab.getByRole('dialog', { name: 'Playback speed' });
   await speed.waitFor();
@@ -357,7 +499,9 @@ async function overflowMenu(browser) {
   await speed.getByRole('button', { name: 'Back to replay controls' }).click();
   await menu.waitFor();
   assert.equal(
-    await tab.evaluate(() => document.activeElement?.getAttribute('data-rr-overflow-panel')),
+    await tab.evaluate(() =>
+      document.activeElement?.getAttribute('data-rr-overflow-panel'),
+    ),
     'speed',
   );
   // Focus leaving the menu's button closes a panel opened from the menu.
@@ -376,7 +520,9 @@ async function overflowMenu(browser) {
   await tab.keyboard.press('Escape');
   assert.equal(await speed.count(), 0);
   assert.equal(
-    await tab.evaluate(() => document.activeElement?.getAttribute('data-rr-panel')),
+    await tab.evaluate(() =>
+      document.activeElement?.getAttribute('data-rr-panel'),
+    ),
     'more',
   );
   await tab.close();
@@ -389,7 +535,10 @@ async function overflowMenu(browser) {
     scroll: element.scrollWidth,
     client: element.clientWidth,
   }));
-  assert.ok(row.scroll <= row.client || row.overflowX === 'auto', JSON.stringify(row));
+  assert.ok(
+    row.scroll <= row.client || row.overflowX === 'auto',
+    JSON.stringify(row),
+  );
   assert.equal(row.overflowX, 'auto', JSON.stringify(row));
   await tiny.close();
 }
@@ -397,19 +546,33 @@ async function overflowMenu(browser) {
 // A panel opens above its button, or below it when the viewport leaves too
 // little room above, and never taller than the room it opens into.
 async function popupPlacement(browser) {
-  for (const [path, side] of [['/', 'above'], ['/top', 'below']]) {
+  for (const [path, side] of [
+    ['/', 'above'],
+    ['/top', 'below'],
+  ]) {
     const tab = await open(browser, path);
-    const trigger = tab.locator('.rr-toolbar__control[aria-label="Playback speed"]');
+    const trigger = tab.locator(
+      '.rr-toolbar__control[aria-label="Playback speed"]',
+    );
     await trigger.click();
     const panel = tab.getByRole('dialog', { name: 'Playback speed' });
     await panel.waitFor();
     const button = await trigger.boundingBox();
     const box = await panel.boundingBox();
     if (side === 'above')
-      assert.ok(box.y + box.height <= button.y, `${path}: ${JSON.stringify({ box, button })}`);
+      assert.ok(
+        box.y + box.height <= button.y,
+        `${path}: ${JSON.stringify({ box, button })}`,
+      );
     else
-      assert.ok(box.y >= button.y + button.height, `${path}: ${JSON.stringify({ box, button })}`);
-    assert.ok(box.y >= 0 && box.y + box.height <= 700, `${path} leaves the viewport: ${JSON.stringify(box)}`);
+      assert.ok(
+        box.y >= button.y + button.height,
+        `${path}: ${JSON.stringify({ box, button })}`,
+      );
+    assert.ok(
+      box.y >= 0 && box.y + box.height <= 700,
+      `${path} leaves the viewport: ${JSON.stringify(box)}`,
+    );
     await tab.close();
   }
   // The recording-start popup flips the same way, and needs its whole
@@ -422,22 +585,36 @@ async function popupPlacement(browser) {
     await tooltip.waitFor();
     const pill = await time.boundingBox();
     const box = await tooltip.boundingBox();
-    assert.ok(box.y >= 0 && box.y + box.height <= 700, `${path} start popup leaves the viewport: ${JSON.stringify({ box, pill })}`);
+    assert.ok(
+      box.y >= 0 && box.y + box.height <= 700,
+      `${path} start popup leaves the viewport: ${JSON.stringify({
+        box,
+        pill,
+      })}`,
+    );
     if (path === '/top')
-      assert.ok(box.y >= pill.y + pill.height, `start popup: ${JSON.stringify({ box, pill })}`);
+      assert.ok(
+        box.y >= pill.y + pill.height,
+        `start popup: ${JSON.stringify({ box, pill })}`,
+      );
     await tab.close();
   }
   // In a short viewport the panel shrinks to the room below and scrolls.
   const tab = await open(browser, '/top');
   await tab.setViewportSize({ width: 1000, height: 160 });
-  await tab.locator('.rr-toolbar__control[aria-label="Playback speed"]').click();
+  await tab
+    .locator('.rr-toolbar__control[aria-label="Playback speed"]')
+    .click();
   const panel = tab.getByRole('dialog', { name: 'Playback speed' });
   await panel.waitFor();
   const fit = await panel.evaluate((element) => ({
     bottom: element.getBoundingClientRect().bottom,
     scrolls: element.scrollHeight > element.clientHeight,
   }));
-  assert.ok(fit.bottom <= 160 && fit.scrolls, `short viewport: ${JSON.stringify(fit)}`);
+  assert.ok(
+    fit.bottom <= 160 && fit.scrolls,
+    `short viewport: ${JSON.stringify(fit)}`,
+  );
   await tab.close();
 }
 
@@ -486,4 +663,212 @@ async function changedMarkInForcedColors(browser) {
     });
   assert.deepEqual(dot, { style: 'solid', width: '3px' });
   await tab.close();
+}
+
+// Rows look the same in every popup: spaced alike and lit with the neutral tint on hover.
+async function popupRows(browser) {
+  const check = async (path, name, rows, dividers = 0) => {
+    const tab = await open(browser, path);
+    // A page's own link style must not reach the download rows.
+    await tab.addStyleTag({
+      content: 'a { font: 16px/24px serif; border: 2px solid }',
+    });
+    await tab.locator(`button[data-rr-panel="${name}"]`).click();
+    const panel = tab.locator(`.rr-control-panel[data-rr-panel="${name}"]`);
+    await panel.waitFor();
+    await assertPopupSpacing(panel, name, { rows, dividers });
+    for (const row of await panel.locator('.rr-row').all()) {
+      await row.hover();
+      const [tint, neutral, selected] = await row.evaluate((element) => {
+        const probe = document.createElement('i');
+        probe.style.background = 'var(--rr-subtle)';
+        element.append(probe);
+        const paint = (node) => getComputedStyle(node).backgroundColor;
+        const colors = [paint(element), paint(probe)];
+        probe.style.background = 'var(--rr-accent-soft)';
+        colors.push(paint(probe));
+        probe.remove();
+        return colors;
+      });
+      const pressed = (await row.getAttribute('aria-pressed')) === 'true';
+      assert.equal(tint, pressed ? selected : neutral, `${name} row hover`);
+    }
+    await tab.close();
+  };
+  await check('/dashboard', 'speed', 5);
+  await check('/captions', 'settings', 2);
+  await check('/download', 'download', 3);
+  await check('/narrow', 'more', 2, 1);
+}
+
+// The toolbar shows one popup at a time. Moving the pointer to the next control
+// swaps a popup the pointer opened, and leaves one opened on purpose alone.
+async function onePopup(browser) {
+  const tab = await open(browser, '/all');
+  await assertOnePopup(tab, ['speed', 'time', 'settings', 'download']);
+  const trigger = (name) => popupTrigger(tab, name);
+  const shown = () => shownPopups(tab);
+  // Clicked open, a panel stays while the pointer visits the time.
+  await trigger('speed').click();
+  await trigger('time').hover();
+  assert.deepEqual(
+    await shown(),
+    ['speed'],
+    'the time replaced a pinned panel',
+  );
+  // Focus moves the popup on, and a focused time stays while visiting speed.
+  await trigger('time').focus();
+  assert.deepEqual(await shown(), ['time'], 'focusing the time');
+  assert.ok(
+    await trigger('time').evaluate((element) =>
+      document
+        .getElementById(element.getAttribute('aria-describedby'))
+        ?.matches('.rr-start-tooltip'),
+    ),
+    'a focused time is not described by its popup',
+  );
+  await trigger('speed').hover();
+  assert.deepEqual(await shown(), ['time'], 'speed replaced a focused time');
+  await trigger('speed').click();
+  assert.deepEqual(await shown(), ['speed'], 'clicking speed');
+  await tab.keyboard.press('Escape');
+  assert.deepEqual(await shown(), [], 'Escape');
+  await trigger('time').focus();
+  assert.deepEqual(await shown(), ['time'], 'focusing the time again');
+  await tab.keyboard.press('Escape');
+  assert.deepEqual(await shown(), [], 'Escape on the time');
+  // Under the mouse, a time closed with Escape stays closed when focus leaves.
+  await trigger('time').hover();
+  await trigger('time').focus();
+  await tab.keyboard.press('Escape');
+  await trigger('time').evaluate((element) => element.blur());
+  assert.deepEqual(await shown(), [], 'losing focus after Escape');
+  await assertNeverTwo(tab);
+  // Folded into the More menu, the toolbar still has the time and its popup.
+  await tab.mouse.move(1, 1);
+  await tab.evaluate(() => window.player.$set({ width: 260, height: 200 }));
+  await trigger('more').waitFor();
+  await trigger('time').focus();
+  assert.deepEqual(await shown(), ['time'], 'focusing the time while folded');
+  await trigger('more').click();
+  assert.deepEqual(await shown(), ['more'], 'opening the More menu');
+  await assertNeverTwo(tab);
+  await tab.close();
+}
+
+// Tab leaves a panel opened from the More menu as if it followed the More
+// button, and closes it so that focus does not loop back in.
+async function foldedTabOrder(browser) {
+  // Safari's Tab skips buttons unless Option is held.
+  const key = browser.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab';
+  for (const [path, icon, last] of [
+    // The speed panel comes before the More button in the page, download after.
+    ['/narrow', 'speed', '.rr-option'],
+    ['/narrow-download', 'download', 'a'],
+  ]) {
+    const tab = await open(browser, path);
+    const more = tab.locator('button[data-rr-panel="more"]');
+    const panel = tab.locator(`.rr-control-panel[data-rr-panel="${icon}"]`);
+    const focused = (name) =>
+      tab.evaluate(
+        (attribute) => document.activeElement?.getAttribute(attribute),
+        name,
+      );
+    const openFolded = async () => {
+      await more.click();
+      await tab.locator(`[data-rr-overflow-panel="${icon}"]`).click();
+    };
+    await openFolded();
+    await panel
+      .getByRole('button', { name: 'Back to replay controls' })
+      .focus();
+    await tab.keyboard.press(`Shift+${key}`);
+    assert.equal(await focused('data-rr-panel'), 'more', `${icon}: Shift+Tab`);
+    assert.equal(
+      await panel.count(),
+      0,
+      `${icon}: Shift+Tab left the panel open`,
+    );
+    await openFolded();
+    // Tab visits every control in the panel, in order.
+    const at = () =>
+      panel.evaluate((element) => {
+        const stops = [
+          ...element.querySelectorAll(
+            'button:not(:disabled), input:not(:disabled), a[href]',
+          ),
+        ];
+        return {
+          index: stops.indexOf(document.activeElement),
+          count: stops.length,
+        };
+      });
+    const { count } = await at();
+    assert.ok(count > 3);
+    for (let index = 0; index < count; index++) {
+      await tab.keyboard.press(key);
+      assert.deepEqual(
+        await at(),
+        { index, count },
+        `${icon}: Tab ${index + 1}`,
+      );
+    }
+    // Ctrl+Tab belongs to the browser.
+    await panel.locator(last).last().focus();
+    await panel
+      .locator(last)
+      .last()
+      .dispatchEvent('keydown', { key: 'Tab', ctrlKey: true, bubbles: true });
+    assert.ok(await panel.isVisible(), `${icon}: Ctrl+Tab closed the panel`);
+    await tab.keyboard.press(key);
+    assert.equal(await focused('aria-label'), 'Fullscreen', `${icon}: Tab`);
+    assert.equal(await panel.count(), 0, `${icon}: Tab left the panel open`);
+    await openFolded();
+    await tab.evaluate(() =>
+      document.addEventListener(
+        'keydown',
+        (event) => event.key === 'Tab' && event.preventDefault(),
+        { capture: true },
+      ),
+    );
+    await panel.locator(last).last().focus();
+    await tab.keyboard.press(key);
+    assert.ok(
+      await panel.isVisible(),
+      `${icon}: a Tab the page handled moved focus`,
+    );
+    await tab.close();
+  }
+}
+
+// A tap leaves :hover behind on a touch screen, which must not light a row or
+// a button as if it were chosen.
+async function touchKeepsNoHover(browser) {
+  if (browser.browserType().name() === 'firefox') return; // No touch emulation.
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 700 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const tab = await open(context, '/wide');
+  assert.ok(await tab.evaluate(() => matchMedia('(hover: none)').matches));
+  const background = (target) =>
+    target.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const clear = 'rgba(0, 0, 0, 0)';
+  const settings = tab.locator('button[data-rr-panel="settings"]');
+  await settings.tap();
+  const row = tab.locator('.rr-setting').first();
+  await row.tap();
+  assert.ok(
+    await row.evaluate((element) => element.matches(':hover')),
+    'the tap left no hover to test',
+  );
+  assert.equal(await background(row), clear, 'a tapped row stays lit');
+  await tab.locator('button[aria-label^="Forward"]').tap();
+  assert.equal(
+    await background(tab.locator('button[aria-label^="Forward"]')),
+    clear,
+    'a tapped button stays lit',
+  );
+  await context.close();
 }

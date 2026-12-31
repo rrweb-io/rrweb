@@ -102,6 +102,24 @@
       },
     };
   }
+  // A folded panel opens from the overflow menu's button, wherever it is in the
+  // page. Tab leaves it as if it followed that button, and closes it so that
+  // the next Tab does not come back in.
+  function leaveFolded(event: KeyboardEvent) {
+    if (!overflowTrigger || event.key !== 'Tab' || event.defaultPrevented) return;
+    if (event.ctrlKey || event.metaKey) return;
+    const stops = panel.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), a[href]',
+    );
+    const leaves = event.shiftKey
+      ? event.target === panel || event.target === stops[0]
+      : event.target === stops[stops.length - 1];
+    if (!leaves) return;
+    // Forward, the browser then moves on from the button.
+    if (event.shiftKey) event.preventDefault();
+    overflowTrigger.focus();
+    flushSync(close);
+  }
   function click() {
     if (pinned) {
       // The press kept focus where it was, which may be the replay.
@@ -206,6 +224,7 @@
     bind:this={panel}
     on:pointerdown={markInside}
     use:observe={anchor}
+    on:keydown={leaveFolded}
     role="dialog"
     aria-label={label}
     data-rr-panel={icon}
@@ -250,8 +269,6 @@
     border: 1px solid var(--rr-line);
     border-radius: 8px;
     background: var(--rr-overlay);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
     color: var(--rr-text);
     box-shadow: 0 8px 24px #11103e24;
     font: 12px/1.5 system-ui, sans-serif;
@@ -277,7 +294,139 @@
     font-size: 12px;
     font-weight: 600;
   }
+  /* Every popup is built from these parts, so they share one spacing. Text
+     lines up with the heading, 12px in: 4px here and 8px in each part. */
   .rr-control-panel__body {
-    padding: 12px;
+    padding: 4px;
+  }
+  .rr-control-panel :global(.rr-control-value) {
+    margin: 0;
+    padding: 6px 8px 0;
+    text-align: center;
+    font-size: 16px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .rr-control-panel :global(.rr-control-range) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-inline: 8px;
+  }
+  .rr-control-panel :global(.rr-control-range button) {
+    min-width: 28px;
+    padding: 0 10px;
+    white-space: nowrap;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--rr-subtle);
+  }
+  .rr-control-panel :global(input[type='range']) {
+    min-width: 0;
+    flex: 1;
+    height: 32px;
+    margin: 0;
+    background: transparent;
+    accent-color: var(--rr-accent);
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .rr-control-panel :global(input[type='range']::-webkit-slider-runnable-track) {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--rr-track);
+  }
+  .rr-control-panel :global(input[type='range']::-moz-range-track) {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--rr-track);
+  }
+  .rr-control-panel :global(input[type='range']::-webkit-slider-thumb) {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 2px solid var(--rr-surface);
+    border-radius: 50%;
+    background: var(--rr-accent);
+  }
+  .rr-control-panel :global(input[type='range']::-moz-range-thumb) {
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--rr-surface);
+    border-radius: 50%;
+    background: var(--rr-accent);
+  }
+  .rr-control-panel :global(.rr-rows) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* A line across the popup sets a group of rows off from what is above it. */
+  .rr-control-panel__body > :global(* + .rr-rows) {
+    margin: 4px -4px 0;
+    padding: 4px 4px 0;
+    border-top: 1px solid var(--rr-line);
+  }
+  .rr-control-panel :global(.rr-row) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .rr-control-panel :global(.rr-row > .switch) {
+    margin-inline-start: auto;
+  }
+  .rr-control-panel :global(.rr-row:active) {
+    background: var(--rr-subtle);
+  }
+  /* A touch screen keeps :hover on the last thing tapped. */
+  @media (hover: hover) {
+    .rr-control-panel :global(.rr-row:hover) {
+      background: var(--rr-subtle);
+    }
+  }
+  /* Around the row, in the gap beside it, so a selected row's tint cannot
+     hide it. */
+  .rr-control-panel :global(.rr-row:focus-visible) {
+    outline: 2px solid var(--rr-focus);
+    outline-offset: 0;
+  }
+  /* The chosen row is marked with a check as well as a tint, so it shows
+     without relying on color. */
+  .rr-control-panel :global(.rr-option) {
+    font-variant-numeric: tabular-nums;
+  }
+  .rr-control-panel :global(.rr-option[aria-pressed='true']) {
+    background: var(--rr-accent-soft);
+    font-weight: 600;
+  }
+  .rr-control-panel :global(.rr-option__note) {
+    color: var(--rr-muted);
+    font-weight: 400;
+  }
+  .rr-control-panel :global(.rr-option[aria-pressed='true'] .rr-option__note) {
+    color: inherit;
+  }
+  .rr-control-panel :global(.rr-option__check) {
+    flex: none;
+    margin-inline-start: auto;
+    visibility: hidden;
+  }
+  .rr-control-panel :global(.rr-option[aria-pressed='true'] .rr-option__check) {
+    visibility: visible;
   }
 </style>
