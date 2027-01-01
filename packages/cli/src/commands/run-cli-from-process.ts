@@ -56,6 +56,40 @@ const defaultBrowserLauncher: BrowserLauncher = async (url) => {
   return open(url);
 };
 
+const TOKEN_IN_SHARE_LINK =
+  /(?<=(?:^|[^\w.-]|%[0-9a-f]{2})(?:shares|s\.rrweb\.com(?:(?::|%3A)\d+)?)(?:\/|%2F))(?:[\w-]{43}|[a-z0-9]{22})/gi;
+const SHARE_TOKENS =
+  /(?<![A-Za-z0-9])(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9]{22})(?![A-Za-z0-9])/g;
+// `%2F`, `%252F` when the text was encoded again, and `\u002F` from JSON.
+const ESCAPE = '(?:(?:\\\\|%(?:25)*5C){1,4}u00|%(?:25)*)';
+const ESCAPED_CHARACTER = new RegExp(`${ESCAPE}([0-9a-f]{2})`, 'gi');
+// The path of a link, wherever it points. File paths hold long names that look like tokens.
+const LINK_PATH =
+  /(?<=(?:https?:[\\/]{2,}|(?<![\w.:\\/])\/\/)[^\s\\/]+)[\\/].*/is;
+/** The share tokens of links in a command argument, both decoded and as spelled there. */
+export function shareTokensIn(value: string): string[] {
+  const decoded = value
+    .replace(ESCAPED_CHARACTER, (_escape, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    )
+    // JSON may write a slash as `\/`.
+    .replace(/\\{1,4}\//g, '/');
+  const tokens = new Set([
+    ...(decoded.match(LINK_PATH)?.[0].match(SHARE_TOKENS) ?? []),
+    ...(decoded.match(TOKEN_IN_SHARE_LINK) ?? []),
+  ]);
+  return [...tokens].flatMap((token) => {
+    const spelling = Array.from(
+      token,
+      (character) =>
+        `(?:${character}|${ESCAPE}${character.charCodeAt(0).toString(16)})`,
+    ).join('');
+    return [
+      ...new Set([token, ...(value.match(new RegExp(spelling, 'gi')) ?? [])]),
+    ];
+  });
+}
+
 export async function runCliFromProcess({
   argv = process.argv,
   createRuntime = defaultRuntimeFactory,
@@ -64,7 +98,7 @@ export async function runCliFromProcess({
   stdout = process.stdout,
 }: RunCliFromProcessOptions = {}): Promise<number> {
   let commandExitCode = 0;
-  const boundaryRedactor = createSecretRedactor();
+  const boundaryRedactor = createSecretRedactor(argv.flatMap(shareTokensIn));
   const writeRedacted = (stream: CliOutputStream, message: string): void => {
     const redacted = boundaryRedactor.redact(message);
     stream.write(typeof redacted === 'string' ? redacted : '[REDACTED]\n');
@@ -75,9 +109,11 @@ export async function runCliFromProcess({
     // Explicit share output is a public bearer URL, not diagnostic text. Keep
     // credential/share-token redaction enabled for every ordinary output path.
     writeReplayShare: async (artifact) => {
-      const text = `${JSON.stringify(
-        replayShareCreationResponseSchema.parse(artifact),
-      )}\n`;
+      const share = replayShareCreationResponseSchema.parse(artifact);
+      for (const token of shareTokensIn(share.url)) {
+        boundaryRedactor.register(token);
+      }
+      const text = `${JSON.stringify(share)}\n`;
       if (!(stdout instanceof Writable)) return stdout.write(text);
       // Await the actual write so a broken pipe can trigger share revocation.
       await new Promise<void>((resolve, reject) => {

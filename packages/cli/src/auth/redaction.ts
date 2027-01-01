@@ -23,7 +23,7 @@ const SHARES_SEGMENT = [...'shares']
   })
   .join('');
 const REPLAY_SHARE_CANDIDATE = new RegExp(
-  `(^|/|%2f)(${SHARES_SEGMENT})(\\\\?/|%2f)([^\\s"'<>},;()[\\]:]*?)(?=/|[?#&\\s"'<>},;()[\\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\\+|$)`,
+  `(^|[^A-Za-z0-9_.-]|%[0-9a-f]{2})(${SHARES_SEGMENT})(\\\\?/|%2f)([^\\s"'<>},;()[\\]:]*?)(?=/|[?#&\\s"'<>},;()[\\]:]|%2f|%3f|%23|%26|%20|%22|%27|%2c|%29|%3b|%3a|%3c|%3e|%5d|%7d|\\+|$)`,
   'gi',
 );
 const SHORT_REPLAY_SHARE_CANDIDATE =
