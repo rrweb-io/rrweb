@@ -32,6 +32,7 @@ import {
 import nestedStyleDeclarationEvents from './events/nested-style-declaration';
 import styleDeclarationMissingRuleEvents from './events/style-declaration-missing-rule';
 import documentReplacementEvents from './events/document-replacement';
+import twoPageLoadEvents from './events/two-page-loads';
 import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
 import removeNodeEvents from './events/remove-node';
@@ -1447,6 +1448,29 @@ describe('replayer', function () {
       rule?.style?.color || 'no color';
     `);
     expect(existingRuleColor).toBe('blue');
+  });
+
+  it('rebuilds the first FullSnapshot when seeking back to it after finishing on a later one', async () => {
+    await page.evaluate(`events = ${JSON.stringify(twoPageLoadEvents)}`);
+    const bodyText = await page.evaluate(`
+      (async () => {
+        const { Replayer, ReplayerEvents } = rrweb;
+        const replayer = new Replayer(events);
+        // the first FullSnapshot is built as a poster on mount
+        await new Promise((resolve) =>
+          replayer.on(ReplayerEvents.FullsnapshotRebuilded, resolve),
+        );
+        // start on the second page load and play to the end, which forgets
+        // the last played event, so the seek back below emits no PlayBack
+        await new Promise((resolve) => {
+          replayer.on(ReplayerEvents.Finish, resolve);
+          replayer.play(1100);
+        });
+        replayer.pause(500);
+        return replayer.iframe.contentDocument.body.textContent;
+      })();
+    `);
+    expect(bodyText).toBe('page one');
   });
 
   it('should replay document replacement events without warnings or errors', async () => {
