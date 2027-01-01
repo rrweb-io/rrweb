@@ -369,6 +369,10 @@ export function start(
     recordOptions.inlineStylesheet = true;
   }
 
+  if (recordOptions.mediaFeatures === undefined && includePii) {
+    recordOptions.mediaFeatures = 'all';
+  }
+
   const configEmit = recordOptions.emit;
 
   const recordingId = getSetRecordingId();

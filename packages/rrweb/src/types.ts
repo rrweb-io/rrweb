@@ -41,6 +41,8 @@ import type {
 } from '@rrweb/types';
 import type ProcessedNodeManager from './record/processed-node-manager';
 
+export type mediaFeaturesLevel = 'basic' | 'all' | false;
+
 export type recordOptions<T> = {
   emit?: (e: T, isCheckout?: boolean) => void;
   checkoutEveryNth?: number;
@@ -72,6 +74,7 @@ export type recordOptions<T> = {
   recordAfter?: 'DOMContentLoaded' | 'load';
   userTriggeredOnInput?: boolean;
   collectFonts?: boolean;
+  mediaFeatures?: mediaFeaturesLevel;
   /**
    * @deprecated Since 2.0.0. This option is still supported, but is planned to
    * be superseded by future captureAssets asset recording APIs.

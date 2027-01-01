@@ -129,6 +129,7 @@ export function stringifySnapshots(snapshots: eventWithTime[]): string {
       .map((s) => {
         if (s.type === EventType.Meta) {
           s.data.href = 'about:blank';
+          delete s.data.mediaFeatures;
         }
         // FIXME: travis coordinates seems different with my laptop
         const coordinatesReg =
