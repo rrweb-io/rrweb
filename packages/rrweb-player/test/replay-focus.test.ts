@@ -9,6 +9,7 @@ import {
 } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/Player.svelte';
+import './empty-opened-documents';
 
 const start = 1700000000000;
 // Focuses the recorded #name field two seconds in.
@@ -112,6 +113,10 @@ async function seekPastRecordedFocus(
   relatedTarget: Element | null = null,
 ) {
   player!.getReplayer().on('mouse-interaction', () => {
+    if (!relatedTarget && document.activeElement === element()) {
+      (element() as HTMLElement).blur();
+      return;
+    }
     element().dispatchEvent(new FocusEvent('blur', { relatedTarget }));
     element().dispatchEvent(
       new FocusEvent('focusout', { relatedTarget, bubbles: true }),
@@ -135,6 +140,15 @@ describe('popups when the replay focuses a recorded field', () => {
     expect(speedPanel()).not.toBeNull();
   }
 
+  async function hoverSpeed() {
+    target
+      .querySelector('[aria-label="Playback speed"]')!
+      .dispatchEvent(
+        new PointerEvent('pointerenter', { pointerType: 'mouse' }),
+      );
+    await tick();
+  }
+
   it('keeps a control panel open until a press elsewhere', async () => {
     await mount();
     await openSpeed();
@@ -146,6 +160,23 @@ describe('popups when the replay focuses a recorded field', () => {
     press(document.body);
     await tick();
     expect(speedPanel()).toBeNull();
+  });
+
+  it('returns focus to the trigger that closes a panel the replay kept open', async () => {
+    await mount();
+    await openSpeed();
+    const trigger = target.querySelector<HTMLElement>(
+      '[aria-label="Playback speed"]',
+    )!;
+    await seekPastRecordedFocus(() => speedPanel()!);
+    const away = document.body.appendChild(document.createElement('button'));
+    // Stands in for focus inside the replay, which the trigger press keeps.
+    away.focus();
+    trigger.click();
+    await tick();
+    expect(speedPanel()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    away.remove();
   });
 
   it('closes a control panel when focus moves to another element', async () => {
@@ -171,6 +202,7 @@ describe('popups when the replay focuses a recorded field', () => {
     await tick();
     expect(popup()).not.toBeNull();
     await seekPastRecordedFocus(() => time);
+    expect(document.activeElement).not.toBe(time);
     expect(popup()).not.toBeNull();
     press(popup()!);
     await tick();
@@ -189,17 +221,65 @@ describe('popups when the replay focuses a recorded field', () => {
     expect(target.querySelector('[role="tooltip"]')).toBeNull();
   });
 
-  it('leaves a press elsewhere to the blur when the replay kept no popup open', async () => {
+  it('closes the time popup on a press elsewhere that keeps its focus', async () => {
     await mount();
     const time = target.querySelector<HTMLElement>('.rr-time-pill')!;
     const popup = () => target.querySelector('[role="tooltip"]');
     time.focus();
     await tick();
+    expect(popup()).not.toBeNull();
+    // A timeline marker keeps focus where it was when pressed.
     press(document.body);
     await tick();
-    expect(popup()).not.toBeNull();
+    expect(document.activeElement).toBe(time);
+    expect(popup()).toBeNull();
+    await hoverSpeed();
+    expect(speedPanel()).not.toBeNull();
+    // The time losing focus later leaves the other popup alone.
     time.blur();
     await tick();
-    expect(popup()).toBeNull();
+    expect(speedPanel()).not.toBeNull();
+  });
+
+  it('keeps the time popup the replay left open while another control is hovered', async () => {
+    await mount();
+    const time = target.querySelector<HTMLElement>('.rr-time-pill')!;
+    time.focus();
+    await tick();
+    await seekPastRecordedFocus(() => time);
+    await hoverSpeed();
+    expect(target.querySelector('[role="tooltip"]')).not.toBeNull();
+    expect(speedPanel()).toBeNull();
+  });
+
+  it('closes the time popup on a blur that comes before it is drawn', async () => {
+    await mount();
+    const time = target.querySelector<HTMLElement>('.rr-time-pill')!;
+    time.focus();
+    time.blur();
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+    await hoverSpeed();
+    expect(speedPanel()).not.toBeNull();
+  });
+
+  it.each([
+    ['the time', { controls: { time: false } }],
+    [
+      'the recording start',
+      { features: { toolbar: { recordingStartTime: false } } },
+    ],
+  ])('lets other popups open after the host removes %s', async (_, props) => {
+    await mount();
+    const time = target.querySelector<HTMLElement>('.rr-time-pill')!;
+    time.focus();
+    await tick();
+    // The replay holds focus, so removing the time brings no blur.
+    await seekPastRecordedFocus(() => time);
+    (player as unknown as { $set(next: object): void }).$set(props);
+    await tick();
+    expect(target.querySelector('[role="tooltip"]')).toBeNull();
+    await hoverSpeed();
+    expect(speedPanel()).not.toBeNull();
   });
 });

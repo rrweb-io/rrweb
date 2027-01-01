@@ -1,3 +1,19 @@
+<script context="module" lang="ts">
+  const CONTAINER = 'rr-custom-event-container';
+
+  export function markersHandle(event: Event): boolean {
+    return event
+      .composedPath()
+      .some(
+        (node) => node instanceof Element && node.classList.contains(CONTAINER),
+      );
+  }
+
+  export function markerAt(element: Element): boolean {
+    return element.closest(`.${CONTAINER}`) !== null;
+  }
+</script>
+
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
 

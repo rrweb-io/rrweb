@@ -11,3 +11,20 @@ export function retargetClosedRoot(event: Event, host: HTMLElement) {
     return [host, document.body, document.documentElement, document, window];
   };
 }
+
+// The same for a closed root inside another root: only its own listeners see
+// the nodes inside it.
+export function hideClosedRoot(event: Event, root: ShadowRoot) {
+  const path = event.composedPath.bind(event);
+  let dispatching = true;
+  event.composedPath = () => {
+    if (dispatching || event.currentTarget === root) {
+      dispatching = false;
+      return path();
+    }
+    return path().filter(
+      (node) =>
+        node !== root && !(node instanceof Node && node.getRootNode() === root),
+    );
+  };
+}

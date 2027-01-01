@@ -24,7 +24,7 @@
     PlayerIcons,
     JumpEvent,
   } from './features';
-  import { jumpSeconds, jumpSettings, toolbarSettings } from './features';
+  import { jumpSettings, toolbarSettings } from './features';
   export let features: PlayerFeatures = {};
   export let modules: PlayerModules = defaultModules;
   $: toolbar = toolbarSettings(features?.toolbar);
@@ -36,7 +36,7 @@
     controller?.jump(
       direction === 'forward' ? 1 : -1,
       'api',
-      jumpSeconds(features?.jump),
+      jumpSettings(features?.jump).seconds,
     );
   };
 
@@ -56,7 +56,7 @@
     if (tracksPlayback) playback = playbackOf(replayer);
   };
   $: if (tracksPlayback && replayer) syncPlayback();
-  $: paused = playback === 'paused' || playback === 'stalled-paused';
+  $: paused = playback === 'paused';
   function playFromOverlay(event: MouseEvent) {
     controller.toggle();
     if (showController) controller.focusPlayControl();
@@ -241,7 +241,7 @@
   }
 
   export const addEvent: RRwebPlayerExpose['addEvent'] = (event: eventWithTime) => {
-    replayer.addEvent(event); // emits 'events-updated' triggering (private) controller.updateMeta
+    return replayer.addEvent(event); // emits 'events-updated' triggering (private) controller.updateMeta
   };
   export const getMetaData: RRwebPlayerExpose['getMetaData'] = () => replayer.getMetaData();
   export const getReplayer: RRwebPlayerExpose['getReplayer'] = () => replayer;
@@ -588,6 +588,7 @@
       {showController}
       {autoPlay}
       {speed}
+      defaultSpeed={speed}
       {speedOption}
       {skipInactive}
       {tags}
