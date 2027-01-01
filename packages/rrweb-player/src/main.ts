@@ -48,3 +48,5 @@ export class Player extends ComponentType {
 export default Player;
 
 export type { annotationData } from '@rrweb/types';
+
+export type { PlayerFeatures, JumpEvent } from './features';
