@@ -9,6 +9,18 @@
 3. 通过 `insertStyleRules` 在回放页面（iframe）内定制 CSS 样式。
 4. 基于 `Replayer` 开发自己的回放器 UI。
 
+## 定制 CSS 样式
+
+在 `rrweb-player/dist/style.css` 之后加载你的样式表，并以你自己的容器类名作为选择器的开头：
+
+```css
+.my-player .rr-controller {
+  background: #f5f5f5;
+}
+```
+
+播放器的部分类名比较通用，例如 `.switch` 和 `.label`。如果你的页面中有针对相同类名的样式规则，请限定这些规则的作用范围，避免它们同时匹配播放器的控件。
+
 ## 实现控制器 UI
 
 使用 rrweb-player 时，可以隐藏其控制器 UI：
@@ -67,6 +79,12 @@ rrwebPlayer.addEventListener('ui-update-player-state', (event) => {
 rrwebPlayer.addEventListener('ui-update-progress', (event) => {
   console.log(event.payload);
 });
+```
+
+播放过程中，当前时间和进度事件每秒大约触发 30 次。如果需要在每一帧进行绘制，请从底层的 `Replayer` 读取精确时间：
+
+```js
+rrwebPlayer.getReplayer().getCurrentTime();
 ```
 
 ## 基于 `Replayer` 开发自己的回放器 UI

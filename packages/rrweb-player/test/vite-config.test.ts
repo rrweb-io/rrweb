@@ -23,7 +23,7 @@ describe('rrweb-player Vite config', () => {
     );
 
     expect(svelteRuntime?.replaceAll(path.sep, '/')).toContain(
-      '/svelte/src/runtime/index.js',
+      '/svelte/src/index-client.js',
     );
   });
 });

@@ -468,6 +468,8 @@ And there are three rrweb-replayer event will be emitted in the same way:
 | ui-update-player-state | current player state has changed | { payload } |
 | ui-update-progress     | current progress has changed     | { payload } |
 
+During playback, `ui-update-current-time` and `ui-update-progress` are emitted about 30 times a second. Use `player.getReplayer().getCurrentTime()` when you need the exact time on every frame.
+
 ## REPL tool
 
 You can also play with rrweb by using the REPL testing tool which does not need installation.
