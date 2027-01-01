@@ -36,7 +36,12 @@ type BodyMode = 'compressed-oversized' | 'exact-limit' | 'oversized' | 'slow';
 
 type Fixture = {
   issuer: URL;
-  requests: Array<{ body: string; method: string; url: URL }>;
+  requests: Array<{
+    body: string;
+    method: string;
+    url: URL;
+    userAgent: string | undefined;
+  }>;
   close(): Promise<void>;
 };
 
@@ -65,7 +70,12 @@ const startFixture = async (options: FixtureOptions = {}): Promise<Fixture> => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       }
       const body = Buffer.concat(chunks).toString('utf8');
-      requests.push({ body, method: request.method ?? 'GET', url });
+      requests.push({
+        body,
+        method: request.method ?? 'GET',
+        url,
+        userAgent: request.headers['user-agent'],
+      });
 
       const json = async (
         status: number,
@@ -262,6 +272,28 @@ describe('OAuth protocol client', () => {
       code: 'AUTH_REFRESH_FAILED',
       message: 'The OAuth grant could not be refreshed.',
     });
+  });
+
+  test('sends the supplied user agent on every request', async () => {
+    const fixture = await startFixture();
+    const client = await createOAuthProtocolClient({
+      issuer: fixture.issuer,
+      clientId: 'client_123',
+      operationTimeoutMs: 5_000,
+      redactor: createSecretRedactor(),
+      userAgent: 'rrweb-cli/9.9.9',
+      testOnlyAllowInsecureHttp: true,
+    });
+    await client.refresh({ refreshToken: 'refresh-secret' });
+    await client.fetchUserInfo({ accessToken: 'oat_access-secret' });
+
+    expect(
+      fixture.requests.map(({ url, userAgent }) => [url.pathname, userAgent]),
+    ).toEqual([
+      [expect.stringContaining('/.well-known/'), 'rrweb-cli/9.9.9'],
+      ['/token', 'rrweb-cli/9.9.9'],
+      ['/userinfo', 'rrweb-cli/9.9.9'],
+    ]);
   });
 
   test('discovers endpoints, creates cryptographic PKCE S256 and reuses the exact redirect URI', async () => {

@@ -8,6 +8,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { AuthError } from '../auth/index.js';
 import type { ResolvedAuthorization } from '../auth/types.js';
+import { cliUserAgent } from '../cli-version.js';
 import {
   isUnavailableCredentialFileError,
   MissingRrwebCredentialError,
@@ -90,7 +91,10 @@ async function fetchPublicApiKey(
     let body: string;
     try {
       response = await fetch(new URL('/public-api-key', apiOrigin), {
-        headers: { authorization: `Bearer ${authorization.bearerToken}` },
+        headers: {
+          authorization: `Bearer ${authorization.bearerToken}`,
+          'user-agent': cliUserAgent,
+        },
         redirect: 'manual',
         signal: abortController.signal,
       });

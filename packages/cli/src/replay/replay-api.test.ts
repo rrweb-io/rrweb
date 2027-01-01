@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vite-plus/test';
 import { parseCanonicalArtifact } from './api-contracts.js';
 import { createReplayArtifact, validateShare } from './replay-api.js';
 
+const { version: packageVersion } = JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+) as { version: string };
 const recordingId = '550e8400-e29b-41d4-a716-446655440000';
 const token = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde';
 const otherToken = 'ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210_-abcde';
@@ -552,7 +556,7 @@ describe('createReplayArtifact readiness', () => {
   });
 
   it.each(['pending', 'ready'] as const)(
-    'accepts the strict %s shareability status',
+    'accepts the %s shareability status',
     async (status) => {
       const scripted = createScriptedFetch([
         () => jsonResponse({ status }),
@@ -570,18 +574,77 @@ describe('createReplayArtifact readiness', () => {
     },
   );
 
-  it('rejects a shareability response with extra fields', async () => {
-    const message = await errorMessage(
-      createReplayArtifact(
-        workflowInput(async () =>
-          jsonResponse({ status: 'ready', recordingId }),
-        ),
-      ),
-    );
+  it('identifies the CLI version on every request', async () => {
+    const scripted = createScriptedFetch([
+      () => jsonResponse({ status: 'ready' }),
+      successfulCreationResponder,
+      ...inlineValidationResponders(),
+    ]);
 
-    expectSafeStageError(message, 'readiness');
-    expect(message).toMatch(/malformed/i);
+    await createReplayArtifact(workflowInput(scripted.fetch));
+
+    scripted.assertComplete();
+    expect(
+      scripted.requests.map((request) => request.headers.get('user-agent')),
+    ).toEqual(scripted.requests.map(() => `rrweb-cli/${packageVersion}`));
   });
+
+  it('ignores response fields it does not know', async () => {
+    const [, ...remainingValidationResponders] = inlineValidationResponders();
+    const scripted = createScriptedFetch([
+      () =>
+        jsonResponse({
+          status: 'ready',
+          retentionExpiresAt: expiresAt,
+          existingShares: [
+            {
+              id: 'a'.repeat(64),
+              recordingId,
+              source: 'dashboard',
+              createdBy: 'user_1',
+              createdAt: 1_769_000_000,
+              expiresAt,
+              lastAccessedAt: null,
+              accessCount: 0,
+            },
+          ],
+        }),
+      () =>
+        jsonResponse(
+          { ...artifact, addedLater: true },
+          { status: 201, headers: { location: shareUrl } },
+        ),
+      () =>
+        jsonResponse(
+          inlineDescriptor({
+            addedLater: true,
+            events: {
+              status: 'inline',
+              eventsUrl: advertisedInlineEventsUrl,
+              addedLater: true,
+            },
+          }),
+        ),
+      ...remainingValidationResponders,
+    ]);
+
+    await expect(
+      createReplayArtifact(workflowInput(scripted.fetch)),
+    ).resolves.toStrictEqual(artifact);
+    scripted.assertComplete();
+  });
+
+  it.each([{}, { status: 'unknown', existingShares: [] }])(
+    'rejects a shareability response without a known status: %j',
+    async (body) => {
+      const message = await errorMessage(
+        createReplayArtifact(workflowInput(async () => jsonResponse(body))),
+      );
+
+      expectSafeStageError(message, 'readiness');
+      expect(message).toMatch(/malformed/i);
+    },
+  );
 });
 
 describe('createReplayArtifact share creation and validation', () => {
@@ -889,7 +952,7 @@ describe('createReplayArtifact share creation and validation', () => {
           {
             recordingId,
             url: shareUrl,
-            expiresAt,
+            expiresAt: 'not-a-number',
             responseSecret,
             privateApiKey,
           },
@@ -902,6 +965,7 @@ describe('createReplayArtifact share creation and validation', () => {
     );
 
     expectSafeStageError(message, 'sharing');
+    expect(message).toMatch(/malformed/i);
   });
 
   it('tags a share creation authorization failure with the sharing stage', async () => {

@@ -1,5 +1,6 @@
 import { parseCanonicalArtifact } from './api-contracts.js';
 import type { ResolvedAuthorization } from '../auth/types.js';
+import { cliUserAgent } from '../cli-version.js';
 import {
   createReplayArtifact,
   resolveReplayApiOrigin,
@@ -66,6 +67,7 @@ export async function revokeReplayArtifact(
         method: 'DELETE',
         headers: {
           authorization: `Bearer ${input.authorization.bearerToken}`,
+          'user-agent': cliUserAgent,
         },
         redirect: 'manual',
         signal: abortController.signal,
@@ -79,6 +81,7 @@ export async function revokeReplayArtifact(
       const check = await Promise.race([
         input.fetch(artifact.url, {
           method: 'GET',
+          headers: { 'user-agent': cliUserAgent },
           redirect: 'manual',
           signal: abortController.signal,
         }),

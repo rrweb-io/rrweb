@@ -23,6 +23,7 @@ import type {
   CliDependencies,
   RrwebCliRuntimeInput,
 } from '../runtime-config.js';
+import { cliUserAgent } from '../../cli-version.js';
 import { createTrustedRuntimeDiscoveryFailure } from './runtime-discovery-failure.js';
 
 const OPERATION_TIMEOUT_MS = 30_000;
@@ -130,6 +131,7 @@ export async function createRrwebCliRuntimeInternal(
       clientId,
       operationTimeoutMs: OPERATION_TIMEOUT_MS,
       redactor,
+      userAgent: cliUserAgent,
     });
   } catch (error) {
     if (
@@ -156,6 +158,7 @@ export async function createRrwebCliRuntimeInternal(
   const grantApi = (internals.createGrantApi ?? createGrantApi)({
     fetch: globalThis.fetch.bind(globalThis),
     operationTimeoutMs: OPERATION_TIMEOUT_MS,
+    userAgent: cliUserAgent,
   });
   return Object.freeze({
     redactor,

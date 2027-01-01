@@ -42,9 +42,9 @@ export const replayShareCreationResponseSchema = z
   })
   .strict();
 
-export const recordingShareabilityResponseSchema = z
-  .object({ status: z.enum(['pending', 'ready']) })
-  .strict();
+export const recordingShareabilityResponseSchema = z.object({
+  status: z.enum(['pending', 'ready']),
+});
 
 // Privacy checks must also inspect fields added by recorder plugins.
 const rrwebEventPublicSchema = z.looseObject({
@@ -65,16 +65,13 @@ export const replayShareDescriptorSchema = z
       .regex(
         new RegExp(`^(?:/${tokenPattern}|/shares/${tokenPattern}/player)$`),
       ),
-    events: z
-      .object({
-        status: z.literal('inline'),
-        eventsUrl: z
-          .string()
-          .regex(new RegExp(`^(?:/shares)?/${tokenPattern}/events$`)),
-      })
-      .strict(),
+    events: z.object({
+      status: z.literal('inline'),
+      eventsUrl: z
+        .string()
+        .regex(new RegExp(`^(?:/shares)?/${tokenPattern}/events$`)),
+    }),
   })
-  .strict()
   .superRefine((value, context) => {
     const shortPlayer = shortPlayerUrlPattern.exec(value.playerUrl);
     const shortEvents = shortEventsUrlPattern.exec(value.events.eventsUrl);
@@ -151,7 +148,7 @@ export function parseCanonicalArtifact(
 ):
   | { artifact: ReplayArtifact; canonical: ParsedCanonicalShareUrl }
   | undefined {
-  const artifact = replayShareCreationResponseSchema.safeParse(value);
+  const artifact = replayShareCreationResponseSchema.strip().safeParse(value);
   if (!artifact.success) {
     return undefined;
   }

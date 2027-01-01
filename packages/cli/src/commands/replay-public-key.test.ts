@@ -27,6 +27,7 @@ import {
   registerReplayPublicKeyCommand,
   runReplayPublicKeyCommand,
 } from './replay-public-key.js';
+import { cliUserAgent } from '../cli-version.js';
 import { AuthError } from '../auth/index.js';
 import {
   MissingRrwebCredentialError,
@@ -116,7 +117,10 @@ describe('rrweb replay public-key', () => {
     expect(deps.fetch).toHaveBeenCalledExactlyOnceWith(
       new URL('/public-api-key', 'https://api.rrweb.com'),
       expect.objectContaining({
-        headers: { authorization: 'Bearer test_secret_key_rr_synthetic' },
+        headers: {
+          authorization: 'Bearer test_secret_key_rr_synthetic',
+          'user-agent': cliUserAgent,
+        },
         redirect: 'manual',
       }),
     );
@@ -351,7 +355,10 @@ describe('rrweb replay public-key', () => {
     expect(deps.fetch).toHaveBeenCalledWith(
       expect.any(URL),
       expect.objectContaining({
-        headers: { authorization: 'Bearer oat_synthetic' },
+        headers: {
+          authorization: 'Bearer oat_synthetic',
+          'user-agent': cliUserAgent,
+        },
       }),
     );
   });

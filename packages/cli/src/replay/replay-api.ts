@@ -7,6 +7,7 @@ import {
   type ReplayArtifact,
 } from './api-contracts.js';
 import { createHash } from 'node:crypto';
+import { cliUserAgent } from '../cli-version.js';
 import type { ResolvedAuthorization } from '../auth/types.js';
 
 export type { ReplayArtifact } from './api-contracts.js';
@@ -130,10 +131,13 @@ async function fetchWithDeadline(
   init: RequestInit = {},
 ): Promise<ParseResult<Response>> {
   const abortController = new AbortController();
+  const headers = new Headers(init.headers);
+  headers.set('user-agent', cliUserAgent);
   try {
     const response = await raceWithDeadline(
       input.fetch(url, {
         ...init,
+        headers,
         redirect: 'manual',
         signal: abortController.signal,
       }),

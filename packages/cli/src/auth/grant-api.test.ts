@@ -62,6 +62,24 @@ describe('grant API', () => {
     );
   });
 
+  it('sends the supplied user agent', async () => {
+    const fetch = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(null, { status: 204 }),
+    );
+    await createGrantApi({
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      operationTimeoutMs: 1_000,
+      userAgent: 'rrweb-cli/9.9.9',
+    }).revokeCurrent({
+      apiOrigin: 'https://api.rrweb.com',
+      accessToken: 'access-secret',
+    });
+    expect(
+      new Headers(fetch.mock.calls[0]?.[1]?.headers).get('user-agent'),
+    ).toBe('rrweb-cli/9.9.9');
+  });
+
   it.each([301, 400, 401, 404, 500])(
     'treats HTTP %i as indeterminate and bounds response cleanup',
     async (status) => {
