@@ -140,6 +140,9 @@ export class Replayer {
   private emitter: Emitter = mitt();
 
   private nextUserInteractionEvent: eventWithTime | null;
+  private casting = false;
+  /** A handler paused, maybe between events of the same millisecond. */
+  private pausedByHandler = false;
 
   private legacy_missingNodeRetryMap: missingNodeMap = {};
 
@@ -589,7 +592,13 @@ export class Replayer {
     if (this.stallControllers.some((sc) => sc.stallOnPlay(timeOffset))) {
       return;
     }
-    this.service.send({ type: 'PLAY', payload: { timeOffset } });
+    const { pausedByHandler } = this;
+    // first, as a handler can seek while the events are applied
+    this.pausedByHandler = false;
+    this.service.send({
+      type: 'PLAY',
+      payload: { timeOffset, pausedByHandler },
+    });
     this.iframe.contentDocument
       ?.getElementsByTagName('html')[0]
       ?.classList.remove('rrweb-paused');
@@ -606,6 +615,16 @@ export class Replayer {
     if (timeOffset === undefined && this.stallTimeOffset !== null) {
       timeOffset = this.stallTimeOffset;
     }
+    // Events at the time of a seek wait for the next frame, which does not come
+    // once paused, so go just past the last ones. A handler of the last event
+    // could loop if it did that.
+    if (
+      !this.casting &&
+      this.service.state.context.events.length > 0 &&
+      timeOffset === this.getMetaData().totalTime
+    ) {
+      timeOffset += 0.01;
+    }
     this.stallTimeOffset = null;
     this.stallResumePlay = false;
     if (
@@ -619,6 +638,7 @@ export class Replayer {
       (this.service.state.matches('playing') ||
         this.service.state.matches('stalled'))
     ) {
+      this.pausedByHandler = this.casting;
       this.service.send({ type: 'PAUSE' });
     }
     if (typeof timeOffset === 'number') {
@@ -899,6 +919,7 @@ export class Replayer {
       default:
     }
     const wrappedCastFn = () => {
+      this.casting = true;
       if (castFn) {
         castFn();
       }
@@ -910,6 +931,7 @@ export class Replayer {
       this.service.send({ type: 'CAST_EVENT', payload: { event } });
 
       this.emitter.emit(ReplayerEvents.EventCast, event);
+      this.casting = false;
     };
     return wrappedCastFn;
   };
