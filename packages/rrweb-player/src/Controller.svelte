@@ -26,41 +26,16 @@
     return route;
   }
 
-  export type Ownership =
-    | { kind: 'owned'; player: HTMLElement }
-    | { kind: 'outside-player' };
-
-  export function playerOf(node: Node): Ownership {
-    for (
-      let current: Node | null = node;
-      current;
-      current =
-        current.parentNode ??
-        ((current as ShadowRoot).host as Node | undefined) ??
-        null
-    ) {
-      if (current instanceof HTMLElement && players.has(current))
-        return { kind: 'owned', player: current };
-    }
-    return { kind: 'outside-player' };
-  }
-
-  export function keyOwner(event: Event): Ownership {
+  /** The innermost player the key was pressed in. */
+  export function keyOwner(event: Event): HTMLElement | undefined {
     const owner = routes.get(event)?.owner;
-    if (owner?.kind === 'player') return { kind: 'owned', player: owner.element };
-    const nearest = event
+    if (owner?.kind === 'player') return owner.element;
+    return event
       .composedPath()
       .find(
         (node): node is HTMLElement =>
           node instanceof HTMLElement && players.has(node),
       );
-    return nearest
-      ? { kind: 'owned', player: nearest }
-      : { kind: 'outside-player' };
-  }
-
-  export function owns(ownership: Ownership, player: HTMLElement) {
-    return ownership.kind === 'owned' && ownership.player === player;
   }
 </script>
 

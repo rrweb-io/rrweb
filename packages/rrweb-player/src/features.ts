@@ -136,16 +136,11 @@ export function downloadFileName(
 
 // An omitted or non-numeric maximum falls back to 4. A maximum at or
 // below 1 leaves zoom enabled with nowhere to zoom.
-export type ZoomMax =
-  | { kind: 'default'; value: 4 }
-  | { kind: 'invalid'; value: 4; given: unknown }
-  | { kind: 'configured'; value: number };
-
 export type ZoomSettings =
   | { kind: 'disabled' }
   | {
       kind: 'enabled';
-      max: ZoomMax;
+      max: number;
       initialFollow: boolean;
       trueSizeMark: boolean;
       start: ZoomSelection;
@@ -153,15 +148,9 @@ export type ZoomSettings =
 
 export function zoomSettings(zoom: PlayerFeatures['zoom']): ZoomSettings {
   if (!zoom) return { kind: 'disabled' };
-  const given = zoom.max;
   return {
     kind: 'enabled',
-    max:
-      given === undefined
-        ? { kind: 'default', value: 4 }
-        : typeof given === 'number' && Number.isFinite(given)
-        ? { kind: 'configured', value: Math.max(1, given) }
-        : { kind: 'invalid', value: 4, given },
+    max: Number.isFinite(zoom.max) ? Math.max(1, zoom.max!) : 4,
     initialFollow: zoom.follow !== false,
     trueSizeMark: zoom.trueSize !== false,
     // Anything but True size or a number opens at Fit.
@@ -175,7 +164,7 @@ export function zoomSettings(zoom: PlayerFeatures['zoom']): ZoomSettings {
 }
 
 export function zoomLimit(zoom: ZoomSettings) {
-  return zoom.kind === 'enabled' ? zoom.max.value : 1;
+  return zoom.kind === 'enabled' ? zoom.max : 1;
 }
 
 export type JumpEvent = {

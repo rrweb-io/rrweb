@@ -15,14 +15,6 @@
         : trigger,
     );
   }
-  export function inPopover(element: Element, panel: string): boolean {
-    return element.closest(`[data-rr-panel="${panel}"]`) !== null;
-  }
-  export function openPopovers(root: ParentNode): Element[] {
-    return Array.from(
-      root.querySelectorAll('.rr-control-panel, .rr-start-tooltip'),
-    );
-  }
 </script>
 
 <script lang="ts">

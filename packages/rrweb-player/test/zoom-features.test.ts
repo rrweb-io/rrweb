@@ -8,13 +8,12 @@ import { stepZoom, type PlayerFeatures } from '../src/features';
 let player: Player;
 let target: HTMLDivElement;
 
-async function mount(
+function createPlayer(
+  target: Element,
   features: PlayerFeatures,
   props: Record<string, unknown> = {},
 ) {
-  target = document.createElement('div');
-  document.body.append(target);
-  player = new Player({
+  return new Player({
     target,
     props: {
       events: [
@@ -34,6 +33,15 @@ async function mount(
       ...props,
     },
   });
+}
+
+async function mount(
+  features: PlayerFeatures,
+  props: Record<string, unknown> = {},
+) {
+  target = document.createElement('div');
+  document.body.append(target);
+  player = createPlayer(target, features, props);
   await tick();
 }
 
@@ -438,25 +446,7 @@ describe('replay zoom', () => {
     const shadow = host.attachShadow({ mode: 'open' });
     target = document.createElement('div');
     shadow.append(target);
-    player = new Player({
-      target,
-      props: {
-        events: [
-          {
-            type: EventType.Meta,
-            timestamp: 1000,
-            data: { href: 'https://example.com', width: 800, height: 600 },
-          },
-          {
-            type: EventType.Custom,
-            timestamp: 3000,
-            data: { tag: 'end', payload: {} },
-          },
-        ],
-        autoPlay: false,
-        features: { toolbar: true, zoom: {} },
-      },
-    });
+    player = createPlayer(target, { toolbar: true, zoom: {} });
     try {
       await tick();
       player.setZoom(2);
@@ -702,25 +692,7 @@ describe('replay zoom', () => {
     const root = host.attachShadow({ mode: 'open' });
     const innerTarget = document.createElement('div');
     root.append(innerTarget);
-    const inner = new Player({
-      target: innerTarget,
-      props: {
-        events: [
-          {
-            type: EventType.Meta,
-            timestamp: 1000,
-            data: { href: 'https://example.com', width: 800, height: 600 },
-          },
-          {
-            type: EventType.Custom,
-            timestamp: 3000,
-            data: { tag: 'end', payload: {} },
-          },
-        ],
-        autoPlay: false,
-        features: { toolbar: true },
-      },
-    });
+    const inner = createPlayer(innerTarget, { toolbar: true });
     await tick();
     try {
       root.querySelector('[aria-label="Play"]')!.dispatchEvent(
@@ -750,25 +722,7 @@ describe('replay zoom', () => {
     await tick();
     const innerTarget = document.createElement('div');
     target.querySelector('.rr-player')!.append(innerTarget);
-    const inner = new Player({
-      target: innerTarget,
-      props: {
-        events: [
-          {
-            type: EventType.Meta,
-            timestamp: 1000,
-            data: { href: 'https://example.com', width: 800, height: 600 },
-          },
-          {
-            type: EventType.Custom,
-            timestamp: 3000,
-            data: { tag: 'end', payload: {} },
-          },
-        ],
-        autoPlay: false,
-        features: { toolbar: true },
-      },
-    });
+    const inner = createPlayer(innerTarget, { toolbar: true });
     await tick();
     try {
       innerTarget
@@ -797,25 +751,7 @@ describe('replay zoom', () => {
     await tick();
     const innerTarget = document.createElement('div');
     target.querySelector('.rr-player__viewport')!.append(innerTarget);
-    const inner = new Player({
-      target: innerTarget,
-      props: {
-        events: [
-          {
-            type: EventType.Meta,
-            timestamp: 1000,
-            data: { href: 'https://example.com', width: 800, height: 600 },
-          },
-          {
-            type: EventType.Custom,
-            timestamp: 3000,
-            data: { tag: 'end', payload: {} },
-          },
-        ],
-        autoPlay: false,
-        features: { toolbar: true, zoom: {} },
-      },
-    });
+    const inner = createPlayer(innerTarget, { toolbar: true, zoom: {} });
     await tick();
     try {
       inner.setZoom(2);

@@ -1,9 +1,5 @@
 <script context="module" lang="ts">
   let nextHint = 0;
-
-  export function isZoomSurface(element: Element | null | undefined): boolean {
-    return !!element?.classList.contains('rr-player__surface');
-  }
 </script>
 
 <script lang="ts">
@@ -20,7 +16,7 @@
   import type { Playback } from '../utils';
   export let clickToPlay = true;
   export let playback: Playback = 'paused';
-  $: paused = playback === 'paused' || playback === 'stalled-paused';
+  $: paused = playback === 'paused';
   const hintId = `rrweb-zoom-hint-${++nextHint}`;
   function click(event: MouseEvent) {
     const suppressed =
@@ -164,6 +160,7 @@
 <style>
   .rr-player__surface {position:absolute;inset:0;width:100%;height:100%;padding:0;background:transparent;border:0;}
   .clickable {cursor:pointer;}
+  .clickable:disabled {cursor:default;}
   .zoomed {cursor:grab;touch-action:none;user-select:none;}
   .zoomed:active {cursor:grabbing;}
   .rr-zoom-hint {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}

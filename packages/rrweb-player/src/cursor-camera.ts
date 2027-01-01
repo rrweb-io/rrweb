@@ -3,65 +3,33 @@ type Point = { x: number; y: number };
 
 // Pointer and bounding-rect coordinates include any embedding page scale.
 // A frame with no layout, such as a hidden one, has none to measure.
-export function measureFrameScale(
-  frame: HTMLElement,
-): { kind: 'unmeasured' } | ({ kind: 'measured' } & Point) {
+function getFrameScale(frame: HTMLElement): Point {
   const { width, height } = frame.getBoundingClientRect();
   return width && height && frame.clientWidth && frame.clientHeight
-    ? {
-        kind: 'measured',
-        x: width / frame.clientWidth,
-        y: height / frame.clientHeight,
-      }
-    : { kind: 'unmeasured' };
-}
-
-export function getFrameScale(frame: HTMLElement): Point {
-  const scale = measureFrameScale(frame);
-  return scale.kind === 'measured' ? scale : { x: 1, y: 1 };
-}
-
-type CursorReading =
-  | { kind: 'unpositioned' }
-  | { kind: 'invalid-position' }
-  | { kind: 'awaiting-layout' }
-  | { kind: 'ready'; position: Point; size: { width: number; height: number } };
-
-// Where the replayed cursor is drawn, in the replay's own pixels.
-function readCursor(cursor: HTMLElement, replay: HTMLElement): CursorReading {
-  if (!cursor.style.left || !cursor.style.top) return { kind: 'unpositioned' };
-  const x = Number.parseFloat(cursor.style.left);
-  const y = Number.parseFloat(cursor.style.top);
-  if (!Number.isFinite(x) || !Number.isFinite(y))
-    return { kind: 'invalid-position' };
-  if (!replay.offsetWidth || !replay.offsetHeight)
-    return { kind: 'awaiting-layout' };
-  return {
-    kind: 'ready',
-    position: { x, y },
-    size: { width: replay.offsetWidth, height: replay.offsetHeight },
-  };
+    ? { x: width / frame.clientWidth, y: height / frame.clientHeight }
+    : { x: 1, y: 1 };
 }
 
 // A start event has no offset. A pause in the same task identifies a paused seek.
 type Playback =
   | { kind: 'playing' }
-  | { kind: 'starting'; intent: 'seek' | 'resume' }
+  | { kind: 'starting' }
   | { kind: 'paused'; at: number }
   // A stall at a requested offset is a seek. A stall at the clock position can resume its
   // framing.
   | { kind: 'stalled'; resume: { kind: 'seek' } | { kind: 'at'; at: number } };
 
-export function followReplayCursor(
+/** Returns how to stop, unless the replay has no cursor. */
+function followReplayCursor(
   frame: HTMLElement,
   replay: HTMLElement,
   replayer: Replayer,
   getPan: () => Point,
   setPan: (p: Point) => void,
   clampPan: (p: Point) => Point,
-): { kind: 'no-cursor' } | { kind: 'following'; stop: () => void } {
+): (() => void) | undefined {
   const found = replay.querySelector<HTMLElement>('.replayer-mouse');
-  if (!found) return { kind: 'no-cursor' };
+  if (!found) return;
   const cursor = found;
   let target = getPan();
   let velocity: Point = { x: 0, y: 0 };
@@ -136,16 +104,20 @@ export function followReplayCursor(
   }
 
   function follow(snap = false) {
-    const reading = readCursor(cursor, replay);
-    if (reading.kind !== 'ready') return;
-    const { position, size } = reading;
+    // Where the replayed cursor is drawn, in the replay's own pixels. Nothing to
+    // follow before it has a position and the replay has a layout.
+    const x = Number.parseFloat(cursor.style.left);
+    const y = Number.parseFloat(cursor.style.top);
+    const { offsetWidth, offsetHeight } = replay;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!offsetWidth || !offsetHeight) return;
     const bounds = replay.getBoundingClientRect();
     const scale = getFrameScale(frame);
     const width = bounds.width / scale.x;
     const height = bounds.height / scale.y;
     const centered = {
-      x: (size.width / 2 - position.x) * (width / size.width),
-      y: (size.height / 2 - position.y) * (height / size.height),
+      x: (offsetWidth / 2 - x) * (width / offsetWidth),
+      y: (offsetHeight / 2 - y) * (height / offsetHeight),
     };
     // Let the cursor roam within the central half. Once it leaves, center
     // only that axis to give it room before the next camera movement.
@@ -208,17 +180,15 @@ export function followReplayCursor(
   }
   function start() {
     // Start follows synchronous casts for both play(offset) and pause(offset).
-    const starting: Playback = { kind: 'starting', intent: intentOf(playback) };
+    const intent = intentOf(playback);
+    const starting: Playback = { kind: 'starting' };
     playback = starting;
     // Wait one task so a synchronous pause can identify a paused seek.
     queueMicrotask(() => {
       if (playback === starting) playback = { kind: 'playing' };
     });
-    if (starting.intent === 'seek') {
-      stopAnimation();
-      target = getPan();
-    }
-    follow(starting.intent === 'seek');
+    if (intent === 'seek') reframe();
+    else follow();
   }
   follow(!advancing() && !live());
   replayer.on('start', start);
@@ -237,17 +207,14 @@ export function followReplayCursor(
         new ResizeObserver(() => follow(!advancing() && !live()));
   resize?.observe(frame);
   resize?.observe(replay);
-  return {
-    kind: 'following',
-    stop: () => {
-      observer.disconnect();
-      resize?.disconnect();
-      replayer.off('start', start);
-      replayer.off('pause', pause);
-      replayer.off('finish', pause);
-      replayer.off('stall-start', hold);
-      stopAnimation();
-    },
+  return () => {
+    observer.disconnect();
+    resize?.disconnect();
+    replayer.off('start', start);
+    replayer.off('pause', pause);
+    replayer.off('finish', pause);
+    replayer.off('stall-start', hold);
+    stopAnimation();
   };
 }
 
@@ -294,7 +261,7 @@ export function createZoomCamera(
       stopFollowing?.();
       stopFollowing = undefined;
       if (value <= 1 || !followCursor || holdingPointer) return;
-      const result = followReplayCursor(
+      stopFollowing = followReplayCursor(
         frame,
         replay,
         replayer,
@@ -302,7 +269,6 @@ export function createZoomCamera(
         paint,
         clamp,
       );
-      if (result.kind === 'following') stopFollowing = result.stop;
     },
     drag(x: number, y: number) {
       const scale = getFrameScale(frame);

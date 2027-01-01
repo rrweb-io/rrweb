@@ -14,13 +14,9 @@
     playbackOf,
     type Playback,
   } from './utils';
-  import Controller, { keyOwner, owns, playerOf } from './Controller.svelte';
-  import ZoomPan, { isZoomSurface } from './components/ZoomPan.svelte';
-  import {
-    inPopover,
-    openPopovers,
-    popoverTriggers,
-  } from './components/ControlPopover.svelte';
+  import Controller, { keyOwner } from './Controller.svelte';
+  import ZoomPan from './components/ZoomPan.svelte';
+  import { popoverTriggers } from './components/ControlPopover.svelte';
   import defaultModules from './advanced-features';
   import { pauseBars } from './components/pause-icon';
   import type { PlayerModules, RRwebPlayerOptions, RRwebPlayerExpose } from './types';
@@ -40,6 +36,7 @@
     zoomLimit,
     zoomSettings,
     type ZoomSelection,
+    type ZoomSettings,
   } from './features';
   export let features: PlayerFeatures = {};
   export let modules: PlayerModules = defaultModules;
@@ -96,24 +93,20 @@
   let player: HTMLElement;
   let frame: HTMLElement;
   $: zoomOptions = zoomSettings(features?.zoom);
-  // The viewer's choice. features.zoom.follow sets where it starts, when
-  // zoom is first enabled.
-  let followCursor = true;
-  let followStart: 'awaiting-zoom' | 'set' = 'awaiting-zoom';
-  $: if (followStart === 'awaiting-zoom' && zoomOptions.kind === 'enabled') {
-    followStart = 'set';
-    followCursor = zoomOptions.initialFollow;
-  }
   $: limit = zoomLimit(zoomOptions);
   // The zoom the viewer or host chose. True size follows the fitted scale as
   // the player resizes, until another zoom is chosen.
   let selection: ZoomSelection = { kind: 'fit' };
-  // features.zoom.start sets where it opens, when zoom is first enabled.
-  let zoomStart: 'awaiting-zoom' | 'set' = 'awaiting-zoom';
-  $: if (zoomStart === 'awaiting-zoom' && zoomOptions.kind === 'enabled') {
-    zoomStart = 'set';
-    selection = zoomOptions.start;
+  let followCursor = true;
+  // `start` and `follow` set where the viewer begins, when zoom is first enabled.
+  let zoomStarted = false;
+  function startZoom(options: ZoomSettings) {
+    if (zoomStarted || options.kind !== 'enabled') return;
+    zoomStarted = true;
+    selection = options.start;
+    followCursor = options.initialFollow;
   }
+  $: startZoom(zoomOptions);
   $: zoomAtStart =
     zoomOptions.kind !== 'enabled' || sameZoom(selection, zoomOptions.start, limit);
   $: if (selection.kind === 'magnification' && selection.value > limit)
@@ -136,7 +129,7 @@
   $: hasSurface = !!replayer && (clickToPlay || zoom > 1);
   // A zoom the host asks for replaces a start that has not been applied yet.
   function chooseZoom(next: ZoomSelection) {
-    if (zoomSettings(features?.zoom).kind === 'enabled') zoomStart = 'set';
+    startZoom(zoomSettings(features?.zoom));
     selection = next;
   }
   export const setZoom: RRwebPlayerExpose['setZoom'] = (value) => {
@@ -158,18 +151,14 @@
     showController &&
     toolbar.kind === 'compact' &&
     controls?.zoom !== false;
-  function focusOfPlayer():
-    | { kind: 'unmounted' }
-    | { kind: 'own-focus'; element: Element }
-    | { kind: 'nested-focus' }
-    | { kind: 'external-focus' } {
-    if (!player) return { kind: 'unmounted' };
-    const focused = (player.getRootNode() as Document | ShadowRoot)
-      .activeElement;
-    if (!focused || !player.contains(focused)) return { kind: 'external-focus' };
-    return owns(playerOf(focused), player)
-      ? { kind: 'own-focus', element: focused }
-      : { kind: 'nested-focus' };
+  // A player can be nested in another one.
+  const inThisPlayer = (element: Element) =>
+    element.closest('.rr-player') === player;
+  const zoomButton = () => popoverTriggers(player, 'zoom').find(inThisPlayer);
+  function focusedControl() {
+    const root = player?.getRootNode() as Document | ShadowRoot | undefined;
+    const focused = root?.activeElement;
+    return focused && inThisPlayer(focused) ? focused : undefined;
   }
   function holdFocus() {
     holdingFocus = true;
@@ -178,21 +167,14 @@
     player.focus();
   }
   function keepFocusInPlayer() {
-    const focus = focusOfPlayer();
-    if (focus.kind !== 'own-focus' || !isZoomSurface(focus.element)) return;
-    const zoomButton = zoomButtonStays
-      ? popoverTriggers(player, 'zoom').find((trigger) =>
-          owns(playerOf(trigger), player),
-        )
-      : undefined;
-    if (zoomButton) return zoomButton.focus();
-    holdFocus();
+    if (!focusedControl()?.classList.contains('rr-player__surface')) return;
+    const button = zoomButtonStays ? zoomButton() : undefined;
+    if (button) button.focus();
+    else holdFocus();
   }
   // Restore focus before removing the zoom control that owns it.
   function keepFocusFromZoomControls() {
-    const focus = focusOfPlayer();
-    if (focus.kind === 'own-focus' && inPopover(focus.element, 'zoom'))
-      holdFocus();
+    if (focusedControl()?.closest('[data-rr-panel="zoom"]')) holdFocus();
   }
   $: if (!zoomButtonStays) keepFocusFromZoomControls();
   // Keeps the player focusable while it holds focus taken from the viewport,
@@ -201,7 +183,7 @@
   $: if (!hasSurface) keepFocusInPlayer();
   function onPlayerKeydown(event: KeyboardEvent) {
     if (!['+', '=', '-', 'Escape'].includes(event.key) || event.defaultPrevented ||
-      !owns(keyOwner(event), player)) return;
+      keyOwner(event) !== player) return;
 
     if (event.key !== 'Escape') {
       if (limit <= 1 || event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
@@ -211,14 +193,14 @@
       event.preventDefault();
       const next = stepZoom(zoom, event.key === '-' ? -1 : 1, limit);
       if (next !== zoom) setZoom(next);
-      highlightShortcut(popoverTriggers(player, 'zoom').find((trigger) => owns(playerOf(trigger), player)));
+      highlightShortcut(zoomButton());
       return;
     }
 
     // Escape closes an open panel in the player that owns it.
-    const panelOpen = openPopovers(player).some((panel) =>
-      owns(playerOf(panel), player),
-    );
+    const panelOpen = Array.from(
+      player.querySelectorAll('.rr-control-panel, .rr-start-tooltip'),
+    ).some(inThisPlayer);
     if (selection.kind === 'fit' || panelOpen) return;
     event.preventDefault();
     fit();

@@ -34,6 +34,10 @@ function mount(playing = false) {
   vi.spyOn(replay, 'getBoundingClientRect').mockReturnValue(
     new DOMRect(0, 0, 800, 480),
   );
+  Object.defineProperties(replay, {
+    offsetWidth: { value: 800 },
+    offsetHeight: { value: 480 },
+  });
 
   zoomPan = new ZoomPan({
     target: frame,
@@ -97,6 +101,18 @@ function mount(playing = false) {
   return { replay, cursor, surface, capturedPointers, pointer };
 }
 
+/** Animation frames that run only when a test calls them. */
+function stubFrames() {
+  const frames = new Map<number, FrameRequestCallback>();
+  let frameId = 0;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.set(++frameId, callback);
+    return frameId;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+  return frames;
+}
+
 afterEach(() => {
   zoomPan.$destroy();
   frame.remove();
@@ -107,16 +123,7 @@ describe('zoomed replay panning', () => {
   it.each(['click', 'drag'] as const)(
     'holds the moving camera on pointerdown before a %s',
     async (gesture) => {
-      const frames = new Map<number, FrameRequestCallback>();
-      let frameId = 0;
-      vi.stubGlobal(
-        'requestAnimationFrame',
-        (callback: FrameRequestCallback) => {
-          frames.set(++frameId, callback);
-          return frameId;
-        },
-      );
-      vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+      const frames = stubFrames();
       function animate() {
         const callbacks = [...frames.values()];
         frames.clear();
@@ -124,10 +131,6 @@ describe('zoomed replay panning', () => {
       }
 
       const { replay, cursor, surface, pointer } = mount(true);
-      Object.defineProperties(replay, {
-        offsetWidth: { value: 800 },
-        offsetHeight: { value: 480 },
-      });
       cursor.style.cssText = 'left: 650px; top: 240px';
       zoomPan.$set({ followCursor: true });
       await tick();
@@ -158,22 +161,9 @@ describe('zoomed replay panning', () => {
   it.each(['playing', 'live'] as const)(
     'follows a cursor that moves while the replay is %s',
     async (mode) => {
-      const frames = new Map<number, FrameRequestCallback>();
-      let frameId = 0;
-      vi.stubGlobal(
-        'requestAnimationFrame',
-        (callback: FrameRequestCallback) => {
-          frames.set(++frameId, callback);
-          return frameId;
-        },
-      );
-      vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+      const frames = stubFrames();
       const { replay, cursor } = mount(mode === 'playing');
       live = mode === 'live';
-      Object.defineProperties(replay, {
-        offsetWidth: { value: 800 },
-        offsetHeight: { value: 480 },
-      });
       cursor.style.cssText = 'left: 400px; top: 240px';
       zoomPan.$set({ followCursor: true });
       await tick();
@@ -193,18 +183,8 @@ describe('zoomed replay panning', () => {
   );
 
   it('frames the cursor at once when a stalled seek resumes', async () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let frameId = 0;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      frames.set(++frameId, callback);
-      return frameId;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    const frames = stubFrames();
     const { replay, cursor } = mount();
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     cursor.style.cssText = 'left: 400px; top: 240px';
     zoomPan.$set({ followCursor: true });
     await tick();
@@ -219,18 +199,8 @@ describe('zoomed replay panning', () => {
   });
 
   it('frames the cursor once a stall it started during resolves', async () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let frameId = 0;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      frames.set(++frameId, callback);
-      return frameId;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    const frames = stubFrames();
     const { replay, cursor } = mount();
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     cursor.style.cssText = 'left: 400px; top: 240px';
     // Zoom starts while a paused seek to 5 s waits for data.
     currentTime = 5000;
@@ -245,18 +215,8 @@ describe('zoomed replay panning', () => {
   });
 
   it('keeps the camera framing when playback resumes after buffering', async () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let frameId = 0;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      frames.set(++frameId, callback);
-      return frameId;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    const frames = stubFrames();
     const { replay, cursor } = mount(true);
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     cursor.style.cssText = 'left: 650px; top: 240px';
     zoomPan.$set({ followCursor: true });
     await tick();
@@ -270,18 +230,8 @@ describe('zoomed replay panning', () => {
   });
 
   it('frames the cursor at once when a seek during playback stalls and resumes', async () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let frameId = 0;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      frames.set(++frameId, callback);
-      return frameId;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    const frames = stubFrames();
     const { replay, cursor } = mount(true);
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     cursor.style.cssText = 'left: 400px; top: 240px';
     zoomPan.$set({ followCursor: true });
     await tick();
@@ -298,18 +248,8 @@ describe('zoomed replay panning', () => {
   });
 
   it('frames the cursor after a paused seek of a millisecond', async () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let frameId = 0;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      frames.set(++frameId, callback);
-      return frameId;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    const frames = stubFrames();
     const { replay, cursor } = mount();
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     cursor.style.cssText = 'left: 400px; top: 240px';
     currentTime = 1000;
     zoomPan.$set({ followCursor: true });
@@ -383,10 +323,6 @@ describe('zoomed replay panning', () => {
     vi.stubGlobal('requestAnimationFrame', () => 1);
     vi.stubGlobal('cancelAnimationFrame', () => undefined);
     const { replay, cursor } = mount(true);
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     cursor.style.cssText = 'left: 400px; top: 240px';
     zoomPan.$set({ followCursor: true });
     await tick();
@@ -397,18 +333,8 @@ describe('zoomed replay panning', () => {
   });
 
   it('keeps easing after a buffering stall the camera started in', async () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let frameId = 0;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      frames.set(++frameId, callback);
-      return frameId;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    const frames = stubFrames();
     const { replay, cursor } = mount(true);
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     cursor.style.cssText = 'left: 400px; top: 240px';
     // Following starts while playback buffers at the rendered moment.
     currentTime = 3000;
@@ -441,18 +367,8 @@ describe('zoomed replay panning', () => {
   });
 
   it('stops moving the camera when the replay stalls', async () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let frameId = 0;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      frames.set(++frameId, callback);
-      return frameId;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    const frames = stubFrames();
     const { replay, cursor } = mount(true);
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     cursor.style.cssText = 'left: 650px; top: 240px';
     zoomPan.$set({ followCursor: true });
     await tick();
@@ -468,10 +384,6 @@ describe('zoomed replay panning', () => {
 
   it('centres only an axis outside the dead zone and holds the camera while paused', async () => {
     const { replay, pointer } = mount();
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     const cursor = replay.querySelector<HTMLElement>('.replayer-mouse')!;
     cursor.style.cssText = 'left: 650px; top: 250px';
     zoomPan.$set({ followCursor: true });
@@ -535,10 +447,6 @@ describe('zoomed replay panning', () => {
     vi.mocked(replay.getBoundingClientRect).mockReturnValue(
       new DOMRect(0, 0, 400, 240),
     );
-    Object.defineProperties(replay, {
-      offsetWidth: { value: 800 },
-      offsetHeight: { value: 480 },
-    });
     cursor.style.cssText = 'left: 550px; top: 140px';
 
     zoomPan.$set({ followCursor: true });
