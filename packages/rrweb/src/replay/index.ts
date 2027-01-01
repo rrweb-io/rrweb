@@ -143,6 +143,8 @@ export class Replayer {
   private casting = false;
   /** A handler paused, maybe between events of the same millisecond. */
   private pausedByHandler = false;
+  /** How far a pause at the end went past it, which is not reported. */
+  private pastEnd = 0;
 
   private legacy_missingNodeRetryMap: missingNodeMap = {};
 
@@ -562,7 +564,7 @@ export class Replayer {
       this.timer.updateLiveTime();
     }
     const lastPlayStart = this.getTimeOffset();
-    return lastPlayStart + this.timer.timeOffset;
+    return lastPlayStart + this.timer.timeOffset - this.pastEnd;
   }
 
   /**
@@ -595,6 +597,7 @@ export class Replayer {
     const { pausedByHandler } = this;
     // first, as a handler can seek while the events are applied
     this.pausedByHandler = false;
+    this.pastEnd = 0;
     this.service.send({
       type: 'PLAY',
       payload: { timeOffset, pausedByHandler },
@@ -618,13 +621,13 @@ export class Replayer {
     // Events at the time of a seek wait for the next frame, which does not come
     // once paused, so go just past the last ones. A handler of the last event
     // could loop if it did that.
-    if (
+    const end =
       !this.casting &&
       this.service.state.context.events.length > 0 &&
       timeOffset === this.getMetaData().totalTime
-    ) {
-      timeOffset += 0.01;
-    }
+        ? timeOffset
+        : null;
+    if (end !== null) timeOffset = end + 0.01;
     this.stallTimeOffset = null;
     this.stallResumePlay = false;
     if (
@@ -644,6 +647,7 @@ export class Replayer {
     if (typeof timeOffset === 'number') {
       this.play(timeOffset);
       this.service.send({ type: 'PAUSE' });
+      if (end !== null) this.pastEnd = this.getCurrentTime() - end;
     }
     this.iframe.contentDocument
       ?.getElementsByTagName('html')[0]
@@ -700,7 +704,8 @@ export class Replayer {
     this.registerEvent(event);
 
     const { baselineTime, timer } = this.service.state.context;
-    const playheadTimestamp = events[0].timestamp + this.getCurrentTime();
+    const playheadTimestamp =
+      events[0].timestamp + this.getCurrentTime() + this.pastEnd;
     if (this.isStalled()) {
       // the event will be applied by play (or pause) when the stall exits
     } else if (event.timestamp < playheadTimestamp) {

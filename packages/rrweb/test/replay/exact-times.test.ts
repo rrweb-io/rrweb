@@ -86,10 +86,12 @@ describe('events at the end or at the time of a pause', () => {
         replayer.play();
         await new Promise((end) => replayer.on('finish', end));
         replayer.pause(replayer.getMetaData().totalTime);
-        return scrollY();
+        return [scrollY(), replayer.getCurrentTime()];
       })()
     `);
-    expect(seen).toBe(1700);
+    expect(seen).toEqual([1700, 200]);
+    await tab.evaluate('replayer.pause(150)');
+    expect(await tab.evaluate('replayer.getCurrentTime()')).toBe(150);
   });
 
   it('applies the last event when it seeks to the end after another seek', async () => {
