@@ -2563,11 +2563,6 @@ describe('player annotations', () => {
     });
     const root = target.querySelector<HTMLElement>('.rr-player')!;
     const fills = () => root.hasAttribute('popover');
-    // happy-dom has no layout to find what a tap lands on.
-    Object.assign(document, { elementFromPoint: () => root });
-    onTestFinished(
-      () => void Reflect.deleteProperty(document, 'elementFromPoint'),
-    );
 
     // Browsers had fullscreen before they had popovers.
     const native = vi.fn(() => Promise.resolve());
@@ -2594,7 +2589,13 @@ describe('player annotations', () => {
     await tick();
     expect(target.querySelector('[aria-label="Fullscreen"]')).not.toBeNull();
 
-    Object.assign(root, { showPopover: vi.fn() });
+    Object.assign(root, {
+      // Browsers refuse an element that is not in the page.
+      showPopover: () => {
+        if (!root.isConnected)
+          throw new DOMException('detached', 'InvalidStateError');
+      },
+    });
 
     for (const [name, result] of [
       ['requestFullscreen', Promise.resolve()],

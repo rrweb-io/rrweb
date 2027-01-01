@@ -177,7 +177,6 @@
   // The window is only filled while the toolbar has the button to leave it.
   $: canFillWindow =
     toolbar.kind === 'compact' &&
-    Boolean(modules.toolbar) &&
     showController &&
     controls?.fullscreen !== false;
   $: if (!canFillWindow && display.kind === 'window') {
@@ -193,7 +192,7 @@
     try {
       player.showPopover();
     } catch {
-      // Browsers refuse while another popover is opening or closing.
+      // Not in the page, no popovers before iOS 17, or another one is opening.
       player.removeAttribute('popover');
       return;
     }
@@ -215,53 +214,29 @@
     };
     expand('window');
   }
-  // Each puts the page, or a scrolling part of it around the player, back where
-  // it was.
+  // Puts the page, and everything that scrolls around the player, back where it
+  // was.
   let restoreScroll: (() => void)[] = [];
   function readPageScroll() {
-    // The browser lists what is around the player, shadow roots included.
-    let path: EventTarget[] = [];
-    player.addEventListener(
-      'rr-player-path',
-      (event) => (path = event.composedPath()),
-      { once: true },
-    );
-    player.dispatchEvent(new Event('rr-player-path', { composed: true }));
-    const view = player.ownerDocument.defaultView;
-    restoreScroll = path.flatMap((target) => {
-      // Not every page scrolls through one of its elements.
-      if (target === view) {
-        const { scrollX: left, scrollY: top } = view;
-        return () => view.scrollTo({ left, top, behavior: 'instant' });
-      }
-      // A document can have an image named scrollLeft.
-      if (
-        target === player ||
-        target === player.ownerDocument ||
-        !('scrollLeft' in target)
-      )
-        return [];
-      // A form can have an input named like any of its properties, so none are
-      // read from the element itself.
-      const { prototype } = Element;
-      const left = Reflect.get(prototype, 'scrollLeft', target) as number;
-      const top = Reflect.get(prototype, 'scrollTop', target) as number;
-      const scrollTo: (options: ScrollToOptions) => void = prototype.scrollTo;
-      return () => scrollTo.call(target, { left, top, behavior: 'instant' });
-    });
+    const view = player.ownerDocument.defaultView!;
+    const { scrollX, scrollY } = view;
+    restoreScroll = [
+      () => view.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' }),
+    ];
+    for (let element: Element | null = player; element; element = around(element)) {
+      const scrolled = element;
+      const { scrollLeft: left, scrollTop: top } = scrolled;
+      restoreScroll.push(() =>
+        scrolled.scrollTo({ left, top, behavior: 'instant' }),
+      );
+    }
   }
-  // The page can make everything in the player ignore taps, with inert or a
-  // disabled fieldset around it.
-  function takesTaps() {
-    // The middle of the window. Safari before 26.4 misreports the player's own
-    // box when the page around it is zoomed.
-    const { innerWidth = 0, innerHeight = 0 } =
-      player.ownerDocument.defaultView ?? {};
-    const hit = (
-      player.getRootNode() as Document | ShadowRoot
-    ).elementFromPoint(innerWidth / 2, innerHeight / 2);
-    return player.contains(hit) && !player.matches('fieldset:disabled *');
-  }
+  // What an element is shown in, out of slots and shadow roots too.
+  const around = (element: Element): Element | null =>
+    element.assignedSlot ??
+    element.parentElement ??
+    (element.getRootNode() as ShadowRoot).host ??
+    null;
   function leaveWindow() {
     player.removeAttribute('popover');
     player.removeAttribute('data-rr-fills-window');
@@ -351,16 +326,12 @@
     }
     if (
       canFillWindow &&
-      player.isConnected &&
       !canOpenFullscreen(player) &&
-      typeof player.showPopover === 'function' &&
       // The host already shows the player in a popover of its own.
       !player.hasAttribute('popover')
     ) {
       readPageScroll();
       fillWindow();
-      // The button to leave would not work either.
-      if (!takesTaps()) exitWindow();
       return;
     }
     // A browser can refuse fullscreen, for example without a user gesture.
@@ -530,12 +501,6 @@
     border: 0 !important;
     border-radius: 0;
     overflow: visible;
-  }
-
-  /* Until the player has noticed that its popover closed, whatever display the
-     page gives it. */
-  .rr-player[data-rr-fills-window]:not(:popover-open) {
-    display: none !important;
   }
 
   /* As browsers draw behind a fullscreen element, which may be see-through. */

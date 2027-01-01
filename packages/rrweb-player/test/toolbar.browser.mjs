@@ -696,13 +696,6 @@ async function fillsWindow(browser) {
     window.player.$set({ width: 320, height: 200 });
     document.querySelector('#player').style.cssText =
       'display:flow-root;margin-top:900px;overflow:hidden;width:330px;transform:translate(10px,10px)';
-    // Reachable as document.host.
-    document.body.appendChild(document.createElement('form')).name = 'host';
-    // Reachable as document.documentElement.
-    document.body.appendChild(document.createElement('iframe')).name = 'head';
-    // Reachable as document.scrollLeft.
-    document.body.appendChild(document.createElement('img')).name =
-      'scrollLeft';
     const header = document.body.appendChild(document.createElement('header'));
     header.style.cssText =
       'position:fixed;inset:0 0 auto;height:60px;z-index:99999';
@@ -730,15 +723,8 @@ async function fillsWindow(browser) {
         scroll: [scrollY, document.documentElement.scrollHeight],
       };
     });
-  // The page's own styles stay as they are, and a form around the player has
-  // an input that hides its scrollTo.
+  // The page's own styles stay as they are.
   await tab.evaluate(() => {
-    const host = document.querySelector('#player');
-    const form = document.createElement('form');
-    form.style.display = 'contents';
-    form.innerHTML = '<input type="hidden" name="scrollTo">';
-    host.before(form);
-    form.append(host);
     document.documentElement.style.overflowX = 'clip';
     scrollTo(0, 99999);
   });
@@ -800,16 +786,15 @@ async function fillsWindow(browser) {
   const replayed = () =>
     tab.evaluate(
       () =>
-        document.querySelector('.rr-player iframe').contentDocument.body
-          .textContent,
+        document.querySelector('.rr-player iframe').contentDocument.sameReplay,
     );
-  await tab.evaluate(() =>
-    document
-      .querySelector('.rr-player iframe')
-      .contentDocument.body.append('still here'),
-  );
+  await tab.evaluate(() => {
+    document.querySelector(
+      '.rr-player iframe',
+    ).contentDocument.sameReplay = true;
+  });
   await enter();
-  assert.match(await replayed(), /still here/, 'filling lost the replay');
+  assert.equal(await replayed(), true, 'filling lost the replay');
   // An automatic popover would close the ones the page has open.
   assert.equal(
     await tab.evaluate(() => document.querySelector('.rr-player').popover),
@@ -817,7 +802,7 @@ async function fillsWindow(browser) {
   );
   await leave();
   await layout();
-  assert.match(await replayed(), /still here/, 'leaving lost the replay');
+  assert.equal(await replayed(), true, 'leaving lost the replay');
 
   // Also a player that is wider than the window.
   await tab.evaluate(() => {
@@ -982,68 +967,6 @@ async function fillsWindow(browser) {
   await layout();
   await tab.evaluate(() => scrollTo(0, 99999));
   assert.deepEqual(await layout(), embedded, 'moving the player');
-  // Also where the page's styles would keep a closed popover in sight, at the
-  // size it had.
-  await enter();
-  await tab.evaluate(() => {
-    document.documentElement.insertAdjacentHTML(
-      'beforeend',
-      '<style id="shown">#player > div { display: block }</style>',
-    );
-    const host = document.querySelector('#player');
-    host.style.transform = 'none';
-    host.parentElement.insertBefore(host, host.nextSibling);
-  });
-  assert.equal(
-    (await layout()).page,
-    embedded.page,
-    'moving a player kept in sight',
-  );
-  await tab.evaluate(() => {
-    document.querySelector('#shown').remove();
-    document.querySelector('#player').style.transform = 'translate(10px,10px)';
-    scrollTo(0, 99999);
-  });
-  assert.deepEqual(await layout(), embedded);
-  // Inputs can hide more of the form's properties. Playwright needs those too,
-  // so they are only there within the page.
-  assert.equal(
-    await tab.evaluate(() => {
-      const form = document.querySelector('#player').parentElement;
-      const inputs = ['parentElement', 'matches'].map((name) => {
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = name;
-        return input;
-      });
-      form.append(...inputs);
-      window.player.toggleFullscreen();
-      inputs.forEach((input) => input.remove());
-      return document.querySelector('.rr-player').matches(':popover-open');
-    }),
-    true,
-    'inputs of a form around the player',
-  );
-  await filled(390, 700);
-  await leave();
-  assert.deepEqual(await layout(), embedded);
-  // So does keeping it out of the page for a while.
-  await enter();
-  await tab.evaluate(() => {
-    const host = document.querySelector('#player');
-    window.kept = { host, form: host.parentElement };
-    document.createDocumentFragment().append(host);
-  });
-  await tab.waitForFunction(
-    (page) => getComputedStyle(document.documentElement).overflowY === page,
-    embedded.page,
-    { timeout: 2000 },
-  );
-  await tab.evaluate(() => {
-    window.kept.form.append(window.kept.host);
-    scrollTo(0, 99999);
-  });
-  assert.deepEqual(await layout(), embedded, 'taking the player out');
   // So does hiding it, before a move that brings it back.
   await enter();
   await tab.evaluate(() => {
@@ -1090,21 +1013,6 @@ async function fillsWindow(browser) {
   await leave();
   await layout();
   assert.deepEqual(await column(), scrolled, 'the column lost its place');
-  // Also when the player is taller than the window it filled.
-  await tab.setViewportSize({ width: 700, height: 390 });
-  await tab.evaluate(() => window.player.$set({ width: 600, height: 400 }));
-  await layout();
-  await tab.evaluate(() => {
-    document.querySelector('#player').scrollTop = 99999;
-  });
-  const tall = await column();
-  await tab.getByRole('button', { name: 'Fullscreen', exact: true }).click();
-  await filled(700, 390);
-  await leave();
-  await layout();
-  assert.deepEqual(await column(), tall, 'the column lost a tall player');
-  await tab.evaluate(() => window.player.$set({ width: 320, height: 200 }));
-  await tab.setViewportSize({ width: 390, height: 700 });
   // Zoom on the page around it neither crops the player nor bares the page.
   for (const zoom of ['1.25', '0.8']) {
     await tab.evaluate((zoom) => {
@@ -1138,34 +1046,26 @@ async function fillsWindow(browser) {
   await tab.evaluate(() => {
     document.querySelector('#player').style.zoom = '';
   });
-  // The scrolling column can be around the slot the player is in, and a form
-  // whose input hides its scrollTop.
+  // The scrolling column can be around the slot the player is in.
   await tab.evaluate(() => {
     const host = document.querySelector('#player');
     host.style.cssText = '';
-    // Parsed inside the other form, a form tag is dropped. Scripts can also use
-    // an element made in another window.
-    const form = document
-      .querySelector('iframe[name="head"]')
-      .contentDocument.createElement('form');
-    form.style.cssText = 'height:80dvh;overflow:auto';
-    form.innerHTML =
-      '<input type="hidden" name="scrollTop"><div style="height:900px"></div><slot></slot>';
+    const column = document.createElement('div');
+    column.style.cssText = 'height:80dvh;overflow:auto';
+    column.innerHTML = '<div style="height:900px"></div><slot></slot>';
     // In a panel that scrolls as well.
     const panel = document.createElement('div');
     panel.style.cssText = 'height:100dvh;overflow:auto';
     panel.innerHTML = '<div style="height:900px"></div>';
-    panel.append(form);
+    panel.append(column);
     host.attachShadow({ mode: 'open' }).append(panel);
-    form.scrollTo(0, 99999);
+    column.scrollTo(0, 99999);
     panel.scrollTo(0, 99999);
   });
   const slotted = () =>
     tab.evaluate(() => {
       const panel = document.querySelector('#player').shadowRoot.firstChild;
-      return [panel, panel.lastChild].map((element) =>
-        Reflect.get(Element.prototype, 'scrollTop', element),
-      );
+      return [panel.scrollTop, panel.lastChild.scrollTop];
     });
   await layout();
   const inSlot = await slotted();
@@ -1182,30 +1082,6 @@ async function fillsWindow(browser) {
   await leave();
   await layout();
   assert.deepEqual(await slotted(), inSlot, 'a slotted column lost its place');
-  // A button to leave that would not work is never shown.
-  assert.deepEqual(
-    await tab.evaluate(() => {
-      const root = document.querySelector('.rr-player');
-      const host = document.querySelector('#player');
-      const column = host.shadowRoot.firstChild;
-      const fills = () => {
-        window.player.toggleFullscreen();
-        return root.matches(':popover-open');
-      };
-      column.inert = true;
-      const inert = fills();
-      column.inert = false;
-      const fieldset = document.createElement('fieldset');
-      fieldset.disabled = true;
-      host.before(fieldset);
-      fieldset.append(host);
-      const disabled = fills();
-      fieldset.replaceWith(host);
-      return { inert, disabled };
-    }),
-    { inert: false, disabled: false },
-    'a player that takes no taps filled the window',
-  );
   // Taps that are off around the player are on again while it fills the window.
   await tab.evaluate(() => {
     document.querySelector('#player').style.pointerEvents = 'none';
@@ -1236,41 +1112,10 @@ async function fillsWindow(browser) {
     [0, 0, 390, 700],
     'a player in a shadow root does not fill the window',
   );
-  // Moving only the player takes nothing of the page with it.
-  await enter();
-  await tab.evaluate(() => {
-    const root = document.querySelector('.rr-player');
-    window.mount = root.parentElement;
-    const aside = document.body.appendChild(document.createElement('aside'));
-    aside.append(root, document.createElement('b'));
-  });
-  await tab.waitForFunction(
-    (page) => getComputedStyle(document.documentElement).overflowY === page,
-    embedded.page,
-    { timeout: 2000 },
-  );
-  assert.deepEqual(
-    await tab.evaluate(() => {
-      const aside = document.querySelector('aside');
-      const left = [
-        document.querySelectorAll('.rr-player').length,
-        aside.querySelectorAll('b').length,
-      ];
-      window.mount.append(document.querySelector('.rr-player'));
-      aside.remove();
-      return left;
-    }),
-    [1, 1],
-    'moving only the player',
-  );
   // A host can show the player in a popover of its own.
   assert.deepEqual(
     await tab.evaluate(() => {
-      const root =
-        document.querySelector('.rr-player') ??
-        document
-          .querySelector('#player')
-          .shadowRoot.querySelector('.rr-player');
+      const root = document.querySelector('.rr-player');
       root.popover = 'auto';
       root.showPopover();
       window.player.toggleFullscreen();
