@@ -6,7 +6,6 @@ import {
 } from '@rrweb/types';
 import type { DocumentDimension, eventWithTime } from '@rrweb/types';
 import { getBaseDimension } from '../utils';
-import type { playerConfig } from '../types';
 import type { Replayer } from './index';
 
 export type CursorSample = {
@@ -17,19 +16,6 @@ export type CursorSample = {
   /** A discontinuous pointer placement begins a new interpolation interval. */
   jump?: boolean;
 };
-export type SmoothMode = { cursor: boolean };
-
-export const smoothMode = (
-  config: Pick<playerConfig, 'cursor'>,
-): SmoothMode => ({
-  cursor: config.cursor?.smooth === true,
-});
-
-/**
- * How the replayer casts an event: from its timer, synchronously during a
- * seek with a Flush to follow, or synchronously for an added past event.
- */
-export type CastPhase = 'timer' | 'seek' | 'catch-up';
 
 /** Gap between samples beyond which the cursor is treated as resting. */
 export const REST_GAP_MS = 250;
@@ -59,16 +45,6 @@ const hermite = (p1: number, p2: number, m1: number, m2: number, u: number) => {
 const easeInOut = (u: number) =>
   u < 0.5 ? 2 * u * u : 1 - ((2 - 2 * u) * (2 - 2 * u)) / 2;
 
-export type CursorPosition<S extends CursorSample> =
-  | { kind: 'empty' }
-  | { kind: 'waiting' }
-  | {
-      kind: 'holding';
-      reason: 'end-of-data' | 'other-space' | 'resting';
-      sample: S;
-    }
-  | { kind: 'interpolating'; sample: S };
-
 /**
  * Interpolated cursor position at time t from samples sorted by t. Samples are
  * only blended when `sameSpace` says their coordinates are comparable.
@@ -77,32 +53,20 @@ export function cursorAt<S extends CursorSample>(
   s: S[],
   t: number,
   sameSpace: (a: S, b: S) => boolean = () => true,
-): CursorPosition<S> {
-  if (!s.length) return { kind: 'empty' };
-  if (t < s[0].t) return { kind: 'waiting' };
-  let lo = 0;
-  let hi = s.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (s[mid].t <= t) lo = mid;
-    else hi = mid - 1;
-  }
+): S | null {
+  const lo = indexAt(s, t);
+  if (lo < 0) return null;
   const a = s[lo];
   const b = s[lo + 1] as S | undefined;
-  if (!b) return { kind: 'holding', reason: 'end-of-data', sample: a };
-  if (!sameSpace(a, b))
-    return { kind: 'holding', reason: 'other-space', sample: a };
+  if (!b || !sameSpace(a, b)) return a;
   const dt = b.t - a.t;
   if (dt > REST_GAP_MS) {
     const leave = b.t - TRAVEL_MS;
-    if (t < leave) return { kind: 'holding', reason: 'resting', sample: a };
+    if (t < leave) return a;
     const u = easeInOut((t - leave) / TRAVEL_MS);
-    return {
-      kind: 'interpolating',
-      sample: { ...a, x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u },
-    };
+    return { ...a, x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
   }
-  if (!dt) return { kind: 'interpolating', sample: b };
+  if (!dt) return b;
   const u = (t - a.t) / dt;
   const p = s[lo - 1];
   const n = s[lo + 2];
@@ -115,12 +79,9 @@ export function cursorAt<S extends CursorSample>(
   const vx2 = ((p3.x - a.x) / (p3.t - a.t)) * dt;
   const vy2 = ((p3.y - a.y) / (p3.t - a.t)) * dt;
   return {
-    kind: 'interpolating',
-    sample: {
-      ...a,
-      x: hermite(a.x, b.x, vx1, vx2, u),
-      y: hermite(a.y, b.y, vy1, vy2, u),
-    },
+    ...a,
+    x: hermite(a.x, b.x, vx1, vx2, u),
+    y: hermite(a.y, b.y, vy1, vy2, u),
   };
 }
 
@@ -131,19 +92,17 @@ export function queueSamples(s: CursorSample[], add: CursorSample[]) {
   if (n && add.length && s[n - 1].t > s[n].t) s.sort((a, b) => a.t - b.t);
 }
 
-/**
- * Index of the first sample to keep at t: the last two at or before t stay,
- * so the curve after a seek or resume keeps the control point before the
- * pointer.
- */
-export function headAt(s: CursorSample[], t: number) {
-  let i = 0;
-  while (i < s.length && s[i].t <= t) i++;
-  return Math.max(0, i - 2);
+/** Index of the last sample at or before t, or -1. */
+function indexAt(s: Array<{ t: number }>, t: number) {
+  let lo = 0;
+  let hi = s.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (s[mid].t <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
 }
-
-/** Retired samples are dropped from the buffer in one go past this many. */
-const COMPACT_AT = 1024;
 
 export function drawTaperedTrail(
   ctx: Pick<
@@ -164,21 +123,11 @@ export function drawTaperedTrail(
   }
 }
 
-type PointerRecord =
-  | { kind: 'irrelevant' }
-  | {
-      kind: 'unavailable';
-      reason: 'empty-batch' | 'no-target' | 'no-coordinates';
-    }
-  | { kind: 'samples'; samples: CursorSample[] };
-
-const pointerRecord = (e: eventWithTime): PointerRecord => {
-  if (e.type !== EventType.IncrementalSnapshot) return { kind: 'irrelevant' };
+const cursorSamples = (e: eventWithTime): CursorSample[] => {
+  if (e.type !== EventType.IncrementalSnapshot) return [];
   const d = e.data;
-  if ('positions' in d) {
-    if (!d.positions.length)
-      return { kind: 'unavailable', reason: 'empty-batch' };
-    const samples = d.positions
+  if ('positions' in d)
+    return d.positions
       .filter((p) => p.id !== -1)
       .map((p) => ({
         t: e.timestamp + p.timeOffset,
@@ -186,41 +135,27 @@ const pointerRecord = (e: eventWithTime): PointerRecord => {
         y: p.y,
         id: p.id,
       }));
-    return samples.length
-      ? { kind: 'samples', samples }
-      : { kind: 'unavailable', reason: 'no-target' };
-  }
-  if (d.source !== IncrementalSource.MouseInteraction)
-    return { kind: 'irrelevant' };
-  if (d.id === -1) return { kind: 'unavailable', reason: 'no-target' };
-  if (typeof d.x !== 'number' || typeof d.y !== 'number')
-    return { kind: 'unavailable', reason: 'no-coordinates' };
-  return {
-    kind: 'samples',
-    samples: [
-      {
-        t: e.timestamp,
-        x: d.x,
-        y: d.y,
-        id: d.id,
-        jump: d.type === MouseInteractions.TouchStart,
-      },
-    ],
-  };
-};
-
-const cursorSamples = (e: eventWithTime) => {
-  const r = pointerRecord(e);
-  return r.kind === 'samples' ? r.samples : [];
+  if (
+    d.source !== IncrementalSource.MouseInteraction ||
+    d.id === -1 ||
+    typeof d.x !== 'number' ||
+    typeof d.y !== 'number'
+  )
+    return [];
+  return [
+    {
+      t: e.timestamp,
+      x: d.x,
+      y: d.y,
+      id: d.id,
+      jump: d.type === MouseInteractions.TouchStart,
+    },
+  ];
 };
 
 type Space = { doc: Document; base: DocumentDimension };
 
 type Placement = { kind: 'measured'; doc: Document } | { kind: 'fallback' };
-
-type ProvisionalSpace =
-  | { kind: 'measured'; space: Space }
-  | { kind: 'unmeasured' };
 
 type Lifecycle =
   | { kind: 'stopped' }
@@ -236,7 +171,6 @@ type CursorTracking =
 
 export class SmoothReplay {
   private samples: CursorSample[] = [];
-  private head = 0;
   private lifecycle: Lifecycle = { kind: 'stopped' };
   private tracking: CursorTracking = { kind: 'uninitialized' };
   /**
@@ -244,13 +178,12 @@ export class SmoothReplay {
    * reached, so they still apply after its target is removed.
    */
   private spaces = new WeakMap<CursorSample, Space>();
-  /** Spaces measured while seeking, before Flush updated the page. */
-  private provisional = new Map<CursorSample, ProvisionalSpace>();
   /** Samples queued from each pointer event, so a cast never queues them twice. */
   private queued = new WeakMap<eventWithTime, CursorSample[]>();
   /* Full snapshot times bound interpolation. A checkout can rebuild the same page. */
   private snapshots: number[] = [];
-  mode: SmoothMode = { cursor: false };
+  /** The `cursor.smooth` setting in effect. */
+  enabled = false;
 
   constructor(
     private replayer: Replayer,
@@ -265,15 +198,6 @@ export class SmoothReplay {
     // spaces again.
     replayer.on(ReplayerEvents.Finish, () => (this.spaces = new WeakMap()));
     replayer.on(ReplayerEvents.Destroy, () => this.stop());
-    // Runs after the replayer's own Flush handler has applied the virtual DOM.
-    replayer.on(ReplayerEvents.Flush, () => {
-      for (const [sample, p] of this.provisional) {
-        const space =
-          this.measure(sample) ?? (p.kind === 'measured' ? p.space : undefined);
-        if (space) this.spaces.set(sample, space);
-      }
-      this.provisional.clear();
-    });
     // The player pauses for a stall or a loading stylesheet without a Pause
     // event, so the animation follows the player state itself.
     replayer.on(ReplayerEvents.StateChange, (s) => {
@@ -292,15 +216,11 @@ export class SmoothReplay {
   }
 
   configure() {
-    const mode = smoothMode(this.replayer.config);
-    if (mode.cursor === this.mode.cursor) return;
-    this.mode = mode;
-    this.mouse.classList.toggle('smooth', mode.cursor);
+    const smooth = this.replayer.config.cursor?.smooth === true;
+    if (smooth === this.enabled) return;
+    this.enabled = smooth;
+    this.mouse.classList.toggle('smooth', smooth);
     this.seed();
-  }
-
-  private get enabled() {
-    return this.mode.cursor;
   }
 
   private now() {
@@ -342,7 +262,6 @@ export class SmoothReplay {
     // sorted once, since a click inside a move batch overlaps it
     samples.sort((a, b) => a.t - b.t);
     this.samples = samples;
-    this.head = headAt(samples, this.now());
     this.reconcile();
   }
 
@@ -377,26 +296,24 @@ export class SmoothReplay {
     return add;
   }
 
-  cast(e: eventWithTime, phase: CastPhase) {
-    if (e.type !== EventType.IncrementalSnapshot) return;
-    if (this.mode.cursor) {
-      // The page can remove a click's target right after it, as when a
-      // modal closes, so record each sample's space while its target exists.
-      // A mouse-move batch is cast at its first sample, so later samples are
-      // recorded at their own move, after any scroll that moved an iframe.
-      // A seek casts before Flush updates the page, so those samples are
-      // measured again after it, keeping this space if their target is gone
-      // by then.
-      const now = this.now();
-      const { baselineTime } = this.replayer.service.state.context;
-      for (const sample of this.queue(e)) {
-        if (sample.t <= now) this.spaceOf(sample, phase);
-        else
-          this.replayer.timer.addAction({
-            doAction: () => this.spaceOf(sample, 'timer'),
-            delay: sample.t - baselineTime,
-          });
-      }
+  cast(e: eventWithTime, isSync: boolean) {
+    if (!this.enabled || e.type !== EventType.IncrementalSnapshot) return;
+    const samples = this.queue(e);
+    // A seek casts before Flush updates the page, so frames measure after it.
+    if (isSync) return;
+    // The page can remove a click's target right after it, as when a
+    // modal closes, so record each sample's space while its target exists.
+    // A mouse-move batch is cast at its first sample, so later samples are
+    // recorded at their own move, after any scroll that moved an iframe.
+    const now = this.now();
+    const { baselineTime } = this.replayer.service.state.context;
+    for (const sample of samples) {
+      if (sample.t <= now) this.spaceOf(sample);
+      else
+        this.replayer.timer.addAction({
+          doAction: () => this.spaceOf(sample),
+          delay: sample.t - baselineTime,
+        });
     }
   }
 
@@ -432,8 +349,7 @@ export class SmoothReplay {
       ...this.lifecycle,
       raf: requestAnimationFrame(this.frame),
     };
-    const t = this.now();
-    if (this.mode.cursor) this.stepCursor(t);
+    this.stepCursor(this.now());
   };
 
   /**
@@ -452,29 +368,22 @@ export class SmoothReplay {
         a.placement.doc === b.placement.doc));
 
   private stepCursor(t: number) {
-    const all = this.samples;
-    while (this.head + 2 < all.length && all[this.head + 2].t <= t) this.head++;
-    if (this.head > COMPACT_AT && this.head * 2 > all.length) {
-      all.splice(0, this.head);
-      this.head = 0;
-    }
-    const s = all.slice(this.head, this.head + 4);
-    if (!s.length || s[0].t > t) return;
+    const at = indexAt(this.samples, t);
+    if (at < 0) return;
+    const s = this.samples.slice(Math.max(0, at - 1), at + 3);
     // A reached sample is measured once, as moveAndHover does, so a still
     // pointer stays put when the page scrolls a nested iframe under it.
-    const reached = s[1] && s[1].t <= t ? s[1] : s[0];
-    const fallback = this.spaceOf(reached, 'timer');
+    const fallback = this.spaceOf(this.samples[at]);
     if (!fallback) return;
     const epoch = this.epochAt(t);
     // Each sample is placed in player coordinates through its own iframe
     // offset before blending, so an iframe that moves between two samples
     // does not bend the path. Samples not reached yet are measured each
     // frame, unless they are on a page not built yet.
-    // cursorAt reads at most four samples, as s[2] is after t.
     const placed = s.map((sample) => {
       const own =
         sample.t <= t
-          ? this.spaceOf(sample, 'timer')
+          ? this.spaceOf(sample)
           : this.epochAt(sample.t) === epoch
           ? this.measure(sample)
           : undefined;
@@ -490,8 +399,8 @@ export class SmoothReplay {
       };
     });
     const p = cursorAt(placed, t, this.sameDocument);
-    if (p.kind === 'empty' || p.kind === 'waiting') return;
-    const { x, y } = p.sample;
+    if (!p) return;
+    const { x, y } = p;
     const tr = this.tracking;
     if (tr.kind === 'uninitialized') {
       this.mouse.style.setProperty('--rr-cursor-scale', haloScale(0));
@@ -515,18 +424,9 @@ export class SmoothReplay {
     this.drawTrail({ x, y });
   }
 
-  private spaceOf(sample: CursorSample, phase: CastPhase) {
-    const recorded = this.spaces.get(sample);
-    if (recorded) return recorded;
-    const p = this.provisional.get(sample);
-    if (p?.kind === 'measured') return p.space;
-    const space = this.measure(sample);
-    if (phase === 'seek')
-      this.provisional.set(
-        sample,
-        space ? { kind: 'measured', space } : { kind: 'unmeasured' },
-      );
-    else if (space) this.spaces.set(sample, space);
+  private spaceOf(sample: CursorSample) {
+    const space = this.spaces.get(sample) ?? this.measure(sample);
+    if (space) this.spaces.set(sample, space);
     return space;
   }
 

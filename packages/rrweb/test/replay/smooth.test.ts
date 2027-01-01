@@ -12,10 +12,8 @@ import {
   SmoothReplay,
   cursorAt,
   drawTaperedTrail,
-  type CastPhase,
   haloScale,
   queueSamples,
-  headAt,
   REST_GAP_MS,
   smoothSpeed,
   TRAVEL_MS,
@@ -23,31 +21,9 @@ import {
 
 const s = (t: number, x: number, y = 0, id = 1) => ({ t, x, y, id });
 
-const pos = (...args: Parameters<typeof cursorAt>) => {
-  const r = cursorAt(...args);
-  return r.kind === 'holding' || r.kind === 'interpolating' ? r.sample : null;
-};
+const pos = cursorAt;
 
 describe('cursorAt', () => {
-  it('names why it has no position or holds one', () => {
-    const rest = [s(0, 0), s(1000, 100)];
-    expect([
-      cursorAt([], 0).kind,
-      cursorAt([s(100, 1)], 50).kind,
-      cursorAt([s(100, 1)], 500),
-      cursorAt(rest, 500),
-      cursorAt(rest, 50, () => false),
-      cursorAt(rest, 950).kind,
-    ]).toEqual([
-      'empty',
-      'waiting',
-      { kind: 'holding', reason: 'end-of-data', sample: s(100, 1) },
-      { kind: 'holding', reason: 'resting', sample: rest[0] },
-      { kind: 'holding', reason: 'other-space', sample: rest[0] },
-      'interpolating',
-    ]);
-  });
-
   it('returns null before the first sample and holds after the last', () => {
     expect(pos([s(100, 1)], 50)).toBeNull();
     expect(pos([s(100, 1)], 500)).toMatchObject({ x: 1 });
@@ -98,14 +74,6 @@ describe('queueSamples', () => {
     expect(buf.map((p) => p.t)).toEqual([100, 200, 300, 400]);
     queueSamples(buf, [s(500, 5)]);
     expect(buf.map((p) => p.t)).toEqual([100, 200, 300, 400, 500]);
-  });
-});
-
-describe('headAt', () => {
-  it('keeps the last two past samples and every future one', () => {
-    const buf = [s(100, 1), s(200, 2), s(280, 3), s(300, 3), s(400, 4)];
-    expect(headAt(buf, 290)).toBe(1);
-    expect(headAt(buf, 50)).toBe(0);
   });
 });
 
@@ -182,7 +150,7 @@ function harness(events: eventWithTime[], config: object) {
   const doc = new EventTarget();
   const nodes = new Map<number, object>();
   let player = 'playing';
-  let phase: CastPhase = 'timer';
+  let isSync = false;
   const scales: string[] = [];
   const replayer = {
     config,
@@ -238,7 +206,7 @@ function harness(events: eventWithTime[], config: object) {
     /** Casts while seeking are synchronous, and a Flush follows them. */
     setSeeking(seeking: boolean) {
       replayer.timer.active = !seeking;
-      phase = seeking ? 'seek' : 'timer';
+      isSync = seeking;
     },
     setPlayer(state: string) {
       player = state;
@@ -262,7 +230,7 @@ function harness(events: eventWithTime[], config: object) {
       (handlers[name] ?? []).forEach((h) => h(payload));
     },
     iframe: replayer.iframe,
-    cast(e: eventWithTime, at = e.timestamp, as = phase) {
+    cast(e: eventWithTime, at = e.timestamp, as = isSync) {
       replayer.timer.timeOffset = at;
       smooth.cast(e, as);
     },
@@ -317,30 +285,6 @@ describe('SmoothReplay', () => {
     h.smooth.added(added);
     h.frameAt(1150);
     expect(h.left()).toBeGreaterThan(130);
-    expect(h.left()).toBeLessThan(200);
-  });
-
-  it('keeps the spaces recorded while replaying up to a seek back', () => {
-    const events = [click(1000, 2, 100), move(1200, 3, 200)];
-    const h = harness(events, { cursor: { smooth: true } });
-    h.nodes.set(2, h.element());
-    h.nodes.set(3, h.element());
-    h.frameAt(1000);
-    h.frameAt(1300);
-    expect(h.left()).toBe(200);
-    // Seek back to 1100: the replayer rebuilds, casts the click, then the
-    // removal of its target, which Flush applies, and only then emits Start.
-    h.emit(ReplayerEvents.PlayBack);
-    h.nodes.set(2, h.element());
-    h.setSeeking(true);
-    h.cast(events[0]);
-    h.nodes.delete(2);
-    h.emit(ReplayerEvents.Flush);
-    h.setSeeking(false);
-    h.setTime(1100);
-    h.emit(ReplayerEvents.Start);
-    h.frameAt(1150);
-    expect(h.left()).toBeGreaterThan(100);
     expect(h.left()).toBeLessThan(200);
   });
 
@@ -476,29 +420,6 @@ describe('cursor sampling', () => {
     expect(h.left()).toBeGreaterThan(30000);
   });
 
-  it('measures at Flush a seek sample whose target Flush creates', () => {
-    const events = [click(1000, 3, 20)];
-    const h = harness(events, { cursor: { smooth: true } });
-    const frame = {
-      left: 300,
-      clientHeight: 100,
-      ownerDocument: {},
-      getBoundingClientRect() {
-        return { x: this.left, y: 0, height: 100 };
-      },
-    };
-    // the seek casts the click before Flush creates its iframe target
-    h.setSeeking(true);
-    h.cast(events[0], 1100);
-    h.nodes.set(3, { ownerDocument: { defaultView: { frameElement: frame } } });
-    h.emit(ReplayerEvents.Flush);
-    h.setSeeking(false);
-    frame.left = 100; // the viewer scrolls the parent while paused
-    h.emit(ReplayerEvents.Start);
-    h.frameAt(1100);
-    expect(h.left()).toBe(320);
-  });
-
   it('does not blend samples on two different documents', () => {
     const h = harness([move(1000, 1, 20), move(1100, 2, 120)], {
       cursor: { smooth: true },
@@ -564,22 +485,6 @@ describe('SmoothReplay in a nested iframe', () => {
     expect(h.left()).toBe(120);
   });
 
-  it('measures a past event added while paused when it is cast', () => {
-    const events = [click(1000, 3, 20)];
-    const h = harness(events, { cursor: { smooth: true } });
-    const { frame, node } = framed();
-    h.nodes.set(3, node);
-    // the timer is stopped while paused, and addEvent casts the past event
-    h.setSeeking(true);
-    h.cast(events[0], 1100, 'catch-up');
-    h.setSeeking(false);
-    frame.left = 100;
-    h.emit(ReplayerEvents.Flush);
-    h.emit(ReplayerEvents.Start);
-    h.frameAt(1100);
-    expect(h.left()).toBe(320);
-  });
-
   it('measures samples again after a seek back', () => {
     const events = [click(1000, 3, 0), click(1200, 3, 50)];
     const h = harness(events, { cursor: { smooth: true } });
@@ -620,7 +525,7 @@ describe('Replayer', () => {
     // the nested option changed without setConfig, so smoothing is still off
     const fake = {
       config: { cursor: { smooth: true } },
-      smooth: { mode: { cursor: false, scroll: false } },
+      smooth: { enabled: false },
       mirror: { getNode: () => ({}) },
       iframe: {},
       mouse: { style: {} },
