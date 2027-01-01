@@ -220,7 +220,7 @@ describe('replayer cursor state', () => {
     });
     live.pause(150);
     await settle();
-    live.addEvent(touch);
+    await live.addEvent(touch);
     await settle();
     seen.push(mouseOf(live).classList.contains('touch-device'));
     expect(seen).toEqual([false, false]);
@@ -1165,7 +1165,7 @@ describe('replayer cursor state', () => {
       );
       vi.stubGlobal('cancelAnimationFrame', () => undefined);
       for (let i = 0; i < 5; i++) {
-        replayer.addEvent(
+        await replayer.addEvent(
           at(200 + i, {
             source: IncrementalSource.Mutation,
             texts: [],
@@ -1195,7 +1195,7 @@ describe('replayer cursor state', () => {
       replayer.pause(500);
       await settle();
       const seen = [m.classList.contains('touch-device')];
-      replayer.addEvent(
+      await replayer.addEvent(
         at(200, {
           source: IncrementalSource.MouseInteraction,
           type: MouseInteractions.ContextMenu,
@@ -1205,7 +1205,7 @@ describe('replayer cursor state', () => {
           pointerType: 1, // pen
         }),
       );
-      replayer.addEvent(move(300, 'p', IncrementalSource.MouseMove, 60));
+      await replayer.addEvent(move(300, 'p', IncrementalSource.MouseMove, 60));
       await settle();
       seen.push(m.classList.contains('touch-device'));
       expect([...seen, m.dataset.cursor]).toEqual([true, false, 'pointer']);

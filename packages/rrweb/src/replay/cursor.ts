@@ -15,12 +15,8 @@ const TWO_WAY: Record<string, string> = {
 
 export type CursorMode = { click: 'contract' | 'ripple' } & (
   | { mode: 'dot' }
-  | { mode: 'state'; resolveAuto: boolean; pack: PackChoice }
+  | { mode: 'state'; resolveAuto: boolean; pack?: CursorPack }
 );
-
-export type PackChoice =
-  | { kind: 'built-in' }
-  | { kind: 'custom'; pack: CursorPack };
 
 export function cursorMode(option: playerConfig['cursor']): CursorMode {
   const click = option?.click === 'ripple' ? 'ripple' : 'contract';
@@ -29,9 +25,7 @@ export function cursorMode(option: playerConfig['cursor']): CursorMode {
         click,
         mode: 'state',
         resolveAuto: option.resolveAuto !== false,
-        pack: option.pack
-          ? { kind: 'custom', pack: option.pack }
-          : { kind: 'built-in' },
+        pack: option.pack,
       }
     : { click, mode: 'dot' };
 }
@@ -123,18 +117,11 @@ export function followTouch(
   };
 }
 
-export type CursorResolution =
-  | { kind: 'resolved'; cursor: string }
-  | { kind: 'auto'; overText: 'text' | 'not-text' | 'unknown' }
-  | { kind: 'auto-detection-disabled' }
-  // a removed target has an empty computed style, or reading it threw
-  | { kind: 'unavailable' };
-
 export function resolveCursor(
   target: Element,
   at: Position,
   resolveAuto: boolean,
-): CursorResolution {
+): string {
   try {
     const doc = target.ownerDocument;
     const cursor = doc
@@ -142,65 +129,46 @@ export function resolveCursor(
       .cursor.split(',')
       .pop()!
       .trim();
-    if (!cursor) return { kind: 'unavailable' };
-    if (cursor !== 'auto') return { kind: 'resolved', cursor };
-    if (!resolveAuto) return { kind: 'auto-detection-disabled' };
-    return {
-      kind: 'auto',
-      // text under an unknown point cannot be looked up
-      overText:
-        at.kind === 'known' ? overText(doc, target, at.x, at.y) : 'unknown',
-    };
+    if (cursor && cursor !== 'auto') return cursor;
+    // text under an unknown point cannot be looked up
+    return cursor &&
+      resolveAuto &&
+      at.kind === 'known' &&
+      overText(doc, target, at.x, at.y)
+      ? 'text'
+      : 'default';
   } catch {
-    return { kind: 'unavailable' };
+    return 'default';
   }
 }
 
-export function cursorKeyword(r: CursorResolution, pressed: boolean) {
-  const cursor =
-    r.kind === 'resolved'
-      ? r.cursor
-      : r.kind === 'auto' && r.overText === 'text'
-      ? 'text'
-      : 'default';
-  return pressed && cursor === 'grab' ? 'grabbing' : cursor;
-}
-
-function overText(
-  doc: Document,
-  el: Element,
-  x: number,
-  y: number,
-): 'text' | 'not-text' | 'unknown' {
+function overText(doc: Document, el: Element, x: number, y: number): boolean {
   if (
     el.tagName === 'TEXTAREA' ||
     (el.tagName === 'INPUT' &&
       TEXT_INPUT.test((el as HTMLInputElement).type)) ||
     (el as HTMLElement).isContentEditable
   )
-    return 'text';
+    return true;
   // caretPositionFromPoint is missing from TypeScript's DOM lib before 5.5
   const d = doc as Document & {
     caretPositionFromPoint?(x: number, y: number): { offsetNode: Node } | null;
   };
-  if (!d.caretPositionFromPoint && !doc.caretRangeFromPoint) return 'unknown';
   const node = d.caretPositionFromPoint
     ? d.caretPositionFromPoint(x, y)?.offsetNode
-    : doc.caretRangeFromPoint(x, y)?.startContainer;
+    : doc.caretRangeFromPoint?.(x, y)?.startContainer;
   if (
     node?.nodeType !== Node.TEXT_NODE ||
     !node.textContent?.trim() ||
     node.parentElement?.closest('a,button,select,input,textarea')
   )
-    return 'not-text';
+    return false;
   // caret APIs snap to the nearest text, so check the point is on it
   const range = doc.createRange();
   range.selectNodeContents(node);
   return Array.from(range.getClientRects()).some(
     (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom,
-  )
-    ? 'text'
-    : 'not-text';
+  );
 }
 
 export type Presentation =
@@ -236,15 +204,12 @@ function image(key: string): Presentation {
   };
 }
 
-const defaultArrow = (pointerType: CursorState['pointerType']) =>
-  image(pointerType === 'pen' ? 'pen-tip' : 'default');
-
 export function presentationOf(
   state: CursorState,
-  choice: PackChoice,
+  pack?: CursorPack,
 ): Presentation {
-  if (choice.kind === 'built-in') return defaultPresentation(state);
-  const result = choice.pack.resolve(state);
+  if (!pack) return defaultPresentation(state);
+  const result = pack.resolve(state);
   // copied, so a pack that reuses its hotspot array cannot change what was drawn
   return result
     ? {
@@ -252,5 +217,5 @@ export function presentationOf(
         url: result.url,
         hotspot: [result.hotspot[0], result.hotspot[1]],
       }
-    : defaultArrow(state.pointerType);
+    : defaultPresentation({ ...state, cursor: 'default' });
 }

@@ -30,7 +30,6 @@ import type {
 import * as mittProxy from 'mitt';
 import { Timer, addDelay } from './timer';
 import {
-  cursorKeyword,
   cursorMode,
   followTouch,
   initialPointer,
@@ -2654,9 +2653,14 @@ export class Replayer {
         : null;
     const cursor =
       sample.kind === 'sampled' && target
-        ? cursorKeyword(resolveCursor(target, sample.at, resolveAuto), pressed)
+        ? resolveCursor(target, sample.at, resolveAuto)
         : 'default';
-    return { cursor, pointerType, pressed, target };
+    return {
+      cursor: pressed && cursor === 'grab' ? 'grabbing' : cursor,
+      pointerType,
+      pressed,
+      target,
+    };
   }
 
   private updateCursor() {
