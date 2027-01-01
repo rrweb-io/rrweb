@@ -28,6 +28,7 @@ import type {
   Mirror as RRDOMMirror,
 } from 'rrdom';
 import * as mittProxy from 'mitt';
+import { SmoothScroll } from './smooth-scroll';
 import { Timer, addDelay } from './timer';
 import {
   createPlayerService,
@@ -156,6 +157,7 @@ export class Replayer {
 
   // Used to track video & audio elements, and keep them in sync with general playback.
   private mediaManager: MediaManager;
+  private smoothScroll: SmoothScroll;
 
   private firstFullSnapshot: eventWithTime | true | null = null;
 
@@ -205,6 +207,7 @@ export class Replayer {
       blockClass: 'rr-block',
       liveMode: false,
       insertStyleRules: [],
+      smoothScroll: false,
       triggerFocus: true,
       UNSAFE_replayCanvas: false,
       pauseAnimation: true,
@@ -397,6 +400,7 @@ export class Replayer {
       emitter: this.emitter,
       getCurrentTime: this.getCurrentTime.bind(this),
     });
+    this.smoothScroll = new SmoothScroll(this);
 
     for (const event of initialEvents) {
       this.registerEvent(event);
@@ -2027,25 +2031,31 @@ export class Replayer {
       return this.debugNodeNotFound(d, d.id);
     }
     const sn = this.mirror.getMeta(target);
+    // smoothScroll moves between positions itself, so it jumps to each one
+    const behavior = this.smoothScroll.drives(target)
+      ? 'instant'
+      : isSync
+      ? 'auto'
+      : 'smooth';
     if (target === this.iframe.contentDocument) {
       this.iframe.contentWindow?.scrollTo({
         top: d.y,
         left: d.x,
-        behavior: isSync ? 'auto' : 'smooth',
+        behavior,
       });
     } else if (sn?.type === NodeType.Document) {
       // nest iframe content document
       (target as Document).defaultView?.scrollTo({
         top: d.y,
         left: d.x,
-        behavior: isSync ? 'auto' : 'smooth',
+        behavior,
       });
     } else {
       try {
         (target as Element).scrollTo({
           top: d.y,
           left: d.x,
-          behavior: isSync ? 'auto' : 'smooth',
+          behavior,
         });
       } catch (error) {
         /**

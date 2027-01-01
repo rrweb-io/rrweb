@@ -186,6 +186,11 @@ export type playerConfig = {
   blockClass: string;
   liveMode: boolean;
   insertStyleRules: string[];
+  /**
+   * Moves the page between nearby recorded scrolls on every frame, and restores
+   * scroll positions that the page lost while its resources loaded.
+   */
+  smoothScroll?: boolean;
   triggerFocus: boolean;
   UNSAFE_replayCanvas: boolean;
   pauseAnimation?: boolean;
