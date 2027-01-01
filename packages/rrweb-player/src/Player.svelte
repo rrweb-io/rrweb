@@ -18,14 +18,14 @@
   import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
 
   import type { PlayerFeatures, JumpEvent } from './features';
-  import { jumpSeconds, jumpSettings } from './features';
+  import { jumpSettings } from './features';
   export let features: PlayerFeatures = {};
   const jumpListeners = new Set<(event: JumpEvent) => unknown>();
   export const jump: RRwebPlayerExpose['jump'] = (direction) => {
     controller?.jump(
       direction === 'forward' ? 1 : -1,
       'api',
-      jumpSeconds(features?.jump),
+      jumpSettings(features?.jump).seconds,
     );
   };
 
@@ -45,7 +45,7 @@
     if (tracksPlayback) playback = playbackOf(replayer);
   };
   $: if (tracksPlayback && replayer) syncPlayback();
-  $: paused = playback === 'paused' || playback === 'stalled-paused';
+  $: paused = playback === 'paused';
   function playFromOverlay(event: MouseEvent) {
     controller.toggle();
     if (showController) controller.focusPlayControl();
