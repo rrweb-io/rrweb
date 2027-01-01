@@ -483,6 +483,8 @@ replayer.on(EVENT_NAME, (payload) => {
 | ui-update-player-state | 当前回放状态   | { payload } |
 | ui-update-progress     | 当前回放百分比 | { payload } |
 
+播放过程中，`ui-update-current-time` 和 `ui-update-progress` 每秒大约触发 30 次。如果需要在每一帧获取精确时间，请使用 `player.getReplayer().getCurrentTime()`。
+
 ## REPL 工具
 
 在不安装 rrweb 的情况下，也可以通过使用 REPL 工具试用 rrweb 录制 web 应用。
