@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { JSDOM } from 'jsdom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import snapshot, {
   _isBlockedElement,
@@ -12,7 +12,10 @@ import snapshot, {
 import { elementNode, serializedNodeWithId } from '../src/types';
 import { Mirror, absolutifyURLs } from '../src/utils';
 
-const serializeNode = (node: Node): serializedNodeWithId | null => {
+const serializeNode = (
+  node: Node,
+  options?: Partial<Parameters<typeof serializeNodeWithId>[1]>,
+): serializedNodeWithId | null => {
   return serializeNodeWithId(node, {
     doc: document,
     mirror: new Mirror(),
@@ -25,6 +28,7 @@ const serializeNode = (node: Node): serializedNodeWithId | null => {
     maskTextFn: undefined,
     maskInputFn: undefined,
     slimDOMOptions: {},
+    ...options,
   });
 };
 
@@ -53,6 +57,51 @@ describe('absolute url to stylesheet', () => {
     expect(absolutifyURLs('url("../a.jpg#c/d")', href + '#e/f')).toEqual(
       `url("http://localhost/a.jpg#c/d")`,
     );
+  });
+
+  it('can handle brackets in filename', () => {
+    expect(absolutifyURLs('url( "aa().css" )', href)).toEqual(
+      `url("http://localhost/css/aa().css")`,
+    );
+  });
+
+  it.each(['"', "'", ''])(
+    'ignores surrounding CSS whitespace with quote %j',
+    (quote) => {
+      const padding = ' \t\n\r\f';
+      const url = `url(${padding}${quote}a.jpg${quote}${padding})`;
+      expect(absolutifyURLs(url, href)).toEqual(
+        `url(${quote}http://localhost/css/a.jpg${quote})`,
+      );
+    },
+  );
+
+  it('preserves whitespace inside quotes and non-breaking spaces in paths', () => {
+    expect(absolutifyURLs('url(" a.jpg ")', href)).toEqual(
+      'url("http://localhost/css/ a.jpg ")',
+    );
+    expect(absolutifyURLs('url(\u00a0a.jpg\u00a0)', href)).toEqual(
+      'url(http://localhost/css/\u00a0a.jpg\u00a0)',
+    );
+    expect(absolutifyURLs('url(\u00a0"a.jpg")', href)).toEqual(
+      'url(\u00a0"a.jpg")',
+    );
+  });
+
+  it.each([
+    ['url(  "../a.jpg"  )', 'url("http://localhost/a.jpg")'],
+    ["url(\n  '/a.jpg'\n)", "url('http://localhost/a.jpg')"],
+    ['url( ./a.jpg )', 'url(http://localhost/css/a.jpg)'],
+    ["url( 'http://example.com/a.jpg' )", "url('http://example.com/a.jpg')"],
+    ["url( '' )", "url( '' )"],
+    ['url( )', 'url( )'],
+  ])('handles whitespace in %j', (input, expected) => {
+    expect(absolutifyURLs(input, href)).toBe(expected);
+  });
+
+  it('leaves an unterminated url with long padding unchanged', () => {
+    const input = 'url(' + ' '.repeat(5000);
+    expect(absolutifyURLs(input, href)).toBe(input);
   });
 
   it('leaves fragment-only references alone', () => {
@@ -185,6 +234,130 @@ describe('isBlockedElement()', () => {
   });
 });
 
+describe('inline images', () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const createImage = (loaded: boolean) => {
+    const doc = document.implementation.createHTMLDocument();
+    const image = doc.createElement('img');
+    image.src = 'https://example.com/image.png';
+    const setLoaded = (complete: boolean) =>
+      Object.defineProperties(image, {
+        complete: { configurable: true, value: complete },
+        naturalWidth: { configurable: true, value: complete ? 16 : 0 },
+        naturalHeight: { configurable: true, value: complete ? 9 : 0 },
+      });
+    setLoaded(loaded);
+    doc.body.append(image);
+
+    const drawImage = vi.fn();
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    const toDataURL = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+      .mockReturnValue('data:image/png;base64,image');
+
+    return {
+      image,
+      setLoaded,
+      drawImage,
+      getContext,
+      toDataURL,
+      createElement: vi.spyOn(doc, 'createElement'),
+      addEventListener: vi.spyOn(image, 'addEventListener'),
+    };
+  };
+
+  const serializeImage = async (
+    image: HTMLImageElement,
+    blockSelector: string | null = null,
+  ) => {
+    const { default: snapshot } = await import('../src/snapshot');
+    const mirror = new Mirror();
+    snapshot(image.ownerDocument, {
+      mirror,
+      inlineImages: true,
+      blockSelector,
+    });
+    return mirror.getMeta(image) as elementNode;
+  };
+
+  it.each([
+    { blocking: 'blockClass', loaded: true },
+    { blocking: 'blockClass', loaded: false },
+    { blocking: 'blockSelector', loaded: true },
+    { blocking: 'blockSelector', loaded: false },
+  ])(
+    'does not inline an image blocked by $blocking (loaded: $loaded)',
+    async ({ blocking, loaded }) => {
+      const {
+        image,
+        setLoaded,
+        createElement,
+        getContext,
+        drawImage,
+        toDataURL,
+        addEventListener,
+      } = createImage(loaded);
+      if (blocking === 'blockClass') image.className = 'rr-block';
+      else image.setAttribute('data-rr-block', '');
+
+      const serializedImage = await serializeImage(
+        image,
+        blocking === 'blockSelector' ? '[data-rr-block]' : null,
+      );
+      setLoaded(true);
+      image.dispatchEvent(new Event('load'));
+
+      expect(serializedImage.attributes).toEqual({
+        class: blocking === 'blockClass' ? 'rr-block' : undefined,
+        rr_width: '0px',
+        rr_height: '0px',
+      });
+      expect(createElement).not.toHaveBeenCalledWith('canvas');
+      expect(getContext).not.toHaveBeenCalled();
+      expect(drawImage).not.toHaveBeenCalled();
+      expect(toDataURL).not.toHaveBeenCalled();
+      expect(addEventListener).not.toHaveBeenCalledWith(
+        'load',
+        expect.any(Function),
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'inlines an unblocked image (loaded: %s)',
+    async (loaded) => {
+      const { image, setLoaded, drawImage, toDataURL, addEventListener } =
+        createImage(loaded);
+      const serializedImage = await serializeImage(image);
+      if (!loaded) {
+        expect(drawImage).not.toHaveBeenCalled();
+        expect(addEventListener).toHaveBeenCalledWith(
+          'load',
+          expect.any(Function),
+        );
+        setLoaded(true);
+        image.dispatchEvent(new Event('load'));
+      }
+
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      expect(drawImage).toHaveBeenCalledWith(image, 0, 0);
+      expect(toDataURL).toHaveBeenCalledTimes(1);
+      expect(serializedImage.attributes.rr_dataURL).toBe(
+        'data:image/png;base64,image',
+      );
+    },
+  );
+});
+
 describe('ignoreAttribute()', () => {
   it('ignores autoplay on lowercase media tag names', () => {
     expect(ignoreAttribute('video', 'autoplay', '')).toEqual(true);
@@ -199,6 +372,21 @@ describe('ignoreAttribute()', () => {
   it('does not ignore other attributes or other elements', () => {
     expect(ignoreAttribute('video', 'src', '')).toEqual(false);
     expect(ignoreAttribute('div', 'autoplay', '')).toEqual(false);
+  });
+});
+
+describe('style attributes', () => {
+  it('absolutifies urls with whitespace inside url()', () => {
+    const el = document.createElement('div');
+    el.setAttribute('style', "background-image: url( 'img/a.png' );");
+    expect(serializeNode(el)).toMatchObject({
+      attributes: {
+        style: `background-image: url('${new URL(
+          'img/a.png',
+          document.baseURI,
+        )}');`,
+      },
+    });
   });
 });
 
@@ -300,5 +488,34 @@ describe('jsdom snapshot', () => {
     expect(sn).toMatchObject({
       type: 0,
     });
+  });
+});
+
+describe('iframe srcdoc', () => {
+  it('is kept when the content of the iframe is not recorded', () => {
+    const iframe = document.createElement('iframe');
+    iframe.srcdoc = 'content';
+    const kept = { attributes: { srcdoc: 'content' } };
+    // it has no document
+    expect(serializeNode(iframe, { onIframeLoad: vi.fn() })).toMatchObject(
+      kept,
+    );
+    // it has one, but nobody asked for it
+    document.body.append(iframe);
+    expect(serializeNode(iframe)).toMatchObject(kept);
+    iframe.remove();
+  });
+
+  it('does not affect the src of other iframes', () => {
+    const iframe = document.createElement('iframe');
+    iframe.src = 'about:blank';
+    document.body.append(iframe);
+    expect(
+      serializeNode(iframe, {
+        onIframeLoad: vi.fn(),
+        keepIframeSrcFn: () => true,
+      }),
+    ).toMatchObject({ attributes: { src: 'about:blank' } });
+    iframe.remove();
   });
 });
