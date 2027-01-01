@@ -1,3 +1,5 @@
+import { cliUserAgent } from '../cli-version.js';
+import type { OAuthProtocolClient } from '../auth/index.js';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -233,5 +235,44 @@ describe('rrweb trusted CLI OAuth configuration', () => {
       ).rejects.toThrow('CLI runtime configuration is invalid.');
       expect(factoryCalls).toBe(0);
     }
+  });
+
+  it('identifies the CLI version to the OAuth issuer and the grant API', async () => {
+    const userAgents: Array<string | undefined> = [];
+    const unusedOAuthCall = async (): Promise<never> => {
+      throw new Error('must not reach the OAuth issuer');
+    };
+    await createRrwebCliRuntimeInternal(
+      {
+        configuration: createTrustedCliOAuthConfig({
+          issuer: 'https://issuer.example',
+          clientId: 'client',
+          allowedApiOrigins: ['https://api.rrweb.com'],
+        }),
+        storeSelection: { secureFile: '/tmp/rrweb-oauth.json' },
+        stateDirectory: '/tmp/rrweb-auth',
+      },
+      {
+        createOAuthProtocolClient: async (input) => {
+          userAgents.push(input.userAgent);
+          return Object.freeze({
+            configuration: Object.freeze({
+              issuer: input.issuer.origin,
+              clientId: input.clientId,
+            }),
+            createAuthorizationAttempt: unusedOAuthCall,
+            disposeAuthorizationAttempt: () => undefined,
+            exchangeAuthorizationCode: unusedOAuthCall,
+            refresh: unusedOAuthCall,
+            fetchUserInfo: unusedOAuthCall,
+          } satisfies OAuthProtocolClient);
+        },
+        createGrantApi: (input) => {
+          userAgents.push(input.userAgent);
+          return { revokeCurrent: async () => 'revoked' };
+        },
+      },
+    );
+    expect(userAgents).toEqual([cliUserAgent, cliUserAgent]);
   });
 });

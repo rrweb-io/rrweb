@@ -1,3 +1,4 @@
+import { cliUserAgent } from '../cli-version.js';
 import { lstat, readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { resolveRrwebCredential } from './credentials.js';
@@ -1059,6 +1060,7 @@ describe('revokeReplayArtifact', () => {
       url: string;
       method: string;
       auth: string | null;
+      userAgent: string | null;
     }> = [];
     await revokeReplayArtifact({
       artifact: {
@@ -1074,6 +1076,7 @@ describe('revokeReplayArtifact', () => {
           url: req.url,
           method: req.method,
           auth: req.headers.get('authorization'),
+          userAgent: req.headers.get('user-agent'),
         });
         return new Response(null, { status: 204 });
       },
@@ -1084,13 +1087,14 @@ describe('revokeReplayArtifact', () => {
         url: `https://api.rrweb.com/shares/${shortToken}`,
         method: 'DELETE',
         auth: `Bearer ${authorization.bearerToken}`,
+        userAgent: cliUserAgent,
       },
     ]);
   });
 
   it('confirms a missing short share on its own host without credentials', async () => {
     const shortToken = '7kP9xM2vQ4nR8wL1tB5cHj';
-    const requested: Array<[string, string, string | null]> = [];
+    const requested: Array<[string, string, string | null, string | null]> = [];
     await revokeReplayArtifact({
       artifact: { ...artifact, url: `https://s.rrweb.com/${shortToken}` },
       apiBaseUrl: 'https://api.rrweb.com',
@@ -1102,6 +1106,7 @@ describe('revokeReplayArtifact', () => {
           request.method,
           request.url,
           request.headers.get('authorization'),
+          request.headers.get('user-agent'),
         ]);
         return new Response(null, { status: 404 });
       },
@@ -1112,8 +1117,9 @@ describe('revokeReplayArtifact', () => {
         'DELETE',
         `https://api.rrweb.com/shares/${shortToken}`,
         `Bearer ${authorization.bearerToken}`,
+        cliUserAgent,
       ],
-      ['GET', `https://s.rrweb.com/${shortToken}`, null],
+      ['GET', `https://s.rrweb.com/${shortToken}`, null, cliUserAgent],
     ]);
   });
 });

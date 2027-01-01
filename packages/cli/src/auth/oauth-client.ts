@@ -96,6 +96,7 @@ export type CreateOAuthProtocolClientInput = {
   readonly clientId: string;
   readonly operationTimeoutMs: number;
   readonly redactor: SecretRedactor;
+  readonly userAgent?: string;
   readonly now?: () => number;
   /** Permits only a 127.0.0.1/[::1] HTTP issuer for deterministic tests. */
   readonly testOnlyAllowInsecureHttp?: true;
@@ -372,6 +373,7 @@ const createGuardedFetch =
     issuer: URL;
     clientId: string;
     operationTimeoutMs: number;
+    userAgent: string | undefined;
     onTransportFailure: () => void;
   }): OAuthCustomFetch =>
   async (resource, init) => {
@@ -402,7 +404,13 @@ const createGuardedFetch =
     try {
       const response = await fetch(resource, {
         ...init,
-        headers: { ...init.headers, connection: 'close' },
+        headers: {
+          ...init.headers,
+          connection: 'close',
+          ...(input.userAgent === undefined
+            ? {}
+            : { 'user-agent': input.userAgent }),
+        },
         redirect: 'manual',
         signal,
       } as RequestInit);
@@ -535,12 +543,14 @@ export const createOAuthProtocolClient = async (
   let clientId: string;
   let operationTimeoutMs: number;
   let redactor: SecretRedactor;
+  let userAgent: string | undefined;
   let now: () => number;
   try {
     issuer = validateIssuer(input);
     clientId = input.clientId;
     operationTimeoutMs = input.operationTimeoutMs;
     redactor = input.redactor;
+    userAgent = input.userAgent;
     now = input.now ?? Date.now;
     if (
       typeof clientId !== 'string' ||
@@ -563,6 +573,7 @@ export const createOAuthProtocolClient = async (
     issuer,
     clientId,
     operationTimeoutMs,
+    userAgent,
     onTransportFailure: () => {
       discoveryTransportFailed = true;
     },

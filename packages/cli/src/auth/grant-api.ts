@@ -10,6 +10,7 @@ export interface GrantApi {
 export type CreateGrantApiInput = Readonly<{
   readonly fetch: typeof globalThis.fetch;
   readonly operationTimeoutMs: number;
+  readonly userAgent?: string;
 }>;
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -50,12 +51,16 @@ async function discardResponse(response: Response): Promise<void> {
 export function createGrantApi(input: CreateGrantApiInput): GrantApi {
   let fetchImplementation: typeof globalThis.fetch;
   let operationTimeoutMs: number;
+  let userAgent: string | undefined;
   try {
     fetchImplementation = ownDataValue(
       input,
       'fetch',
     ) as typeof globalThis.fetch;
     operationTimeoutMs = ownDataValue(input, 'operationTimeoutMs') as number;
+    userAgent = Object.hasOwn(input, 'userAgent')
+      ? (ownDataValue(input, 'userAgent') as string | undefined)
+      : undefined;
     if (
       typeof fetchImplementation !== 'function' ||
       !Number.isSafeInteger(operationTimeoutMs) ||
@@ -102,7 +107,10 @@ export function createGrantApi(input: CreateGrantApiInput): GrantApi {
         const request = Promise.resolve().then(() =>
           fetchImplementation(`${apiOrigin}/oauth/grants/current`, {
             method: 'DELETE',
-            headers: { Authorization: `Bearer ${accessToken}` },
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              ...(userAgent === undefined ? {} : { 'User-Agent': userAgent }),
+            },
             redirect: 'manual',
             signal: controller.signal,
           }),

@@ -1,4 +1,4 @@
-import { createRequire } from 'node:module';
+import { cliVersion } from '../cli-version.js';
 import { registerReplayVerifyCommand } from './replay-verify.js';
 import { registerReplayShareCommands } from './replay-share.js';
 import { registerReplayPublicKeyCommand } from './replay-public-key.js';
@@ -7,7 +7,6 @@ import {
   type ReplayArtifact,
 } from '../replay/api-contracts.js';
 import { Command } from 'commander';
-import { z } from 'zod';
 
 import { registerAuthLoginCommand } from './auth-login.js';
 import { registerAuthLogoutCommand } from './auth-logout.js';
@@ -17,10 +16,6 @@ import {
 } from './auth-status.js';
 import { registerReplayPublishCommand } from './replay-publish.js';
 import type { BrowserLauncher, CliRuntimeFactory } from './runtime-config.js';
-
-const { version: cliVersion } = z
-  .object({ version: z.string().min(1) })
-  .parse(createRequire(import.meta.url)('@rrweb/cli/package.json'));
 
 export type CreateProgramOptions = Readonly<{
   createRuntime?: CliRuntimeFactory;
