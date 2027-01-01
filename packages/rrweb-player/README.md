@@ -104,10 +104,10 @@ These features are off unless you turn them on, so upgrading changes nothing
 for an existing player.
 
 - `features.jump` adds back and forward buttons that jump by `seconds`
-  (default 10). Its `keyboard` option lets the left and right arrows jump and
-  Space play or pause: `'player'` while focus is in the player, or `'page'`
+  (default 10). Its `keyboard` option lets the left and right arrows jump,
+  comma and period jump half as far, and Space play or pause: `'player'` while focus is in the player, or `'page'`
   from anywhere on the page when this is the only visible player with page
-  shortcuts. Inputs, sliders, dialogs and other players keep their arrow keys,
+  shortcuts. Inputs, sliders, dialogs and other players keep these keys,
   and buttons, links and other controls keep Space. These keys need the
   controller.
 - The `clickToPlay` prop lets a click on the replay play or pause it, with or
@@ -144,15 +144,21 @@ toolbar. It is off unless you turn it on.
 
 - Play or pause, the jump buttons when `features.jump` is set, and the
   current and total time.
-- A speed panel with a slider over the `speedOption` range and a button for
-  each `speedOption` value.
+- A speed panel with a slider over the `speedOption` range and a row for
+  each `speedOption` value. Its button is marked while the speed differs
+  from `speed`.
 - A settings panel with Skip inactive and, when the recording has captions
   or timeline notes, an Annotations switch that shows or hides both together.
   It starts in the state `showCaptions` gives it.
 - Fullscreen.
 
 The panels open on hover and stay open on click. They keep keyboard focus,
-including inside a shadow root, and close with Escape.
+including inside a shadow root, and close with Escape. A panel opens below
+its button when the page leaves too little room above it.
+
+When the player is too narrow for every control, the panels fold into a
+More replay controls menu. Play, the jump buttons, the time and Fullscreen
+stay in the row, and the settings switches move onto the menu.
 
 Four CSS custom properties on the mounting element set the toolbar's colors:
 `--rrweb-player-surface`, `--rrweb-player-text`, `--rrweb-player-accent` and
@@ -164,7 +170,7 @@ with light text therefore gives a fully dark toolbar.
 `--rrweb-player-overlay` sets the background of the toolbar's panels and the
 recording time popup apart from the toolbar itself, and defaults to the
 surface. A translucent color, such as `rgba(255, 255, 255, 0.7)`, shows the
-replay blurred behind them.
+replay behind them.
 
 ```css
 .customer-replay {
@@ -349,6 +355,18 @@ Triggers resize, do this whenever you change width/height
 triggerResize();
 ```
 
+Updates props after the player is created, for example its size. Call `triggerResize()` after changing `width` or `height`
+
+```ts
+$set(props: Partial<Props>): void;
+```
+
+Removes the player from the page. Do this when you remove its container
+
+```ts
+$destroy(): void;
+```
+
 Plays replay
 
 ```ts
@@ -377,6 +395,8 @@ playRange(
     afterHook: undefined | (() => void) = undefined,
   )
 ```
+
+These methods are set on each player instance, so a subclass of `rrwebPlayer` cannot override them. Wrap the player in your own class or function instead.
 
 ## Sponsors
 

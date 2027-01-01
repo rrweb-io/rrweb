@@ -4,6 +4,13 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
+import {
+  assertNeverTwo,
+  assertOnePopup,
+  popupTrigger,
+  shownPopups,
+} from './one-popup.mjs';
+import { assertPopupSpacing } from './popup-spacing.mjs';
 
 const page = (
   props,
@@ -109,6 +116,46 @@ const routes = new Map([
     ),
   ],
   ['/classic', page('', styleOf(dashboard))],
+  ['/narrow', page('features:{toolbar:true,jump:{}},width:260,height:200')],
+  ['/wide', page('features:{toolbar:true,jump:{}}')],
+  [
+    '/download',
+    page(
+      "features:{toolbar:true,download:{links:[{label:'Video (MP4)',href:'https://example.com/a.mp4',description:'1080p'},{label:'Audio',href:'https://example.com/a.mp3'}]}}",
+    ),
+  ],
+  ['/all', page('features:{toolbar:true,jump:{},download:{}}')],
+  [
+    '/captions',
+    page('features:{toolbar:true}').replace(
+      ' { type: 3,',
+      " { type: 8, timestamp: start+2000, data: {type:'caption',text:'Hello'} },\n { type: 3,",
+    ),
+  ],
+  [
+    '/narrow-download',
+    page(
+      "features:{toolbar:true,jump:{},download:{links:[1,2,3].map((n)=>({label:'Video '+n,href:'https://example.com/'+n}))}},width:260,height:200",
+    ),
+  ],
+  [
+    '/quirks',
+    page('features:{toolbar:true},width:320,height:200').replace(
+      '<!doctype html><html><head>',
+      '<html><head><style>html, body { overflow-x: hidden }</style>',
+    ),
+  ],
+  ['/tiny', page('features:{toolbar:true,jump:{}},width:160,height:120')],
+  // The toolbar sits about 100px from the top of the viewport.
+  [
+    '/mid',
+    page('features:{toolbar:true}', 'position:absolute;top:-330px;left:0'),
+  ],
+  // The toolbar sits near the top of the viewport, with no room above it.
+  [
+    '/top',
+    page('features:{toolbar:true}', 'position:absolute;top:-390px;left:0'),
+  ],
 ]);
 const server = createServer(async (request, response) => {
   const file = /^\/([\w.-]+\.js|style\.css)$/.exec(request.url)?.[1];
@@ -130,7 +177,19 @@ try {
     const browser = await engines[name].launch({ headless: true });
     try {
       await themeTokens(browser);
+      await controlOrder(browser);
       await speedPresets(browser);
+      await popupRows(browser);
+      await onePopup(browser);
+      await foldedTabOrder(browser);
+      await touchKeepsNoHover(browser);
+      await overflowMenu(browser);
+      await changedMarks(browser);
+      await changedMarkInForcedColors(browser);
+      await popupPlacement(browser);
+      await fillsWindow(browser);
+      await fillsQuirksWindow(browser);
+      await opensFullscreen(browser);
       console.log(`${name}: passed`);
     } finally {
       await browser.close();
@@ -275,31 +334,1071 @@ async function themeTokens(browser) {
   await tab.close();
 }
 
-// However many presets the host passes, they share one row of equal widths.
+// Speed sits with the playback controls, right after the jumps and before
+// the time.
+async function controlOrder(browser) {
+  const tab = await open(browser, '/wide');
+  const order = await tab.locator('.rr-toolbar').evaluate((toolbar) =>
+    [...toolbar.children]
+      .filter((el) => el.getBoundingClientRect().width > 0)
+      .slice(0, 5)
+      .map((el) =>
+        el.classList.contains('rr-time-pill')
+          ? 'time'
+          : el.getAttribute('aria-label') ??
+            el.querySelector('[aria-label]')?.getAttribute('aria-label'),
+      ),
+  );
+  assert.deepEqual(
+    order.map((label) => label?.replace(/ \d+ seconds?$/, '')),
+    ['Play', 'Back', 'Forward', 'Playback speed', 'time'],
+    JSON.stringify(order),
+  );
+  await tab.close();
+}
+
+// The presets are full-width rows under the slider, in the host's order. The
+// chosen one shows a check, so it does not rely on its tint.
 async function speedPresets(browser) {
   const tab = await open(browser, '/dashboard');
   await tab
     .locator('.rr-toolbar__control[aria-label="Playback speed"]')
     .click();
-  const boxes = await tab
+  const rows = await tab
     .locator('.rr-speed-presets button')
     .evaluateAll((buttons) =>
       buttons.map((button) => {
-        const { top, width } = button.getBoundingClientRect();
-        return { text: button.textContent.trim(), top, width };
+        const check = button.querySelector('.rr-option__check');
+        return {
+          text: button.textContent.trim(),
+          pressed: button.getAttribute('aria-pressed'),
+          checked:
+            check.checkVisibility({ visibilityProperty: true }) &&
+            check.getBoundingClientRect().width > 0,
+        };
       }),
     );
   assert.deepEqual(
-    boxes.map(({ text }) => text.split(/\s/)[0]),
+    rows.map(({ text }) => text.match(/^[\d.]+×/)?.[0]),
     ['0.25×', '1×', '2×', '4×', '8×'],
   );
-  assert.ok(
-    boxes.every(({ top }) => Math.abs(top - boxes[0].top) < 1),
-    `presets wrap: ${JSON.stringify(boxes)}`,
+  assert.deepEqual(
+    rows.map(({ pressed, checked }) => [pressed, checked]),
+    rows.map(({ text }) =>
+      text.startsWith('1×') ? ['true', true] : ['false', false],
+    ),
   );
-  assert.ok(
-    boxes.every(({ width }) => Math.abs(width - boxes[0].width) < 1),
-    `presets differ in width: ${JSON.stringify(boxes)}`,
+  // Choosing another speed moves the check to it.
+  await tab.locator('.rr-speed-presets button[aria-label="2× speed"]').click();
+  assert.deepEqual(
+    await tab
+      .locator('.rr-speed-presets button')
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((button) =>
+            button
+              .querySelector('.rr-option__check')
+              .checkVisibility({ visibilityProperty: true }),
+          )
+          .map((button) => [
+            button.getAttribute('aria-label'),
+            button.getAttribute('aria-pressed'),
+          ]),
+      ),
+    [['2× speed', 'true']],
   );
   await tab.close();
+}
+
+// A toolbar too narrow for its controls folds them into one menu. Play, time
+// and fullscreen stay in the row, the replay switches sit on the menu, and
+// each folded control opens its own panel with a way back.
+async function overflowMenu(browser) {
+  const wide = await open(browser, '/');
+  assert.equal(await wide.locator('button[data-rr-panel="more"]').count(), 0);
+  assert.ok(
+    await wide
+      .locator('.rr-toolbar__control[aria-label="Playback speed"]')
+      .isVisible(),
+  );
+  await wide.close();
+
+  const tab = await open(browser, '/narrow');
+  const more = tab.locator('button[data-rr-panel="more"]');
+  await more.waitFor();
+  assert.ok(await tab.locator('button[data-rr-play]').isVisible());
+  assert.ok(await tab.locator('.rr-time-pill').isVisible());
+  assert.equal(
+    await tab
+      .locator('.rr-toolbar__control[aria-label="Playback speed"]')
+      .isVisible(),
+    false,
+  );
+  const toolbar = await tab.locator('.rr-toolbar').evaluate((row) => ({
+    scroll: row.scrollWidth,
+    client: row.clientWidth,
+  }));
+  assert.ok(
+    toolbar.scroll <= toolbar.client,
+    `still overflows: ${JSON.stringify(toolbar)}`,
+  );
+
+  await more.click();
+  const menu = tab.getByRole('dialog', { name: 'More replay controls' });
+  await menu.waitFor();
+  await menu
+    .getByRole('switch', { name: 'Skip inactive' })
+    .or(menu.getByLabel('Skip inactive'))
+    .first()
+    .waitFor();
+  await menu.getByRole('button', { name: 'Playback speed' }).click();
+  const speed = tab.getByRole('dialog', { name: 'Playback speed' });
+  await speed.waitFor();
+  assert.equal(await menu.count(), 0);
+  await speed.getByRole('button', { name: 'Back to replay controls' }).click();
+  await menu.waitFor();
+  assert.equal(
+    await tab.evaluate(() =>
+      document.activeElement?.getAttribute('data-rr-overflow-panel'),
+    ),
+    'speed',
+  );
+  // Focus leaving the menu's button closes a panel opened from the menu.
+  await menu.getByRole('button', { name: 'Playback speed' }).click();
+  await speed.waitFor();
+  await more.focus();
+  assert.equal(await speed.count(), 1);
+  await tab.keyboard.press('Shift+Tab');
+  await tab.waitForTimeout(50);
+  assert.equal(await speed.count(), 0);
+  await more.click();
+  await menu.waitFor();
+  // Escape from a folded panel returns to the menu's button.
+  await menu.getByRole('button', { name: 'Playback speed' }).click();
+  await speed.waitFor();
+  await tab.keyboard.press('Escape');
+  assert.equal(await speed.count(), 0);
+  assert.equal(
+    await tab.evaluate(() =>
+      document.activeElement?.getAttribute('data-rr-panel'),
+    ),
+    'more',
+  );
+  await tab.close();
+
+  // Too narrow even for the collapsed row, the toolbar still scrolls.
+  const tiny = await open(browser, '/tiny');
+  await tiny.locator('button[data-rr-panel="more"]').waitFor();
+  const row = await tiny.locator('.rr-toolbar').evaluate((element) => ({
+    overflowX: getComputedStyle(element).overflowX,
+    scroll: element.scrollWidth,
+    client: element.clientWidth,
+  }));
+  assert.ok(
+    row.scroll <= row.client || row.overflowX === 'auto',
+    JSON.stringify(row),
+  );
+  assert.equal(row.overflowX, 'auto', JSON.stringify(row));
+  await tiny.close();
+}
+
+// A panel opens above its button, or below it when the viewport leaves too
+// little room above, and never taller than the room it opens into.
+async function popupPlacement(browser) {
+  for (const [path, side] of [
+    ['/', 'above'],
+    ['/top', 'below'],
+  ]) {
+    const tab = await open(browser, path);
+    const trigger = tab.locator(
+      '.rr-toolbar__control[aria-label="Playback speed"]',
+    );
+    await trigger.click();
+    const panel = tab.getByRole('dialog', { name: 'Playback speed' });
+    await panel.waitFor();
+    const button = await trigger.boundingBox();
+    const box = await panel.boundingBox();
+    if (side === 'above')
+      assert.ok(
+        box.y + box.height <= button.y,
+        `${path}: ${JSON.stringify({ box, button })}`,
+      );
+    else
+      assert.ok(
+        box.y >= button.y + button.height,
+        `${path}: ${JSON.stringify({ box, button })}`,
+      );
+    assert.ok(
+      box.y >= 0 && box.y + box.height <= 700,
+      `${path} leaves the viewport: ${JSON.stringify(box)}`,
+    );
+    await tab.close();
+  }
+  // The recording-start popup flips the same way, and needs its whole
+  // height above before it opens there.
+  for (const path of ['/top', '/mid']) {
+    const tab = await open(browser, path);
+    const time = tab.locator('.rr-time-pill');
+    await time.focus();
+    const tooltip = tab.getByRole('tooltip');
+    await tooltip.waitFor();
+    const pill = await time.boundingBox();
+    const box = await tooltip.boundingBox();
+    assert.ok(
+      box.y >= 0 && box.y + box.height <= 700,
+      `${path} start popup leaves the viewport: ${JSON.stringify({
+        box,
+        pill,
+      })}`,
+    );
+    if (path === '/top')
+      assert.ok(
+        box.y >= pill.y + pill.height,
+        `start popup: ${JSON.stringify({ box, pill })}`,
+      );
+    await tab.close();
+  }
+  // In a short viewport the panel shrinks to the room below and scrolls.
+  const tab = await open(browser, '/top');
+  await tab.setViewportSize({ width: 1000, height: 160 });
+  await tab
+    .locator('.rr-toolbar__control[aria-label="Playback speed"]')
+    .click();
+  const panel = tab.getByRole('dialog', { name: 'Playback speed' });
+  await panel.waitFor();
+  const fit = await panel.evaluate((element) => ({
+    bottom: element.getBoundingClientRect().bottom,
+    scrolls: element.scrollHeight > element.clientHeight,
+  }));
+  assert.ok(
+    fit.bottom <= 160 && fit.scrolls,
+    `short viewport: ${JSON.stringify(fit)}`,
+  );
+  await tab.close();
+}
+
+async function phone(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 700 },
+    hasTouch: true,
+  });
+  await context.addInitScript(() => {
+    for (const name of [
+      'requestFullscreen',
+      'webkitRequestFullscreen',
+      'webkitRequestFullScreen',
+      'mozRequestFullScreen',
+    ])
+      delete Element.prototype[name];
+  });
+  return context;
+}
+
+// A page without a doctype can scroll while none of its elements says so.
+async function fillsQuirksWindow(browser) {
+  const context = await phone(browser);
+  const tab = await open(context, '/quirks');
+  await tab.evaluate(() => {
+    document.querySelector('#player').style.marginTop = '900px';
+    document.body.style.width = '800px';
+    scrollTo(100, 99999);
+  });
+  const position = () => tab.evaluate(() => [scrollX, scrollY]);
+  const before = await position();
+  assert.ok(before[0] && before[1], 'the quirks page does not scroll');
+  await tab.getByRole('button', { name: 'Fullscreen', exact: true }).tap();
+  const leave = tab.getByRole('button', { name: 'Exit fullscreen' });
+  await leave.waitFor();
+  // Turning the phone, or an older iPhone, can move the page.
+  await tab.evaluate(() => scrollTo(0, 0));
+  await leave.tap();
+  await leave.waitFor({ state: 'detached' });
+  const settle = () =>
+    tab.evaluate(async () => {
+      for (let frame = 0; frame < 3; frame += 1)
+        await new Promise(requestAnimationFrame);
+    });
+  await settle();
+  assert.deepEqual(await position(), before, 'the quirks page');
+
+  // Also when it was at the top.
+  await tab.evaluate(() => {
+    scrollTo(0, 0);
+    window.player.toggleFullscreen();
+    scrollTo(50, 100);
+    window.player.toggleFullscreen();
+  });
+  await settle();
+  assert.deepEqual(await position(), [0, 0], 'the top of the page');
+
+  // A popup that opened below its button follows the player to the top layer,
+  // also when the player already had the size of the window.
+  await tab.evaluate(async () => {
+    window.player.$set({ width: 390, height: 620 });
+    document.body.style.margin = '0';
+    for (let frame = 0; frame < 3; frame += 1)
+      await new Promise(requestAnimationFrame);
+    const { bottom } = document
+      .querySelector('.rr-player')
+      .getBoundingClientRect();
+    document.body.style.paddingBottom = '900px';
+    scrollTo(0, scrollY + bottom - 90);
+  });
+  await tab.locator('button[data-rr-panel="settings"]').click();
+  const panel = tab.locator('.rr-control-panel');
+  const button = tab.locator('button[data-rr-panel="settings"]');
+  assert.ok(
+    (await panel.boundingBox()).y > (await button.boundingBox()).y,
+    'the Settings popup does not open below',
+  );
+  await tab.evaluate(() => window.player.toggleFullscreen());
+  await settle();
+  const moved = await panel.boundingBox();
+  assert.ok(
+    moved.y >= 0 && moved.y + moved.height <= (await button.boundingBox()).y,
+    'the Settings popup stays behind',
+  );
+  await context.close();
+}
+
+// A browser with fullscreen uses it.
+async function opensFullscreen(browser) {
+  const tab = await open(browser, '/');
+  assert.deepEqual(
+    await tab.evaluate(() => {
+      let requested;
+      for (const name of [
+        'webkitRequestFullscreen',
+        'webkitRequestFullScreen',
+        'mozRequestFullScreen',
+      ])
+        delete Element.prototype[name];
+      Element.prototype.requestFullscreen = function () {
+        requested = this;
+        return Promise.resolve();
+      };
+      window.player.toggleFullscreen();
+      const root = document.querySelector('.rr-player');
+      return [requested === root, root.hasAttribute('popover')];
+    }),
+    [true, false],
+  );
+  await tab.close();
+}
+
+// iPhones cannot make the player fullscreen, so it fills the window instead,
+// above a page that clips, moves and covers the element holding it.
+async function fillsWindow(browser) {
+  const context = await phone(browser);
+  const tab = await open(context, '/');
+  // At the end of the page, which gets shorter without the player in it.
+  await tab.evaluate(() => {
+    window.player.$set({ width: 320, height: 200 });
+    document.querySelector('#player').style.cssText =
+      'display:flow-root;margin-top:900px;overflow:hidden;width:330px;transform:translate(10px,10px)';
+    const header = document.body.appendChild(document.createElement('header'));
+    header.style.cssText =
+      'position:fixed;inset:0 0 auto;height:60px;z-index:99999';
+  });
+  const layout = () =>
+    tab.evaluate(async () => {
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      );
+      const box = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return [x, y, width, height].map(Math.round);
+      };
+      return {
+        player: box('.rr-player'),
+        viewport: box('.rr-player__viewport'),
+        frame: box('.rr-player__frame'),
+        controller: box('.rr-controller'),
+        replay: box('.replayer-wrapper')[2],
+        players: document.querySelectorAll('.rr-player').length,
+        page: getComputedStyle(document.documentElement).overflowY,
+        pageStyle: document.documentElement.getAttribute('style'),
+        scroll: [scrollY, document.documentElement.scrollHeight],
+      };
+    });
+  // The page's own styles stay as they are.
+  await tab.evaluate(() => {
+    document.documentElement.style.overflowX = 'clip';
+    scrollTo(0, 99999);
+  });
+  const embedded = await layout();
+  assert.ok(embedded.scroll[0] > 0, 'the page does not scroll');
+  const filled = async (width, height) => {
+    const now = await layout();
+    assert.deepEqual(now.player, [0, 0, width, height], 'player');
+    const middle = await tab.evaluate(() =>
+      ['.rr-player__viewport', '.replayer-wrapper'].map((selector) => {
+        const { x, y, width, height } = document
+          .querySelector(selector)
+          .getBoundingClientRect();
+        return [Math.round(x + width / 2), Math.round(y + height / 2)];
+      }),
+    );
+    assert.deepEqual(middle[1], middle[0], 'the replay is off centre');
+    assert.equal(
+      await tab.evaluate(
+        () =>
+          getComputedStyle(document.querySelector('.rr-player'), '::backdrop')
+            .backgroundColor,
+      ),
+      'rgb(0, 0, 0)',
+      'the page shows through',
+    );
+    assert.deepEqual(now.viewport.slice(0, 3), [0, 0, width], 'replay');
+    assert.deepEqual(now.frame, now.viewport, 'the replay is cropped');
+    assert.equal(now.controller[1], now.viewport[3], 'controls');
+    assert.equal(now.viewport[3] + now.controller[3], height, 'heights');
+    assert.equal(
+      now.replay,
+      Math.round(Math.min(width / 800, now.viewport[3] / 400) * 800),
+      'replay scale',
+    );
+    assert.equal(now.page, 'hidden', 'the page scrolls behind the player');
+    assert.ok(
+      await tab.evaluate(() =>
+        [
+          [5, 5],
+          [innerWidth - 5, 5],
+          [5, innerHeight - 5],
+          [innerWidth - 5, innerHeight - 5],
+        ].every(([x, y]) =>
+          document.elementFromPoint(x, y)?.closest('.rr-player'),
+        ),
+      ),
+      'the page shows over the player',
+    );
+  };
+  const enter = async () => {
+    await tab.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await filled(390, 700);
+  };
+  const leave = () =>
+    tab.getByRole('button', { name: 'Exit fullscreen' }).click();
+
+  // The replay's own page survives going there and back.
+  const replayed = () =>
+    tab.evaluate(
+      () =>
+        document.querySelector('.rr-player iframe').contentDocument.sameReplay,
+    );
+  await tab.evaluate(() => {
+    document.querySelector(
+      '.rr-player iframe',
+    ).contentDocument.sameReplay = true;
+  });
+  await enter();
+  assert.equal(await replayed(), true, 'filling lost the replay');
+  // An automatic popover would close the ones the page has open.
+  assert.equal(
+    await tab.evaluate(() => document.querySelector('.rr-player').popover),
+    'manual',
+  );
+  await leave();
+  await layout();
+  assert.equal(await replayed(), true, 'leaving lost the replay');
+
+  // Also a player that is wider than the window.
+  await tab.evaluate(() => {
+    window.player.$set({ width: 1024, height: 576 });
+    window.player.toggleFullscreen();
+  });
+  await filled(390, 700);
+  await leave();
+  assert.deepEqual((await layout()).viewport.slice(2), [1024, 576]);
+  await tab.evaluate(() => {
+    window.player.$set({ width: 320, height: 200 });
+  });
+  await layout();
+  await tab.evaluate(() => scrollTo(0, 99999));
+  assert.deepEqual(await layout(), embedded);
+
+  await enter();
+  await tab.setViewportSize({ width: 700, height: 390 });
+  await filled(700, 390);
+  await tab.setViewportSize({ width: 700, height: 340 });
+  await filled(700, 340);
+  // Safari's address bar changes only the height.
+  await tab.setViewportSize({ width: 390, height: 600 });
+  await filled(390, 600);
+  await tab.setViewportSize({ width: 390, height: 700 });
+  await filled(390, 700);
+  await tab.locator('button[data-rr-panel="settings"]').click();
+  const box = await tab.locator('.rr-control-panel').boundingBox();
+  assert.ok(
+    box.x >= 0 &&
+      box.y >= 0 &&
+      box.x + box.width <= 390 &&
+      box.y + box.height <= 700,
+    'the Settings popup leaves the window',
+  );
+  await tab.keyboard.press('Escape');
+  await filled(390, 700);
+  await leave();
+  // A popup that was already open follows the controls when the phone turns.
+  await tab.locator('button[data-rr-panel="settings"]').click();
+  await tab.evaluate(() => window.player.toggleFullscreen());
+  await filled(390, 700);
+  await tab.setViewportSize({ width: 700, height: 390 });
+  await filled(700, 390);
+  const turned = await tab.locator('.rr-control-panel').boundingBox();
+  assert.ok(
+    turned.y >= 0 && turned.y + turned.height <= 390,
+    'the open Settings popup leaves the turned window',
+  );
+  const settings = await tab
+    .locator('button[data-rr-panel="settings"]')
+    .boundingBox();
+  const middle = settings.x + settings.width / 2;
+  assert.ok(
+    turned.x < middle && middle < turned.x + turned.width,
+    'the open Settings popup leaves its button',
+  );
+  assert.ok(
+    turned.y + turned.height <= settings.y,
+    'the open Settings popup covers the controls',
+  );
+  await tab.keyboard.press('Escape');
+  await tab.setViewportSize({ width: 390, height: 700 });
+  await filled(390, 700);
+  // Older iPhones can scroll a locked page.
+  await tab.evaluate(() => scrollTo(0, 100));
+  await leave();
+  assert.deepEqual(await layout(), embedded, 'leaving changed the page');
+
+  // Page styles that place and size the player do not move the button away.
+  await tab.evaluate(() =>
+    document.documentElement.insertAdjacentHTML(
+      'beforeend',
+      '<style id="placed">#player > div { position: relative; min-width: 500px; min-height: 900px; max-width: 300px; margin: 20px; padding-top: 56px; border-top: 56px solid; transform: translateY(50px); translate: 0 56px; scale: 1.5; rotate: 10deg }</style>',
+    ),
+  );
+  await enter();
+  await leave();
+  await tab.evaluate(() => {
+    document.querySelector('#placed').remove();
+    scrollTo(0, 99999);
+  });
+  assert.deepEqual(await layout(), embedded);
+
+  // Nor does a page with vertical text.
+  await tab.evaluate(() => {
+    document.querySelector('#player').style.writingMode = 'vertical-rl';
+    window.player.toggleFullscreen();
+  });
+  await filled(390, 700);
+  await leave();
+  await tab.evaluate(() => {
+    document.querySelector('#player').style.writingMode = '';
+  });
+  await layout();
+  await tab.evaluate(() => scrollTo(0, 99999));
+  assert.deepEqual(await layout(), embedded);
+
+  // A size the host sets meanwhile applies once the player is back.
+  await enter();
+  await tab.evaluate(() => window.player.$set({ width: 300 }));
+  await filled(390, 700);
+  await tab.evaluate(() => window.player.$set({ height: 180 }));
+  await filled(390, 700);
+  await leave();
+  const resized = await layout();
+  assert.deepEqual(
+    [...resized.player.slice(2), ...resized.viewport.slice(2), resized.replay],
+    [300, 180 + resized.controller[3], 300, 180, 300],
+    'lost the size the host set',
+  );
+  await tab.evaluate(() => window.player.$set({ width: 320, height: 200 }));
+  await layout();
+  await tab.evaluate(() => scrollTo(0, 99999));
+
+  // Without the button to leave it, the player neither stays nor fills.
+  for (const [without, back] of [
+    [{ controls: { fullscreen: false } }, { controls: { fullscreen: true } }],
+    [{ showController: false }, { showController: true }],
+  ]) {
+    await enter();
+    await tab.evaluate((props) => {
+      scrollTo(0, 100);
+      window.player.$set({ width: 300 });
+      window.player.$set(props);
+    }, without);
+    const stopped = await layout();
+    assert.equal(stopped.page, embedded.page, 'stayed, no way out');
+    assert.deepEqual(stopped.viewport.slice(2), [300, 200], 'kept its size');
+    // As far down as the page still goes, without the controls.
+    assert.equal(
+      stopped.scroll[0],
+      Math.min(embedded.scroll[0], stopped.scroll[1] - 700),
+      'lost the page position',
+    );
+    assert.equal(
+      await tab.evaluate(() => {
+        window.player.toggleFullscreen();
+        return document.querySelector('.rr-player').hasAttribute('popover');
+      }),
+      false,
+      'filled with no way out',
+    );
+    await tab.evaluate(
+      (props) => window.player.$set({ ...props, width: 320 }),
+      back,
+    );
+    const ended = await layout();
+    if (without.controls)
+      assert.deepEqual(ended.scroll, embedded.scroll, 'lost the page position');
+    await tab.evaluate(() => scrollTo(0, 99999));
+    assert.deepEqual(await layout(), embedded);
+  }
+
+  // Moving the player ends it, and so does destroying it.
+  await enter();
+  await tab.evaluate(() => {
+    const host = document.querySelector('#player');
+    host.parentElement.insertBefore(host, host.nextSibling);
+  });
+  // Firefox scrolls the page up when its host moves the player, filled or not.
+  await layout();
+  await tab.evaluate(() => scrollTo(0, 99999));
+  assert.deepEqual(await layout(), embedded, 'moving the player');
+  // So does hiding it, before a move that brings it back.
+  await enter();
+  await tab.evaluate(() => {
+    document.querySelector('#player').style.display = 'none';
+  });
+  assert.equal((await layout()).page, embedded.page, 'hiding the player');
+  await tab.evaluate(() => {
+    const host = document.querySelector('#player');
+    host.parentElement.insertBefore(host, host.nextSibling);
+    host.style.display = 'flow-root';
+    scrollTo(0, 99999);
+  });
+  assert.deepEqual(await layout(), embedded, 'hiding and moving the player');
+  // A scrolling column, whose items shrink to fit, keeps its place.
+  await tab.evaluate(() => {
+    const host = document.querySelector('#player');
+    host.style.cssText =
+      'display:flex;flex-direction:column;height:100dvh;overflow:auto';
+    const before = document.createElement('div');
+    before.style.cssText = 'flex:none;height:900px;width:500px';
+    host.prepend(before);
+    host.scrollTo(100, 99999);
+  });
+  const column = () =>
+    tab.evaluate(() => {
+      const { scrollTop, scrollLeft, scrollHeight } =
+        document.querySelector('#player');
+      return [scrollTop, scrollLeft, scrollHeight];
+    });
+  await layout();
+  const scrolled = await column();
+  assert.ok(scrolled[0] > 0 && scrolled[1] > 0, 'the column does not scroll');
+  await enter();
+  // Turning the phone and back makes the column taller for a while.
+  await tab.setViewportSize({ width: 390, height: 900 });
+  await filled(390, 900);
+  assert.ok((await column())[0] < scrolled[0], 'the column did not move');
+  // On its side the column is wide enough to need no scrolling across.
+  await tab.setViewportSize({ width: 700, height: 390 });
+  await filled(700, 390);
+  assert.equal((await column())[1], 0, 'the column still scrolls across');
+  await tab.setViewportSize({ width: 390, height: 700 });
+  await filled(390, 700);
+  await leave();
+  await layout();
+  assert.deepEqual(await column(), scrolled, 'the column lost its place');
+  // Zoom on the page around it neither crops the player nor bares the page.
+  for (const zoom of ['1.25', '0.8']) {
+    await tab.evaluate((zoom) => {
+      document.querySelector('#player').style.zoom = zoom;
+    }, zoom);
+    await tab.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    for (const [width, height] of [
+      [390, 700],
+      [700, 390],
+    ]) {
+      await tab.setViewportSize({ width, height });
+      await layout();
+      assert.deepEqual(
+        await tab.evaluate(() => {
+          const at = (x, y) => document.elementFromPoint(x, y);
+          return [
+            Boolean(at(5, 5)?.closest('.rr-player')),
+            Boolean(
+              at(innerWidth - 5, innerHeight - 5)?.closest('.rr-controller'),
+            ),
+            Boolean(at(5, innerHeight - 5)?.closest('.rr-controller')),
+          ];
+        }),
+        [true, true, true],
+        `zoom ${zoom} at ${width}`,
+      );
+    }
+    await leave();
+    await tab.setViewportSize({ width: 390, height: 700 });
+  }
+  await tab.evaluate(() => {
+    document.querySelector('#player').style.zoom = '';
+  });
+  // The scrolling column can be around the slot the player is in.
+  await tab.evaluate(() => {
+    const host = document.querySelector('#player');
+    host.style.cssText = '';
+    const column = document.createElement('div');
+    column.style.cssText = 'height:80dvh;overflow:auto';
+    column.innerHTML = '<div style="height:900px"></div><slot></slot>';
+    // In a panel that scrolls as well.
+    const panel = document.createElement('div');
+    panel.style.cssText = 'height:100dvh;overflow:auto';
+    panel.innerHTML = '<div style="height:900px"></div>';
+    panel.append(column);
+    host.attachShadow({ mode: 'open' }).append(panel);
+    column.scrollTo(0, 99999);
+    panel.scrollTo(0, 99999);
+  });
+  const slotted = () =>
+    tab.evaluate(() => {
+      const panel = document.querySelector('#player').shadowRoot.firstChild;
+      return [panel.scrollTop, panel.lastChild.scrollTop];
+    });
+  await layout();
+  const inSlot = await slotted();
+  await enter();
+  await tab.setViewportSize({ width: 390, height: 900 });
+  await filled(390, 900);
+  const during = await slotted();
+  assert.ok(
+    during[0] < inSlot[0] && during[1] < inSlot[1],
+    'the slotted columns did not move',
+  );
+  await tab.setViewportSize({ width: 390, height: 700 });
+  await filled(390, 700);
+  await leave();
+  await layout();
+  assert.deepEqual(await slotted(), inSlot, 'a slotted column lost its place');
+  // Taps that are off around the player are on again while it fills the window.
+  await tab.evaluate(() => {
+    document.querySelector('#player').style.pointerEvents = 'none';
+    window.player.toggleFullscreen();
+  });
+  await filled(390, 700);
+  await leave();
+  await tab.evaluate(() => {
+    document.querySelector('#player').style.pointerEvents = '';
+  });
+  // The player can also be inside the shadow root itself, with its styles.
+  assert.deepEqual(
+    await tab.evaluate(async () => {
+      const root = document.querySelector('.rr-player');
+      const mount = root.parentElement;
+      const styles = document.querySelector('link').cloneNode();
+      const loaded = new Promise((resolve) => (styles.onload = resolve));
+      const inside = document.querySelector('#player').shadowRoot.firstChild;
+      inside.append(styles, root);
+      await loaded;
+      window.player.toggleFullscreen();
+      const { x, y, width, height } = root.getBoundingClientRect();
+      window.player.toggleFullscreen();
+      mount.append(root);
+      styles.remove();
+      return [x, y, width, height];
+    }),
+    [0, 0, 390, 700],
+    'a player in a shadow root does not fill the window',
+  );
+  // A host can show the player in a popover of its own.
+  assert.deepEqual(
+    await tab.evaluate(() => {
+      const root = document.querySelector('.rr-player');
+      root.popover = 'auto';
+      root.showPopover();
+      window.player.toggleFullscreen();
+      const { width } = root.getBoundingClientRect();
+      const kept = root.popover === 'auto' && root.matches(':popover-open');
+      root.hidePopover();
+      root.removeAttribute('popover');
+      return kept && width < innerWidth;
+    }),
+    true,
+    'a popover of the host did not stay as it was',
+  );
+  await enter();
+  const errors = [];
+  tab.on('pageerror', (error) => errors.push(error.message));
+  await tab.evaluate(async () => {
+    window.player.$destroy();
+    for (let frame = 0; frame < 3; frame += 1)
+      await new Promise(requestAnimationFrame);
+  });
+  assert.deepEqual(errors, [], 'the destroyed player still reacted');
+  assert.deepEqual(
+    await tab.evaluate(() => [
+      document.querySelectorAll('.rr-player').length,
+      getComputedStyle(document.documentElement).overflowY,
+    ]),
+    [0, embedded.page],
+    'destroying the player left something behind',
+  );
+  await context.close();
+}
+
+// A speed away from 1× marks its button with the accent and a dot, and
+// once speed folds into the More menu, the More button and its row.
+async function changedMarks(browser) {
+  const mark = (button) =>
+    button.evaluate((element) => ({
+      color: getComputedStyle(element).color,
+      dot: getComputedStyle(element, '::after').content,
+    }));
+  const wide = await open(browser, '/');
+  const speed = wide.locator('.rr-toolbar__control[data-rr-panel="speed"]');
+  const plain = await mark(speed);
+  assert.equal(plain.dot, 'none');
+  await wide.evaluate(() => window.player.setSpeed(2));
+  const marked = await mark(speed);
+  assert.notEqual(marked.color, plain.color);
+  assert.equal(marked.dot, '""');
+  await wide.evaluate(() => window.player.setSpeed(1));
+  assert.deepEqual(await mark(speed), plain);
+  await wide.close();
+
+  const tab = await open(browser, '/narrow');
+  const more = tab.locator('button[data-rr-panel="more"]');
+  await more.waitFor();
+  assert.equal((await mark(more)).dot, 'none');
+  await tab.evaluate(() => window.player.setSpeed(2));
+  assert.equal((await mark(more)).dot, '""');
+  await more.click();
+  const row = tab.locator('[data-rr-overflow-panel="speed"]');
+  assert.match(await row.innerText(), /Playback speed\s*2×/);
+  await tab.close();
+}
+
+// Forced colors drop backgrounds, so the dot is drawn with a border.
+async function changedMarkInForcedColors(browser) {
+  const tab = await open(browser, '/');
+  await tab.emulateMedia({ forcedColors: 'active' });
+  await tab.evaluate(() => window.player.setSpeed(2));
+  const dot = await tab
+    .locator('.rr-toolbar__control[data-rr-panel="speed"]')
+    .evaluate((element) => {
+      const style = getComputedStyle(element, '::after');
+      return { style: style.borderTopStyle, width: style.borderTopWidth };
+    });
+  assert.deepEqual(dot, { style: 'solid', width: '3px' });
+  await tab.close();
+}
+
+// Rows look the same in every popup: spaced alike and lit with the neutral tint on hover.
+async function popupRows(browser) {
+  const check = async (path, name, rows, dividers = 0) => {
+    const tab = await open(browser, path);
+    // A page's own link style must not reach the download rows.
+    await tab.addStyleTag({
+      content: 'a { font: 16px/24px serif; border: 2px solid }',
+    });
+    await tab.locator(`button[data-rr-panel="${name}"]`).click();
+    const panel = tab.locator(`.rr-control-panel[data-rr-panel="${name}"]`);
+    await panel.waitFor();
+    await assertPopupSpacing(panel, name, { rows, dividers });
+    for (const row of await panel.locator('.rr-row').all()) {
+      await row.hover();
+      const [tint, neutral, selected] = await row.evaluate((element) => {
+        const probe = document.createElement('i');
+        probe.style.background = 'var(--rr-subtle)';
+        element.append(probe);
+        const paint = (node) => getComputedStyle(node).backgroundColor;
+        const colors = [paint(element), paint(probe)];
+        probe.style.background = 'var(--rr-accent-soft)';
+        colors.push(paint(probe));
+        probe.remove();
+        return colors;
+      });
+      const pressed = (await row.getAttribute('aria-pressed')) === 'true';
+      assert.equal(tint, pressed ? selected : neutral, `${name} row hover`);
+    }
+    await tab.close();
+  };
+  await check('/dashboard', 'speed', 5);
+  await check('/captions', 'settings', 2);
+  await check('/download', 'download', 3);
+  await check('/narrow', 'more', 2, 1);
+}
+
+// The toolbar shows one popup at a time. Moving the pointer to the next control
+// swaps a popup the pointer opened, and leaves one opened on purpose alone.
+async function onePopup(browser) {
+  const tab = await open(browser, '/all');
+  await assertOnePopup(tab, ['speed', 'time', 'settings', 'download']);
+  const trigger = (name) => popupTrigger(tab, name);
+  const shown = () => shownPopups(tab);
+  // Clicked open, a panel stays while the pointer visits the time.
+  await trigger('speed').click();
+  await trigger('time').hover();
+  assert.deepEqual(
+    await shown(),
+    ['speed'],
+    'the time replaced a pinned panel',
+  );
+  // Focus moves the popup on, and a focused time stays while visiting speed.
+  await trigger('time').focus();
+  assert.deepEqual(await shown(), ['time'], 'focusing the time');
+  assert.ok(
+    await trigger('time').evaluate((element) =>
+      document
+        .getElementById(element.getAttribute('aria-describedby'))
+        ?.matches('.rr-start-tooltip'),
+    ),
+    'a focused time is not described by its popup',
+  );
+  await trigger('speed').hover();
+  assert.deepEqual(await shown(), ['time'], 'speed replaced a focused time');
+  await trigger('speed').click();
+  assert.deepEqual(await shown(), ['speed'], 'clicking speed');
+  await tab.keyboard.press('Escape');
+  assert.deepEqual(await shown(), [], 'Escape');
+  await trigger('time').focus();
+  assert.deepEqual(await shown(), ['time'], 'focusing the time again');
+  await tab.keyboard.press('Escape');
+  assert.deepEqual(await shown(), [], 'Escape on the time');
+  // Under the mouse, a time closed with Escape stays closed when focus leaves.
+  await trigger('time').hover();
+  await trigger('time').focus();
+  await tab.keyboard.press('Escape');
+  await trigger('time').evaluate((element) => element.blur());
+  assert.deepEqual(await shown(), [], 'losing focus after Escape');
+  await assertNeverTwo(tab);
+  // Folded into the More menu, the toolbar still has the time and its popup.
+  await tab.mouse.move(1, 1);
+  await tab.evaluate(() => window.player.$set({ width: 260, height: 200 }));
+  await trigger('more').waitFor();
+  await trigger('time').focus();
+  assert.deepEqual(await shown(), ['time'], 'focusing the time while folded');
+  await trigger('more').click();
+  assert.deepEqual(await shown(), ['more'], 'opening the More menu');
+  await assertNeverTwo(tab);
+  await tab.close();
+}
+
+// Tab leaves a panel opened from the More menu as if it followed the More
+// button, and closes it so that focus does not loop back in.
+async function foldedTabOrder(browser) {
+  // Safari's Tab skips buttons unless Option is held.
+  const key = browser.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab';
+  for (const [path, icon, last] of [
+    // The speed panel comes before the More button in the page, download after.
+    ['/narrow', 'speed', '.rr-option'],
+    ['/narrow-download', 'download', 'a'],
+  ]) {
+    const tab = await open(browser, path);
+    const more = tab.locator('button[data-rr-panel="more"]');
+    const panel = tab.locator(`.rr-control-panel[data-rr-panel="${icon}"]`);
+    const focused = (name) =>
+      tab.evaluate(
+        (attribute) => document.activeElement?.getAttribute(attribute),
+        name,
+      );
+    const openFolded = async () => {
+      await more.click();
+      await tab.locator(`[data-rr-overflow-panel="${icon}"]`).click();
+    };
+    await openFolded();
+    await panel
+      .getByRole('button', { name: 'Back to replay controls' })
+      .focus();
+    await tab.keyboard.press(`Shift+${key}`);
+    assert.equal(await focused('data-rr-panel'), 'more', `${icon}: Shift+Tab`);
+    assert.equal(
+      await panel.count(),
+      0,
+      `${icon}: Shift+Tab left the panel open`,
+    );
+    await openFolded();
+    // Tab visits every control in the panel, in order.
+    const at = () =>
+      panel.evaluate((element) => {
+        const stops = [
+          ...element.querySelectorAll(
+            'button:not(:disabled), input:not(:disabled), a[href]',
+          ),
+        ];
+        return {
+          index: stops.indexOf(document.activeElement),
+          count: stops.length,
+        };
+      });
+    const { count } = await at();
+    assert.ok(count > 3);
+    for (let index = 0; index < count; index++) {
+      await tab.keyboard.press(key);
+      assert.deepEqual(
+        await at(),
+        { index, count },
+        `${icon}: Tab ${index + 1}`,
+      );
+    }
+    // Ctrl+Tab belongs to the browser.
+    await panel.locator(last).last().focus();
+    await panel
+      .locator(last)
+      .last()
+      .dispatchEvent('keydown', { key: 'Tab', ctrlKey: true, bubbles: true });
+    assert.ok(await panel.isVisible(), `${icon}: Ctrl+Tab closed the panel`);
+    await tab.keyboard.press(key);
+    assert.equal(await focused('aria-label'), 'Fullscreen', `${icon}: Tab`);
+    assert.equal(await panel.count(), 0, `${icon}: Tab left the panel open`);
+    await openFolded();
+    await tab.evaluate(() =>
+      document.addEventListener(
+        'keydown',
+        (event) => event.key === 'Tab' && event.preventDefault(),
+        { capture: true },
+      ),
+    );
+    await panel.locator(last).last().focus();
+    await tab.keyboard.press(key);
+    assert.ok(
+      await panel.isVisible(),
+      `${icon}: a Tab the page handled moved focus`,
+    );
+    await tab.close();
+  }
+}
+
+// A tap leaves :hover behind on a touch screen, which must not light a row or
+// a button as if it were chosen.
+async function touchKeepsNoHover(browser) {
+  if (browser.browserType().name() === 'firefox') return; // No touch emulation.
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 700 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const tab = await open(context, '/wide');
+  assert.ok(await tab.evaluate(() => matchMedia('(hover: none)').matches));
+  const background = (target) =>
+    target.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const clear = 'rgba(0, 0, 0, 0)';
+  const settings = tab.locator('button[data-rr-panel="settings"]');
+  await settings.tap();
+  const row = tab.locator('.rr-setting').first();
+  await row.tap();
+  assert.ok(
+    await row.evaluate((element) => element.matches(':hover')),
+    'the tap left no hover to test',
+  );
+  assert.equal(await background(row), clear, 'a tapped row stays lit');
+  await tab.locator('button[aria-label^="Forward"]').tap();
+  assert.equal(
+    await background(tab.locator('button[aria-label^="Forward"]')),
+    clear,
+    'a tapped button stays lit',
+  );
+  await context.close();
 }

@@ -19,18 +19,11 @@ import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import type { Replayer } from '@rrweb/replay';
 
-// A live replay cannot pause. A stall keeps whether playback resumes after it.
-export type Playback =
-  | 'paused'
-  | 'playing'
-  | 'stalled-paused'
-  | 'stalled-playing'
-  | 'live';
+// A live replay cannot pause. A stalled one counts as the state it resumes in.
+export type Playback = 'paused' | 'playing' | 'live';
 
 export function playbackOf(replayer: Replayer): Playback {
   if (replayer.service.state.matches('live')) return 'live';
-  if (replayer.isStalled())
-    return replayer.isPlaying() ? 'stalled-playing' : 'stalled-paused';
   return replayer.isPlaying() ? 'playing' : 'paused';
 }
 
@@ -82,6 +75,16 @@ export function formatTime(ms: number): string {
     return `${padZero(hour)}:${padZero(minute)}:${padZero(second)}`;
   }
   return `${padZero(minute)}:${padZero(second)}`;
+}
+
+/** iPhones have none of these: Safari there only makes videos fullscreen. */
+export function canOpenFullscreen(el: HTMLElement): boolean {
+  return Boolean(
+    typeof el.requestFullscreen === 'function' ||
+      el.mozRequestFullScreen ||
+      el.webkitRequestFullscreen ||
+      el.msRequestFullscreen,
+  );
 }
 
 export function openFullscreen(el: HTMLElement): Promise<void> {

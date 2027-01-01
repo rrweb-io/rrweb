@@ -35,6 +35,8 @@ import styleDeclarationMissingRuleEvents from './events/style-declaration-missin
 import documentReplacementEvents from './events/document-replacement';
 import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
+import removeNodeEvents from './events/remove-node';
+import autocompleteMutationEvents from './events/autocomplete-mutation';
 import { ReplayerEvents } from '@rrweb/types';
 
 interface ISuite {
@@ -306,6 +308,38 @@ describe('replayer', function () {
     expect(actionLength).toEqual(0);
     expect(currentTime).toEqual(2500);
     expect(currentState).toEqual('paused');
+  });
+
+  [true, false].forEach((useVirtualDom) => {
+    it(`keeps autocomplete off on replayed fields (virtual dom: ${useVirtualDom})`, async () => {
+      await page.evaluate(`
+        events = ${JSON.stringify(autocompleteMutationEvents)};
+        const { Replayer } = rrweb;
+        var replayer = new Replayer(events, { useVirtualDom: ${useVirtualDom} });
+      `);
+      const replayAt = (time: number) =>
+        page.evaluate(`
+          replayer.pause(${time});
+          [...replayer.iframe.contentDocument.querySelectorAll('form, input, textarea')]
+            .map((el) => [el.localName, el.getAttribute('autocomplete'), el.title]);
+        `);
+
+      expect(await replayAt(150)).toEqual([
+        ['form', 'off', ''], // present in fixture
+        ['input', 'off', ''], // artificially set by rebuild.ts
+        ['textarea', 'off', ''], // artificially set by rebuild.ts
+      ]);
+      expect(await replayAt(250)).toEqual([
+        ['form', 'on', ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
+      expect(await replayAt(350)).toEqual([
+        ['form', null, ''],
+        ['input', 'off', 'updated'],
+        ['textarea', 'off', 'updated'],
+      ]);
+    });
   });
 
   it('can fast forward past StyleSheetRule changes on virtual elements', async () => {
@@ -730,6 +764,19 @@ describe('replayer', function () {
         (element) => window.getComputedStyle(element).display,
       ),
     ).toEqual('none');
+    expect(
+      await iframeOneDocument!.$eval('style', (style) =>
+        Array.from((style as HTMLStyleElement).sheet!.cssRules)
+          .map((rule) => rule.cssText)
+          .join(' '),
+      ),
+    ).toContain('html { text-size-adjust: 100%; }');
+    expect(
+      await iframeOneDocument!.$eval(
+        'html',
+        (html) => html.firstElementChild?.tagName,
+      ),
+    ).toBe('STYLE');
 
     // add 'iframe two' and 'iframe three' at 1000
     await page.evaluate('replayer.play(0);');
@@ -1545,5 +1592,42 @@ describe('replayer', function () {
 `);
     const newColor = 'rgb(255, 255, 0)'; // yellow
     expect(changedColors).toEqual([newColor, newColor]);
+  });
+
+  it('does not drop removals from mutation events whose node is not in the mirror', async () => {
+    await page.evaluate(`events = ${JSON.stringify(removeNodeEvents)}`);
+
+    const result = await page.evaluate(`
+      const { Replayer } = rrweb;
+      const [meta, fullSnapshot, addEvent, removeEvent] = events;
+      const removesBefore = JSON.stringify(removeEvent.data.removes);
+
+      // apply the removal while its node is not in the mirror
+      const first = new Replayer([meta, fullSnapshot, removeEvent]);
+      first.pause(1000);
+      const removesAfterMiss = JSON.stringify(removeEvent.data.removes);
+      first.destroy();
+
+      // replay the same event objects again, now with the node present,
+      // seeking forward, back and forward again
+      const second = new Replayer(events);
+      second.pause(150);
+      const presentMidway = !!second.iframe.contentDocument.querySelector('#modal');
+      second.pause(1000);
+      second.pause(50);
+      second.pause(1000);
+      ({
+        removesBefore,
+        removesAfterMiss,
+        removesAfterSeeks: JSON.stringify(removeEvent.data.removes),
+        presentMidway,
+        presentAtEnd: !!second.iframe.contentDocument.querySelector('#modal'),
+      });
+    `);
+
+    expect(result.removesAfterMiss).toEqual(result.removesBefore);
+    expect(result.removesAfterSeeks).toEqual(result.removesBefore);
+    expect(result.presentMidway).toBe(true);
+    expect(result.presentAtEnd).toBe(false);
   });
 });
