@@ -145,8 +145,6 @@
       .querySelector<HTMLElement>(`.rr-control-panel[data-rr-panel="${icon}"]`)
       ?.focus({ preventScroll: true });
   }
-  $: downloadJson = download.kind === 'enabled' && download.json.kind === 'on';
-  $: downloadLinks = download.kind === 'enabled' ? download.links : [];
   export let visible = true;
   $: showReplaySwitches = controls.settings !== false;
   $: show = {
@@ -156,7 +154,7 @@
     speed: controls.speed !== false,
     zoom: !!zoomControl && maxZoom > 1 && controls.zoom !== false,
     settings: showReplaySwitches,
-    download: controls.download !== false && (downloadJson || downloadLinks.length > 0),
+    download: controls.download !== false && (download.json || download.links.length > 0),
     fullscreen: controls.fullscreen !== false,
   };
   $: overflowItems = overflowPanels.filter(({ icon }) => show[icon]);
@@ -424,14 +422,14 @@
     bind:active={panel}
   >
     <ul class="rr-downloads rr-rows">
-      {#if downloadJson}
+      {#if download.json}
         <li>
           <button type="button" class="rr-row" on:click={() => dispatch('download')}
             >rrweb events (JSON)</button
           >
         </li>
       {/if}
-      {#each downloadLinks as link}
+      {#each download.links as link}
         <li>
           <a class="rr-row" href={link.href} target="_blank" rel="noopener noreferrer"
             >{link.label}{#if link.description}<small>{link.description}</small

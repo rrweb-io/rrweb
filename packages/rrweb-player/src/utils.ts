@@ -19,18 +19,11 @@ import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import type { Replayer } from '@rrweb/replay';
 
-// A live replay cannot pause. A stall keeps whether playback resumes after it.
-export type Playback =
-  | 'paused'
-  | 'playing'
-  | 'stalled-paused'
-  | 'stalled-playing'
-  | 'live';
+// A live replay cannot pause. A stalled one counts as the state it resumes in.
+export type Playback = 'paused' | 'playing' | 'live';
 
 export function playbackOf(replayer: Replayer): Playback {
   if (replayer.service.state.matches('live')) return 'live';
-  if (replayer.isStalled())
-    return replayer.isPlaying() ? 'stalled-playing' : 'stalled-paused';
   return replayer.isPlaying() ? 'playing' : 'paused';
 }
 

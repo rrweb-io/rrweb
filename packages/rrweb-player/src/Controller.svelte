@@ -103,7 +103,7 @@
   $: downloads = downloadSettings(features?.download);
   export let playerElement: HTMLElement;
   $: jumpOptions = jumpSettings(features?.jump);
-  $: seconds = jumpOptions.interval.seconds;
+  $: seconds = jumpOptions.seconds;
 
   const takesPageKeys = () =>
     showController && jumpSettings(features?.jump).keyboard === 'page';
@@ -132,9 +132,8 @@
    * loaded, as a JSON file.
    */
   function downloadRecording() {
-    if (downloads.kind !== 'enabled' || downloads.json.kind !== 'on') return;
     const fileName = downloadFileName(
-      downloads.json.fileName,
+      downloads.fileName,
       replayer.getMetaData().startTime,
     );
     const doc = playerElement?.ownerDocument ?? document;
@@ -473,7 +472,7 @@
   export function jump(
     direction: -1 | 1,
     source: JumpEvent['source'] = 'button',
-    seconds = jumpSettings(features?.jump).interval.seconds,
+    seconds = jumpSettings(features?.jump).seconds,
   ) {
     live = isLive();
     if (live) return;
@@ -534,41 +533,16 @@
   }
 
   // Root capture sees keys that a closed shadow root hides from the window. Rebind before the next key enters the new root.
-  type RootBinding =
-    | { kind: 'unbound' }
-    | { kind: 'document'; root: Document }
-    | { kind: 'shadow'; root: ShadowRoot };
-  let rootBinding: RootBinding = { kind: 'unbound' };
+  let boundRoot: ShadowRoot | undefined;
   const self = {};
 
   function bindRoot(node: HTMLElement | undefined) {
     const root = node?.getRootNode();
-    const next: RootBinding = !root
-      ? { kind: 'unbound' }
-      : 'host' in root
-        ? { kind: 'shadow', root: root as ShadowRoot }
-        : root.nodeType === Node.DOCUMENT_NODE
-          ? { kind: 'document', root: root as Document }
-          : { kind: 'unbound' };
-    if (
-      next.kind === rootBinding.kind &&
-      (next.kind === 'unbound' ||
-        next.root === (rootBinding as typeof next).root)
-    )
-      return;
-    unbindRoot();
-    if (next.kind === 'shadow')
-      next.root.addEventListener('keydown', handleRootKeydown as EventListener);
-    rootBinding = next;
-  }
-
-  function unbindRoot() {
-    if (rootBinding.kind === 'shadow')
-      rootBinding.root.removeEventListener(
-        'keydown',
-        handleRootKeydown as EventListener,
-      );
-    rootBinding = { kind: 'unbound' };
+    const next = root && 'host' in root ? (root as ShadowRoot) : undefined;
+    if (next === boundRoot) return;
+    boundRoot?.removeEventListener('keydown', handleRootKeydown as EventListener);
+    next?.addEventListener('keydown', handleRootKeydown as EventListener);
+    boundRoot = next;
   }
 
   function handleRootKeydown(event: KeyboardEvent) {
@@ -611,11 +585,7 @@
       dismissTimelineMarkersOnEscape(event);
       return;
     }
-    if (
-      rootBinding.kind === 'shadow' &&
-      event.composedPath().includes(rootBinding.root.host)
-    )
-      return;
+    if (boundRoot && event.composedPath().includes(boundRoot.host)) return;
     handlePageKeydown(event);
   }
 
@@ -651,17 +621,28 @@
     );
   }
 
-  function toggleWithSpace(event: KeyboardEvent) {
-    event.preventDefault();
-    if (event.repeat) return;
-    toggle();
-    highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
-  }
-
   // Comma and period jump half the interval, for finer steps.
   const isHalfJumpKey = (key: string) => key === ',' || key === '.';
 
-  function jumpWithKey(key: string) {
+  const takesShortcut = (event: KeyboardEvent) =>
+    jumpOptions.keyboard !== 'off' &&
+    !isLive() &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey;
+
+  function runShortcut(event: KeyboardEvent) {
+    const { key } = event;
+    event.preventDefault();
+    if (key === ' ') {
+      if (event.repeat) return;
+      toggle();
+      highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
+      return;
+    }
     const direction = key === 'ArrowLeft' || key === ',' ? -1 : 1;
     jump(direction, 'keyboard', isHalfJumpKey(key) ? seconds / 2 : seconds);
     highlightShortcut(
@@ -676,14 +657,7 @@
       focusOf(event) !== 'visible' ||
       !showController ||
       !controls ||
-      isLive() ||
-      jumpOptions.keyboard === 'off' ||
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
+      !takesShortcut(event) ||
       (event.key !== 'ArrowLeft' &&
         event.key !== 'ArrowRight' &&
         event.key !== ' ' &&
@@ -738,12 +712,7 @@
         }
       }
     }
-    if (event.key === ' ') {
-      toggleWithSpace(event);
-      return;
-    }
-    event.preventDefault();
-    jumpWithKey(event.key);
+    runShortcut(event);
   }
 
   const handleProgressClick = (event: MouseEvent) => {
@@ -767,15 +736,7 @@
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
     if (event.key === ' ' || isHalfJumpKey(event.key)) {
-      if (jumpOptions.keyboard === 'off' || isLive() || event.defaultPrevented ||
-        event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
-        return;
-      if (event.key === ' ') {
-        toggleWithSpace(event);
-      } else {
-        event.preventDefault();
-        jumpWithKey(event.key);
-      }
+      if (takesShortcut(event)) runShortcut(event);
       return;
     }
     if (speedState === 'skipping') {
@@ -826,7 +787,7 @@
   // Listens on the player's root even while the controls are hidden, so a
   // player inside a closed root still claims the keys pressed in it.
   $: bindRoot(playerElement);
-  onDestroy(unbindRoot);
+  onDestroy(() => bindRoot(undefined));
 
   // A liveMode-only update can leave the machine state unchanged. Refresh jump availability after the update.
   const setConfig = replayer.setConfig;

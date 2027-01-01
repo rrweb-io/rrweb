@@ -32,7 +32,6 @@
     JumpEvent,
   } from './features';
   import {
-    jumpSeconds,
     jumpSettings,
     magnify,
     sameZoom,
@@ -53,7 +52,7 @@
     controller?.jump(
       direction === 'forward' ? 1 : -1,
       'api',
-      jumpSeconds(features?.jump),
+      jumpSettings(features?.jump).seconds,
     );
   };
 
@@ -73,7 +72,7 @@
     if (tracksPlayback) playback = playbackOf(replayer);
   };
   $: if (tracksPlayback && replayer) syncPlayback();
-  $: paused = playback === 'paused' || playback === 'stalled-paused';
+  $: paused = playback === 'paused';
   function playFromOverlay(event: MouseEvent) {
     controller.toggle();
     if (showController) controller.focusPlayControl();
