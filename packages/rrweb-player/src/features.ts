@@ -93,33 +93,20 @@ export function toolbarSettings(
   };
 }
 
-export type JsonFileName =
-  | { kind: 'custom'; name: string }
-  | { kind: 'timestamped' };
-
-export type DownloadSettings =
-  | { kind: 'disabled' }
-  | {
-      kind: 'enabled';
-      json: { kind: 'off' } | { kind: 'on'; fileName: JsonFileName };
-      links: DownloadLink[];
-    };
+export type DownloadSettings = {
+  json: boolean;
+  /** Unset, the file is named after the recording's start. */
+  fileName?: string;
+  links: DownloadLink[];
+};
 
 export function downloadSettings(
   download: PlayerFeatures['download'],
 ): DownloadSettings {
-  if (!download) return { kind: 'disabled' };
-  const options = typeof download === 'object' ? download : {};
-  const name = options.fileName?.trim();
+  const options = download && typeof download === 'object' ? download : {};
   return {
-    kind: 'enabled',
-    json:
-      options.json === false
-        ? { kind: 'off' }
-        : {
-            kind: 'on',
-            fileName: name ? { kind: 'custom', name } : { kind: 'timestamped' },
-          },
+    json: Boolean(download) && options.json !== false,
+    fileName: options.fileName?.trim(),
     // Restrict link protocols because the host supplies the URL.
     links: (options.links ?? []).filter((link) =>
       /^(https?|blob):/i.test(link.href.trim()),
@@ -127,8 +114,11 @@ export function downloadSettings(
   };
 }
 
-export function downloadFileName(fileName: JsonFileName, startTime: number) {
-  if (fileName.kind === 'custom') return fileName.name;
+export function downloadFileName(
+  fileName: string | undefined,
+  startTime: number,
+) {
+  if (fileName) return fileName;
   const started = new Date(startTime);
   return Number.isNaN(started.getTime())
     ? 'rrweb-recording.json'
@@ -141,16 +131,11 @@ export type JumpEvent = {
   source: 'button' | 'keyboard' | 'api';
 };
 
-export type JumpInterval =
-  | { kind: 'default'; seconds: 10 }
-  | { kind: 'invalid'; seconds: 10; value: unknown }
-  | { kind: 'configured'; seconds: number };
-
 export type JumpSettings = {
   // The API jumps whether or not the buttons show.
   buttons: 'off' | 'on';
   keyboard: 'off' | 'player' | 'page';
-  interval: JumpInterval;
+  seconds: number;
 };
 
 export function jumpSettings(jump: PlayerFeatures['jump']): JumpSettings {
@@ -160,17 +145,12 @@ export function jumpSettings(jump: PlayerFeatures['jump']): JumpSettings {
       jump?.keyboard === 'player' || jump?.keyboard === 'page'
         ? jump.keyboard
         : 'off',
-    interval: jumpInterval(jump?.seconds),
+    seconds: jumpSeconds(jump?.seconds),
   };
 }
 
-function jumpInterval(value: unknown): JumpInterval {
-  if (value === undefined) return { kind: 'default', seconds: 10 };
+function jumpSeconds(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? { kind: 'configured', seconds: value }
-    : { kind: 'invalid', seconds: 10, value };
-}
-
-export function jumpSeconds(jump: PlayerFeatures['jump']) {
-  return jumpInterval(jump?.seconds).seconds;
+    ? value
+    : 10;
 }
