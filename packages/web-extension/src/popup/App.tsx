@@ -1,179 +1,119 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Browser from 'webextension-polyfill';
-import {
-  Box,
-  Flex,
-  IconButton,
-  Link,
-  Spacer,
-  Stack,
-  Text,
-} from '@chakra-ui/react';
-import { FiSettings, FiList, FiPause, FiPlay } from 'react-icons/fi';
 import Channel from '~/utils/channel';
-import { LocalDataKey, RecorderStatus, EventName } from '~/types';
-import type { LocalData, Session } from '~/types';
-
-import { CircleButton } from '~/components/CircleButton';
-import { Timer } from './Timer';
-const RECORD_BUTTON_SIZE = 3;
+import { config, SESSIONS_PAGE, sessionPage } from '~/config';
+import { LocalDataKey, EventName } from '~/types';
+import type {
+  LocalData,
+  RecorderStatus,
+  Session,
+  SessionsChange,
+  StartMessage,
+} from '~/types';
+import {
+  LoadingView,
+  UnavailableView,
+  type RecorderControls,
+} from './PopupParts';
+import { NotConnectedView } from './NotConnectedView';
+import CloudApp from './CloudApp';
+import { parseRecorderStatus } from '~/utils/recorderStatus';
 
 const channel = new Channel();
 
-export function App() {
-  const [status, setStatus] = useState<RecorderStatus>(RecorderStatus.IDLE);
-  const [errorMessage, setErrorMessage] = useState('');
-  const [startTime, setStartTime] = useState(0);
+export type PopupRecorder = {
+  controls: RecorderControls;
+  newSession: Session | null;
+};
+
+export type PopupLinks = {
+  openUrl: (url: string) => void;
+  openSessions: () => void;
+  sessionUrl: (session: Session) => string;
+};
+
+const links: PopupLinks = {
+  openUrl: (url) => void Browser.tabs.create({ url }),
+  openSessions: () => void Browser.tabs.create({ url: SESSIONS_PAGE }),
+  sessionUrl: (session) => Browser.runtime.getURL(sessionPage(session.id)),
+};
+
+/** unavailable: the status could not be read, so a recording may be running. */
+type RecorderView =
+  | { name: 'loading' }
+  | { name: 'unavailable' }
+  | { name: 'loaded'; recorder: PopupRecorder };
+
+function useRecorder(): RecorderView {
+  const [status, setStatus] = useState<
+    RecorderStatus | 'loading' | 'unavailable'
+  >('loading');
   const [newSession, setNewSession] = useState<Session | null>(null);
 
   useEffect(() => {
-    const parseStatusData = (data: LocalData[LocalDataKey.recorderStatus]) => {
-      const { status, startTimestamp, pausedTimestamp } = data;
-      setStatus(status);
-      if (startTimestamp && pausedTimestamp)
-        setStartTime(Date.now() - pausedTimestamp + startTimestamp);
-      else if (startTimestamp) setStartTime(startTimestamp);
+    // A change heard while the read was in flight is newer than the read.
+    const settle = (read: RecorderStatus | 'unavailable') =>
+      setStatus((now) => (now === 'loading' ? read : now));
+    Browser.storage.local
+      .get(LocalDataKey.recorderStatus)
+      .then((data) =>
+        settle(
+          parseRecorderStatus((data as LocalData)[LocalDataKey.recorderStatus]),
+        ),
+      )
+      .catch(() => settle('unavailable'));
+    const onChanged = (
+      changes: Record<string, Browser.Storage.StorageChange>,
+    ) => {
+      const change = changes[LocalDataKey.recorderStatus];
+      if (change) setStatus(parseRecorderStatus(change.newValue));
     };
-    void Browser.storage.local.get(LocalDataKey.recorderStatus).then((data) => {
-      if (!data || !data[LocalDataKey.recorderStatus]) return;
-      parseStatusData((data as LocalData)[LocalDataKey.recorderStatus]);
-    });
-    void Browser.storage.local.onChanged.addListener((changes) => {
-      if (!changes[LocalDataKey.recorderStatus]) return;
-      const data = changes[LocalDataKey.recorderStatus]
-        .newValue as LocalData[LocalDataKey.recorderStatus];
-      parseStatusData(data);
-      if (data.errorMessage) setErrorMessage(data.errorMessage);
-    });
+    Browser.storage.local.onChanged.addListener(onChanged);
     channel.on(EventName.SessionUpdated, (data) => {
-      setNewSession((data as { session: Session }).session);
+      const change = data as SessionsChange;
+      if (change.name === 'saved') setNewSession(change.session);
     });
+    return () => Browser.storage.local.onChanged.removeListener(onChanged);
   }, []);
 
-  return (
-    <Flex direction="column" w={300} padding="5%">
-      <Flex>
-        <Text fontSize="md" fontWeight="bold">
-          RRWeb Recorder
-        </Text>
-        <Spacer />
-        <Stack direction="row">
-          <IconButton
-            onClick={() => {
-              void Browser.tabs.create({ url: '/pages/index.html#/' });
-            }}
-            size="xs"
-            icon={<FiList />}
-            aria-label={'Session List'}
-            title="Session List"
-          ></IconButton>
-          <IconButton
-            onClick={() => {
-              void Browser.runtime.openOptionsPage();
-            }}
-            size="xs"
-            icon={<FiSettings />}
-            aria-label={'Settings button'}
-            title="Settings"
-          ></IconButton>
-        </Stack>
-      </Flex>
-      {status !== RecorderStatus.IDLE && startTime && (
-        <Timer
-          startTime={startTime}
-          ticking={status === RecorderStatus.RECORDING}
-        />
-      )}
-      <Flex justify="center" gap="10" mt="5" mb="5">
-        {
-          <CircleButton
-            diameter={RECORD_BUTTON_SIZE}
-            title={
-              status === RecorderStatus.IDLE
-                ? 'Start Recording'
-                : 'Stop Recording'
-            }
-            onClick={() => {
-              if (status === RecorderStatus.IDLE)
-                void channel.emit(EventName.StartButtonClicked, {});
-              else void channel.emit(EventName.StopButtonClicked, {});
-            }}
-          >
-            <Box
-              w={`${RECORD_BUTTON_SIZE}rem`}
-              h={`${RECORD_BUTTON_SIZE}rem`}
-              borderRadius={status === RecorderStatus.IDLE ? 9999 : 6}
-              margin="0"
-              bgColor="red.500"
-            />
-          </CircleButton>
-        }
-        {status !== RecorderStatus.IDLE && (
-          <CircleButton
-            diameter={RECORD_BUTTON_SIZE}
-            title={
-              status === RecorderStatus.RECORDING
-                ? 'Pause Recording'
-                : 'Resume Recording'
-            }
-            onClick={() => {
-              if (status === RecorderStatus.RECORDING) {
-                void channel.emit(EventName.PauseButtonClicked, {});
-              } else {
-                void channel.emit(EventName.ResumeButtonClicked, {});
-              }
-            }}
-          >
-            <Box
-              w={`${RECORD_BUTTON_SIZE}rem`}
-              h={`${RECORD_BUTTON_SIZE}rem`}
-              borderRadius={9999}
-              margin="0"
-              color="gray.600"
-            >
-              {[RecorderStatus.PAUSED, RecorderStatus.PausedSwitch].includes(
-                status,
-              ) && (
-                <FiPlay
-                  style={{
-                    paddingLeft: '0.5rem',
-                    width: '100%',
-                    height: '100%',
-                  }}
-                />
-              )}
-              {status === RecorderStatus.RECORDING && (
-                <FiPause
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                  }}
-                />
-              )}
-            </Box>
-          </CircleButton>
-        )}
-      </Flex>
-      {newSession && (
-        <Text>
-          <Text as="b">New Session: </Text>
-          <Link
-            href={Browser.runtime.getURL(
-              `pages/index.html#/session/${newSession.id}`,
-            )}
-            isExternal
-          >
-            {newSession.name}
-          </Link>
-        </Text>
-      )}
-      {errorMessage !== '' && (
-        <Text color="red.500" fontSize="md">
-          {errorMessage}
-          <br />
-          Maybe refresh your current tab.
-        </Text>
-      )}
-    </Flex>
-  );
+  if (status === 'loading' || status === 'unavailable') return { name: status };
+  const controls: RecorderControls = {
+    status,
+    toggle: (startAs) => {
+      if (status.state === 'starting') return;
+      if (status.state === 'idle')
+        // The tab under the popup now, even if another is in front by the
+        // time the background gets this.
+        void channel.getCurrentTabId().then((tabId) =>
+          channel.emit(EventName.StartButtonClicked, {
+            ...startAs,
+            tabId,
+          } satisfies StartMessage),
+        );
+      else void channel.emit(EventName.StopButtonClicked, {});
+    },
+    pause: () => void channel.emit(EventName.PauseButtonClicked, {}),
+    resume: () => void channel.emit(EventName.ResumeButtonClicked, {}),
+  };
+  return { name: 'loaded', recorder: { controls, newSession } };
+}
+
+export function App() {
+  const view = useRecorder();
+  // A recording may be running, so nothing is offered before this is known.
+  if (view.name === 'loading') return <LoadingView />;
+  if (view.name === 'unavailable') return <UnavailableView />;
+  const { recorder } = view;
+  if (!config.cloudEnabled) {
+    return (
+      <NotConnectedView
+        cloud={{ name: 'unavailable' }}
+        recorder={recorder.controls}
+        newSession={recorder.newSession}
+        onOpenSessions={links.openSessions}
+        sessionUrl={links.sessionUrl}
+      />
+    );
+  }
+  return <CloudApp recorder={recorder} links={links} />;
 }

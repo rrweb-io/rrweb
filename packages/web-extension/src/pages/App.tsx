@@ -1,37 +1,30 @@
 import { Route, Routes } from 'react-router-dom';
-import SidebarWithHeader from '~/components/SidebarWithHeader';
+import { Box } from '@chakra-ui/react';
+import { Configuration } from './Configuration';
+import { Header } from './Header';
 import { SessionList } from './SessionList';
-import { FiList, FiSettings } from 'react-icons/fi';
 import Player from './Player';
 
+/** The extension's one full page, which the browser also opens as Options. */
 export default function App() {
   return (
-    <SidebarWithHeader
-      title="Sessions"
-      headBarItems={[
-        {
-          label: 'Settings',
-          icon: FiSettings,
-          href: '/options/index.html#',
-        },
-        {
-          label: 'Sessions',
-          icon: FiList,
-          href: '#',
-        },
-      ]}
-      sideBarItems={[
-        {
-          label: 'List',
-          icon: FiList,
-          href: `#`,
-        },
-      ]}
-    >
-      <Routes>
-        <Route path="/" element={<SessionList />} />
-        <Route path="session/:sessionId" element={<Player />} />
-      </Routes>
-    </SidebarWithHeader>
+    <>
+      <Header />
+      {/* Fits the player, which is 1024px wide, and its outline. */}
+      <Box as="main" maxW="1074px" mx="auto" px="24px" pt="32px" pb="80px">
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <>
+                <SessionList />
+                <Configuration />
+              </>
+            }
+          />
+          <Route path="session/:sessionId" element={<Player />} />
+        </Routes>
+      </Box>
+    </>
   );
 }

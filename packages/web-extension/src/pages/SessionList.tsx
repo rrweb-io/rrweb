@@ -1,236 +1,127 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { nanoid } from 'nanoid';
 import {
   Box,
   Button,
-  chakra,
   Checkbox,
-  Divider,
-  Editable,
-  EditableInput,
-  EditablePreview,
   Flex,
+  Heading,
   IconButton,
   Input,
-  Select,
-  Spacer,
-  Table,
-  TableContainer,
-  Tbody,
-  Td,
+  Link,
   Text,
-  Th,
-  Thead,
-  Tr,
-  useEditableControls,
   useToast,
 } from '@chakra-ui/react';
-import {
-  createColumnHelper,
-  useReactTable,
-  flexRender,
-  getCoreRowModel,
-  type SortingState,
-  getSortedRowModel,
-  type PaginationState,
-} from '@tanstack/react-table';
-import { VscTriangleDown, VscTriangleUp } from 'react-icons/vsc';
-import { FiEdit3 as EditIcon } from 'react-icons/fi';
-import { useNavigate } from 'react-router-dom';
+import { FiEdit3 } from 'react-icons/fi';
 import type { eventWithTime } from 'rrweb';
-import { type Session, EventName } from '~/types';
-import Channel from '~/utils/channel';
+import { sessionPage } from '~/config';
 import {
-  deleteSessions,
+  type Session,
+  type SessionsChange,
+  EventName,
+  ServiceName,
+} from '~/types';
+import Channel from '~/utils/channel';
+import { recordingKindOf, sessionTitle } from '~/utils';
+import {
   getAllSessions,
   downloadSessions,
   addSession,
   updateSession,
 } from '~/utils/storage';
-import {
-  FiChevronLeft,
-  FiChevronRight,
-  FiChevronsLeft,
-  FiChevronsRight,
-} from 'react-icons/fi';
+import { Panel } from './Panel';
+import { ShareAction } from './ShareAction';
 
-const columnHelper = createColumnHelper<Session>();
 const channel = new Channel();
 
+/** How many sessions show at first, and how many "Show more" adds. */
+const SHOWN_AT_ONCE = 50;
+
+type StoredSessions =
+  | { name: 'loading' }
+  | { name: 'unavailable' }
+  | { name: 'loaded'; sessions: Session[] };
+
+/** The sessions stored in this browser, newest first. */
 export function SessionList() {
-  const navigate = useNavigate();
   const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [sorting, setSorting] = useState<SortingState>([
-    {
-      id: 'createTimestamp',
-      desc: true,
-    },
-  ]);
-  const [rowSelection, setRowSelection] = useState({});
-
-  const [{ pageIndex, pageSize }, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: 10,
-  });
-
-  const fetchDataOptions = {
-    pageIndex,
-    pageSize,
-  };
-
-  const fetchData = (options: { pageIndex: number; pageSize: number }) => {
-    return {
-      rows: sessions.slice(
-        options.pageIndex * options.pageSize,
-        (options.pageIndex + 1) * options.pageSize,
-      ),
-      pageCount: Math.ceil(sessions.length / options.pageSize),
-    };
-  };
-  const pagination = useMemo(
-    () => ({
-      pageIndex,
-      pageSize,
-    }),
-    [pageIndex, pageSize],
-  );
-
-  const columns = useMemo(
-    () => [
-      columnHelper.display({
-        id: 'select',
-        header: ({ table }) => (
-          <Checkbox
-            isChecked={table.getIsAllRowsSelected()}
-            isIndeterminate={table.getIsSomeRowsSelected()}
-            onChange={table.getToggleAllRowsSelectedHandler()}
-          />
-        ),
-        cell: ({ row }) => (
-          <Checkbox
-            isChecked={row.getIsSelected()}
-            isIndeterminate={row.getIsSomeSelected()}
-            onChange={row.getToggleSelectedHandler()}
-          />
-        ),
-      }),
-      columnHelper.accessor((row) => row.name, {
-        cell: (info) => {
-          const [isHovered, setIsHovered] = useState(false);
-          function EditableControls() {
-            const { isEditing, getEditButtonProps } = useEditableControls();
-            return (
-              isHovered &&
-              !isEditing && (
-                <Box
-                  position="absolute"
-                  top="0"
-                  right="0"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <IconButton
-                    aria-label="edit name"
-                    size="sm"
-                    icon={<EditIcon />}
-                    variant="ghost"
-                    {...getEditButtonProps()}
-                  />
-                </Box>
-              )
-            );
-          }
-
-          return (
-            <Flex
-              onMouseEnter={() => setIsHovered(true)}
-              onMouseLeave={() => setIsHovered(false)}
-              alignItems="center"
-              position="relative"
-            >
-              <Editable
-                defaultValue={info.getValue()}
-                isPreviewFocusable={false}
-                onSubmit={(nextValue) => {
-                  const newSession = { ...info.row.original, name: nextValue };
-                  setSessions(
-                    sessions.map((s) =>
-                      s.id === newSession.id ? newSession : s,
-                    ),
-                  );
-                  void updateSession(newSession);
-                }}
-              >
-                <EditablePreview cursor="pointer" />
-                <EditableControls />
-                <EditableInput onClick={(e) => e.stopPropagation()} />
-              </Editable>
-            </Flex>
-          );
-        },
-        header: 'Name',
-      }),
-      columnHelper.accessor((row) => row.createTimestamp, {
-        id: 'createTimestamp',
-        cell: (info) => new Date(info.getValue()).toLocaleString(),
-        header: 'Created Time',
-        sortDescFirst: true,
-      }),
-      columnHelper.accessor((row) => row.recorderVersion, {
-        cell: (info) => info.getValue(),
-        header: 'RRWEB Version',
-      }),
-    ],
-    [sessions],
-  );
-  const table = useReactTable<Session>({
-    columns,
-    data: fetchData(fetchDataOptions).rows,
-    getCoreRowModel: getCoreRowModel(),
-    onPaginationChange: setPagination,
-    onRowSelectionChange: setRowSelection,
-    onSortingChange: setSorting,
-    getSortedRowModel: getSortedRowModel(),
-    state: {
-      pagination,
-      sorting,
-      rowSelection,
-    },
-    manualPagination: true,
-    pageCount: fetchData(fetchDataOptions).pageCount,
-  });
+  const [stored, setStored] = useState<StoredSessions>({ name: 'loading' });
+  const [limit, setLimit] = useState(SHOWN_AT_ONCE);
+  const [downloading, setDownloading] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
   const updateSessions = async () => {
-    const sessions = await getAllSessions();
-    setSessions(sessions);
+    try {
+      setStored({ name: 'loaded', sessions: await getAllSessions() });
+    } catch (error) {
+      console.error('Could not read the sessions:', error);
+      // A list already on screen stays.
+      setStored((now) =>
+        now.name === 'loaded' ? now : { name: 'unavailable' },
+      );
+    }
   };
 
   useEffect(() => {
     void updateSessions();
-    channel.on(EventName.SessionUpdated, () => {
+    return channel.on(EventName.SessionUpdated, () => {
       void updateSessions();
     });
   }, []);
 
+  const sessions = stored.name === 'loaded' ? stored.sessions : [];
+  const shown = sessions.slice(0, limit);
+  // Ids of sessions deleted elsewhere drop out.
+  const selectedIds = sessions
+    .map((session) => session.id)
+    .filter((id) => selected.has(id));
+  const allShownSelected = shown.every((session) => selected.has(session.id));
+
+  const toggle = (id: string) => {
+    const next = new Set(selected);
+    if (!next.delete(id)) next.add(id);
+    setSelected(next);
+  };
+
+  const rename = (session: Session, name: string) => {
+    const renamed = { ...session, name };
+    setStored({
+      name: 'loaded',
+      sessions: sessions.map((s) => (s.id === session.id ? renamed : s)),
+    });
+    void updateSession(renamed);
+  };
+
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    // Picking the same file again is a change too.
+    event.target.value = '';
 
     const reader = new FileReader();
     reader.onload = async (e) => {
       try {
         const content = e.target?.result as string;
-        const data = JSON.parse(content) as {
+        const data = JSON.parse(content) as Partial<{
           session: Session;
           events: eventWithTime[];
-        };
-        const id = nanoid();
-        data.session.id = id;
-        await addSession(data.session, data.events);
+        }> | null;
+        if (
+          typeof data?.session !== 'object' ||
+          data.session === null ||
+          typeof data.session.name !== 'string' ||
+          !Number.isFinite(data.session.createTimestamp) ||
+          !Array.isArray(data.events)
+        )
+          throw new Error('This file is not an rrweb session export.');
+        // How a file was recorded is unknown, whatever it says.
+        await addSession(
+          { ...data.session, id: nanoid(), recordedAs: 'unknown' },
+          data.events,
+        );
         toast({
           title: 'Session imported',
-          description: 'The session was successfully imported.',
           status: 'success',
           duration: 3000,
           isClosable: true,
@@ -250,17 +141,53 @@ export function SessionList() {
     reader.readAsText(file);
   };
 
+  const downloadSelected = async () => {
+    setDownloading(true);
+    try {
+      await downloadSessions(selectedIds);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const deleteSelected = async () => {
+    try {
+      // The background also removes what Share kept for these sessions.
+      await channel.request(ServiceName.DeleteSessions, {
+        sessionIds: selectedIds,
+      });
+    } catch (error) {
+      toast({
+        title: 'Could not delete the sessions',
+        description: error instanceof Error ? error.message : String(error),
+        status: 'error',
+        duration: 5000,
+        isClosable: true,
+      });
+      return;
+    }
+    setSelected(new Set());
+    void updateSessions();
+    const removed: SessionsChange = { name: 'removed' };
+    channel.emit(EventName.SessionUpdated, removed);
+  };
+
   return (
     <>
-      <Flex justify="flex-end" mb={4}>
-        <Button
-          onClick={() => {
-            fileInputRef.current?.click();
-          }}
-          size="sm"
-          m={4}
+      <Flex justify="space-between" align="center" gap="16px" mb="24px">
+        <Heading
+          as="h1"
+          fontSize={{ base: '24px', sm: '32px' }}
+          fontWeight={600}
         >
-          Import Session
+          Offline sessions
+        </Heading>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => fileInputRef.current?.click()}
+        >
+          Import session
         </Button>
         <input
           type="file"
@@ -270,188 +197,182 @@ export function SessionList() {
           onChange={handleFileUpload}
         />
       </Flex>
-      <TableContainer fontSize="md">
-        <Table variant="simple">
-          <Thead>
-            {table.getHeaderGroups().map((headerGroup) => (
-              <Tr key={headerGroup.id}>
-                {headerGroup.headers.map((header) => {
-                  const meta = header.column.columnDef.meta as
-                    | {
-                        isNumeric: boolean;
-                      }
-                    | undefined;
-                  return (
-                    <Th
-                      key={header.id}
-                      onClick={header.column.getToggleSortingHandler()}
-                      isNumeric={meta?.isNumeric}
-                      verticalAlign="center"
-                      userSelect="none"
-                    >
-                      <Flex align="center">
-                        {flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                        <chakra.span pl={4}>
-                          {{
-                            asc: (
-                              <VscTriangleUp aria-label="sorted ascending" />
-                            ),
-                            desc: (
-                              <VscTriangleDown aria-label="sorted descending" />
-                            ),
-                          }[header.column.getIsSorted() as string] ?? null}
-                        </chakra.span>
-                      </Flex>
-                    </Th>
-                  );
-                })}
-              </Tr>
-            ))}
-          </Thead>
-          <Tbody>
-            {table.getRowModel().rows.map((row) => (
-              <Tr key={row.id} _hover={{ cursor: 'pointer' }}>
-                {row.getVisibleCells().map((cell, index) => {
-                  const meta = cell.column.columnDef.meta as
-                    | {
-                        isNumeric: boolean;
-                      }
-                    | undefined;
-                  return (
-                    <Td
-                      key={cell.id}
-                      isNumeric={meta?.isNumeric}
-                      onClick={() => {
-                        if (index !== 0)
-                          navigate(`/session/${row.original.id}`);
-                      }}
-                    >
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext(),
-                      )}
-                    </Td>
-                  );
-                })}
-              </Tr>
-            ))}
-          </Tbody>
-        </Table>
-      </TableContainer>
-      <Flex mt={4}>
-        <Flex gap={16} align="center" ml={4}>
-          <Flex gap={1}>
-            <IconButton
-              aria-label={'Goto 1st Page'}
-              onClick={() => table.setPageIndex(0)}
-              disabled={!table.getCanPreviousPage()}
+      {stored.name === 'unavailable' && (
+        <Panel px="20px" py="32px" color="page.danger" role="alert">
+          Your sessions could not be read. Reload the page to try again.
+        </Panel>
+      )}
+      {stored.name === 'loaded' && sessions.length === 0 && (
+        <Panel px="20px" py="32px" color="page.muted">
+          No sessions yet. Offline recordings you make with the rrweb button in
+          your toolbar are kept here, in this browser.
+        </Panel>
+      )}
+      {sessions.length > 0 && (
+        <Panel overflow="hidden">
+          <Flex align="center" gap="8px" minH="52px" px="20px" fontSize="14px">
+            <Checkbox
+              isChecked={allShownSelected}
+              isIndeterminate={selectedIds.length > 0 && !allShownSelected}
+              onChange={() =>
+                setSelected(
+                  new Set(allShownSelected ? [] : shown.map((s) => s.id)),
+                )
+              }
+              mr="auto"
             >
-              <FiChevronsLeft />
-            </IconButton>
-            <IconButton
-              aria-label={'Goto Previous Page'}
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
+              <Text as="span" fontSize="14px" color="page.muted">
+                {selectedIds.length > 0
+                  ? `${selectedIds.length} selected`
+                  : 'Select all'}
+              </Text>
+            </Checkbox>
+            {selectedIds.length > 0 && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  isLoading={downloading}
+                  loadingText="Downloading"
+                  onClick={() => void downloadSelected()}
+                >
+                  Download
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  // A session deleted before its turn would not be saved.
+                  isDisabled={downloading}
+                  onClick={() => void deleteSelected()}
+                >
+                  Delete
+                </Button>
+              </>
+            )}
+          </Flex>
+          <Box as="ul" listStyleType="none" aria-label="Offline sessions">
+            {shown.map((session) => (
+              <SessionRow
+                key={session.id}
+                session={session}
+                selected={selected.has(session.id)}
+                onToggle={() => toggle(session.id)}
+                onRename={(name) => rename(session, name)}
+              />
+            ))}
+          </Box>
+          {sessions.length > limit && (
+            <Button
+              variant="secondary"
+              size="sm"
+              m="16px 20px"
+              onClick={() => setLimit(limit + SHOWN_AT_ONCE)}
             >
-              <FiChevronLeft />
-            </IconButton>
-          </Flex>
-          <Flex gap={1} fontSize="md">
-            <Text>Page</Text>
-            <Text as="b" w={12}>
-              {`${
-                table.getState().pagination.pageIndex + 1
-              } of ${table.getPageCount()}`}
-            </Text>
-          </Flex>
-          <Divider orientation="vertical" />
-          <Flex gap={1} justify="center" align="center" fontSize="md">
-            <Text w={28}>Go to page:</Text>
-            <Input
-              w={20}
-              size="md"
-              type="number"
-              defaultValue={table.getState().pagination.pageIndex + 1}
-              onChange={(e) => {
-                const page = e.target.value ? Number(e.target.value) - 1 : 0;
-                table.setPageIndex(page);
-              }}
+              Show more
+            </Button>
+          )}
+        </Panel>
+      )}
+    </>
+  );
+}
+
+function SessionRow({
+  session,
+  selected,
+  onToggle,
+  onRename,
+}: {
+  session: Session;
+  selected: boolean;
+  onToggle: () => void;
+  onRename: (name: string) => void;
+}) {
+  const [name, setName] = useState<
+    { state: 'shown' } | { state: 'editing'; draft: string }
+  >({ state: 'shown' });
+
+  const shownName = sessionTitle(session);
+  const save = () => {
+    if (name.state !== 'editing') return;
+    const draft = name.draft.trim();
+    setName({ state: 'shown' });
+    if (draft && draft !== session.name) onRename(draft);
+  };
+
+  return (
+    <Flex
+      as="li"
+      role="group"
+      align="center"
+      gap="16px"
+      minH="60px"
+      px="20px"
+      py="10px"
+      borderTop="1px solid"
+      borderColor="page.rule"
+    >
+      <Checkbox
+        isChecked={selected}
+        onChange={onToggle}
+        aria-label={`Select ${shownName}`}
+      />
+      <Box flex="1" minW={0}>
+        {name.state === 'editing' ? (
+          <Input
+            size="sm"
+            maxW="420px"
+            autoFocus
+            aria-label="Session name"
+            value={name.draft}
+            onChange={(e) =>
+              setName({ state: 'editing', draft: e.target.value })
+            }
+            onBlur={save}
+            onKeyDown={(e) => {
+              // Enter that confirms an input method's suggestion is not a save.
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'Enter') save();
+              if (e.key === 'Escape') setName({ state: 'shown' });
+            }}
+          />
+        ) : (
+          <Flex align="center" gap="4px">
+            <Link
+              href={sessionPage(session.id)}
+              fontWeight={600}
+              textDecoration="none"
+              _hover={{ textDecoration: 'underline' }}
+              noOfLines={1}
+              wordBreak="break-all"
+              title={shownName}
+            >
+              {shownName}
+            </Link>
+            <IconButton
+              aria-label={`Rename ${shownName}`}
+              size="xs"
+              variant="ghost"
+              icon={<FiEdit3 />}
+              // Out of the way until the row is pointed at or tabbed into.
+              opacity={0}
+              _groupHover={{ opacity: 1 }}
+              _focusVisible={{ opacity: 1, boxShadow: 'outline' }}
+              onClick={() => setName({ state: 'editing', draft: session.name })}
             />
           </Flex>
-          <Flex gap={1}>
-            <IconButton
-              aria-label={'Goto Next Page'}
-              onClick={() => table.nextPage()}
-              disabled={!table.getCanNextPage()}
-            >
-              <FiChevronRight />
-            </IconButton>
-            <IconButton
-              aria-label={'Goto last Page'}
-              onClick={() => table.setPageIndex(table.getPageCount() - 1)}
-              disabled={!table.getCanNextPage()}
-            >
-              <FiChevronsRight />
-            </IconButton>
-          </Flex>
-        </Flex>
-        <Spacer />
-        <Flex gap={8} align="center" mr={4}>
-          <Select
-            variant="outline"
-            size="md"
-            value={table.getState().pagination.pageSize}
-            onChange={(e) => {
-              table.setPageSize(Number(e.target.value));
-            }}
-          >
-            {[10, 20, 30, 40, 50].map((pageSize) => (
-              <option key={pageSize} value={pageSize}>
-                Show {pageSize} items
-              </option>
-            ))}
-          </Select>
-          {Object.keys(rowSelection).length > 0 && (
-            <Flex gap={1}>
-              <Button
-                mr={4}
-                size="md"
-                colorScheme="red"
-                onClick={() => {
-                  if (table.getSelectedRowModel().flatRows.length === 0) return;
-                  const ids = table
-                    .getSelectedRowModel()
-                    .flatRows.map((row) => row.original.id);
-                  void deleteSessions(ids).then(() => {
-                    setRowSelection({});
-                    void updateSessions();
-                    channel.emit(EventName.SessionUpdated, {});
-                  });
-                }}
-              >
-                Delete
-              </Button>
-              <Button
-                mr={4}
-                size="md"
-                colorScheme="green"
-                onClick={() => {
-                  const selectedRows = table.getSelectedRowModel().flatRows;
-                  if (selectedRows.length === 0) return;
-                  void downloadSessions(
-                    selectedRows.map((row) => row.original.id),
-                  );
-                }}
-              >
-                Download
-              </Button>
-            </Flex>
-          )}
-        </Flex>
-      </Flex>
-    </>
+        )}
+        <Text fontSize="13px" color="page.muted">
+          {new Date(session.createTimestamp).toLocaleString()}
+        </Text>
+      </Box>
+      <Box flexShrink={0}>
+        <ShareAction
+          look="secondary"
+          sessionId={session.id}
+          recordedAs={recordingKindOf(session)}
+        />
+      </Box>
+    </Flex>
   );
 }

@@ -1,21 +1,20 @@
-export function isFirefox(): boolean {
-  return (
-    (typeof window !== 'undefined' &&
-      window.navigator?.userAgent.toLowerCase().includes('firefox')) ||
-    false
-  );
-}
+import type { Session, SessionSource } from '~/types';
 
-export function isInCrossOriginIFrame(): boolean {
-  if (window.parent !== window) {
-    try {
-      void window.parent.location.origin;
-    } catch (error) {
-      return true;
-    }
-  }
-  return false;
-}
+/** A non-empty string, as every stored or received identifier must be. */
+export const filled = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '';
+
+/**
+ * How a session was recorded. Sessions stored before Cloud mode have no
+ * `recordedAs`; they may have been imported, so their masking is unknown.
+ */
+export const recordingKindOf = (
+  session: Pick<Session, 'recordedAs'>,
+): SessionSource => session.recordedAs ?? 'unknown';
+
+/** 2.4.2 could store a blank name, and the name is the link to the session. */
+export const sessionTitle = (session: Pick<Session, 'name'>): string =>
+  session.name.trim() || 'Untitled session';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
