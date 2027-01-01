@@ -688,6 +688,25 @@ describe('secret redaction boundary', () => {
     },
   );
 
+  it.each(['"', '(', '=', ' ', '%20', '%22'])(
+    'redacts a relative share path after %j',
+    (prefix) => {
+      const shareToken = 'a'.repeat(43);
+      expect(
+        createSecretRedactor().redact(`open${prefix}shares/${shareToken}`),
+      ).toBe(`open${prefix}shares/[REDACTED]`);
+    },
+  );
+
+  it.each(['my-shares', 'my.shares', 'my_shares'])(
+    'leaves the unrelated %s path alone',
+    (segment) => {
+      const shareToken = 'a'.repeat(43);
+      const value = `${segment}/${shareToken}`;
+      expect(createSecretRedactor().redact(value)).toBe(value);
+    },
+  );
+
   it('preserves share paths that do not contain a valid token', () => {
     const value = '/shares/short-token, still a safe path';
 
