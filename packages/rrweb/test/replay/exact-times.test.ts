@@ -90,8 +90,8 @@ describe('events at the end or at the time of a pause', () => {
       })()
     `);
     expect(seen).toEqual([1700, 200]);
-    await tab.evaluate('replayer.pause(150)');
-    expect(await tab.evaluate('replayer.getCurrentTime()')).toBe(150);
+    await tab.evaluate('replayer.pause(200)');
+    expect(await tab.evaluate('replayer.getCurrentTime()')).toBe(200);
   });
 
   it('applies the last event when it seeks to the end after another seek', async () => {
@@ -99,6 +99,20 @@ describe('events at the end or at the time of a pause', () => {
     await tab.evaluate('replayer.pause(150)');
     await tab.evaluate('replayer.pause(200)');
     expect(await tab.evaluate('scrollY()')).toBe(1700);
+  });
+
+  it('reports where a handler went during a seek to the end', async () => {
+    await replay([custom(100, 'a'), custom(200, 'last')]);
+    await tab.evaluate(`
+      let sought = false;
+      replayer.on('event-cast', ({ data }) => {
+        if (sought || data.tag !== 'a') return;
+        sought = true;
+        replayer.pause(150);
+      });
+      replayer.pause(200);
+    `);
+    expect(await tab.evaluate('replayer.getCurrentTime()')).toBe(150);
   });
 
   it('applies an event that is added at the end after a seek there', async () => {

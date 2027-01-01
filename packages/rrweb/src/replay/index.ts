@@ -647,7 +647,9 @@ export class Replayer {
     if (typeof timeOffset === 'number') {
       this.play(timeOffset);
       this.service.send({ type: 'PAUSE' });
-      if (end !== null) this.pastEnd = this.getCurrentTime() - end;
+      const pastEnd = end === null ? 0 : this.getCurrentTime() - end;
+      // it is further off when a handler went elsewhere during the seek
+      if (Math.abs(pastEnd) < 1) this.pastEnd = pastEnd;
     }
     this.iframe.contentDocument
       ?.getElementsByTagName('html')[0]
