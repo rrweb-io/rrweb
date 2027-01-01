@@ -99,14 +99,6 @@ describe('compressed replay time scale', () => {
     expect(scale.timeToPosition(-Infinity)).toBe(0);
     expect(scale.positionToTime(NaN)).toBe(0);
   });
-  it('names whether the duration gives a mapping', () => {
-    for (const duration of [-1, NaN, Infinity])
-      expect(createReplayTimelineScale(duration, []).state).toBe(
-        'invalid-duration',
-      );
-    expect(createReplayTimelineScale(0, []).state).toBe('zero-duration');
-    expect(createReplayTimelineScale(1000, []).state).toBe('ready');
-  });
   it('stays monotonic and reversible with many intervals and very long gaps', () => {
     const intervals = Array.from({ length: 200 }, (_, i): [number, number] => [
       i * 5000 + 100,

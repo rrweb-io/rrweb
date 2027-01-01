@@ -614,6 +614,18 @@ Triggers resize, do this whenever you change width/height
 triggerResize();
 ```
 
+Updates props after the player is created, for example its size. Call `triggerResize()` after changing `width` or `height`
+
+```ts
+$set(props: Partial<Props>): void;
+```
+
+Removes the player from the page. Do this when you remove its container
+
+```ts
+$destroy(): void;
+```
+
 Plays replay
 
 ```ts
@@ -642,6 +654,8 @@ playRange(
     afterHook: undefined | (() => void) = undefined,
   )
 ```
+
+These methods are set on each player instance, so a subclass of `rrwebPlayer` cannot override them. Wrap the player in your own class or function instead.
 
 ## Sponsors
 

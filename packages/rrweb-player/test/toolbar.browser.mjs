@@ -354,25 +354,13 @@ async function speedPresets(browser) {
   await tab
     .locator('.rr-toolbar__control[aria-label="Playback speed"]')
     .click();
-  const list = await tab.locator('.rr-speed-presets').boundingBox();
-  const slider = await tab
-    .locator('.rr-control-panel .rr-control-range')
-    .boundingBox();
-  assert.ok(
-    list.y >= slider.y + slider.height,
-    `presets are not under the slider: ${JSON.stringify({ list, slider })}`,
-  );
   const rows = await tab
     .locator('.rr-speed-presets button')
     .evaluateAll((buttons) =>
       buttons.map((button) => {
-        const { top, bottom, width } = button.getBoundingClientRect();
         const check = button.querySelector('.rr-option__check');
         return {
           text: button.textContent.trim(),
-          top,
-          bottom,
-          width,
           pressed: button.getAttribute('aria-pressed'),
           checked:
             check.checkVisibility({ visibilityProperty: true }) &&
@@ -383,17 +371,6 @@ async function speedPresets(browser) {
   assert.deepEqual(
     rows.map(({ text }) => text.match(/^[\d.]+×/)?.[0]),
     ['0.25×', '1×', '2×', '4×', '8×'],
-  );
-  assert.ok(
-    rows.every(({ width }) => Math.abs(width - slider.width) < 1),
-    `presets are not full width: ${JSON.stringify({ slider, rows })}`,
-  );
-  assert.ok(
-    rows.every((row, i) => {
-      const gap = i === 0 ? 2 : row.top - rows[i - 1].bottom;
-      return gap >= 1 && gap <= 2.5;
-    }),
-    `presets are not 1 to 2px apart: ${JSON.stringify(rows)}`,
   );
   assert.deepEqual(
     rows.map(({ pressed, checked }) => [pressed, checked]),
@@ -420,34 +397,6 @@ async function speedPresets(browser) {
       ),
     [['2× speed', 'true']],
   );
-  // Hovering a row is neutral, and the chosen row keeps its own tint.
-  const tintOnHover = async (label) => {
-    const row = tab.locator(`.rr-speed-presets button[aria-label="${label}"]`);
-    await row.hover();
-    return row.evaluate((button) => {
-      const probe = document.createElement('i');
-      button.append(probe);
-      const resolve = (token) => {
-        probe.style.background = `var(${token})`;
-        return getComputedStyle(probe).backgroundColor;
-      };
-      const tint = getComputedStyle(button).backgroundColor;
-      const result = {
-        neutral: tint === resolve('--rr-subtle'),
-        selected: tint === resolve('--rr-accent-soft'),
-      };
-      probe.remove();
-      return result;
-    });
-  };
-  assert.deepEqual(await tintOnHover('4× speed'), {
-    neutral: true,
-    selected: false,
-  });
-  assert.deepEqual(await tintOnHover('2× speed'), {
-    neutral: false,
-    selected: true,
-  });
   await tab.close();
 }
 

@@ -77,7 +77,7 @@
   $: downloads = downloadSettings(features?.download);
   export let playerElement: HTMLElement;
   $: jumpOptions = jumpSettings(features?.jump);
-  $: seconds = jumpOptions.interval.seconds;
+  $: seconds = jumpOptions.seconds;
 
   const takesPageKeys = () =>
     showController && jumpSettings(features?.jump).keyboard === 'page';
@@ -106,9 +106,8 @@
    * loaded, as a JSON file.
    */
   function downloadRecording() {
-    if (downloads.kind !== 'enabled' || downloads.json.kind !== 'on') return;
     const fileName = downloadFileName(
-      downloads.json.fileName,
+      downloads.fileName,
       replayer.getMetaData().startTime,
     );
     const doc = playerElement?.ownerDocument ?? document;
@@ -671,7 +670,7 @@
   export function jump(
     direction: -1 | 1,
     source: JumpEvent['source'] = 'button',
-    seconds = jumpSettings(features?.jump).interval.seconds,
+    seconds = jumpSettings(features?.jump).seconds,
   ) {
     live = isLive();
     if (live) return;
@@ -732,41 +731,16 @@
   }
 
   // Root capture sees keys that a closed shadow root hides from the window. Rebind before the next key enters the new root.
-  type RootBinding =
-    | { kind: 'unbound' }
-    | { kind: 'document'; root: Document }
-    | { kind: 'shadow'; root: ShadowRoot };
-  let rootBinding: RootBinding = { kind: 'unbound' };
+  let boundRoot: ShadowRoot | undefined;
   const self = {};
 
   function bindRoot(node: HTMLElement | undefined) {
     const root = node?.getRootNode();
-    const next: RootBinding = !root
-      ? { kind: 'unbound' }
-      : 'host' in root
-        ? { kind: 'shadow', root: root as ShadowRoot }
-        : root.nodeType === Node.DOCUMENT_NODE
-          ? { kind: 'document', root: root as Document }
-          : { kind: 'unbound' };
-    if (
-      next.kind === rootBinding.kind &&
-      (next.kind === 'unbound' ||
-        next.root === (rootBinding as typeof next).root)
-    )
-      return;
-    unbindRoot();
-    if (next.kind === 'shadow')
-      next.root.addEventListener('keydown', handleRootKeydown as EventListener);
-    rootBinding = next;
-  }
-
-  function unbindRoot() {
-    if (rootBinding.kind === 'shadow')
-      rootBinding.root.removeEventListener(
-        'keydown',
-        handleRootKeydown as EventListener,
-      );
-    rootBinding = { kind: 'unbound' };
+    const next = root && 'host' in root ? (root as ShadowRoot) : undefined;
+    if (next === boundRoot) return;
+    boundRoot?.removeEventListener('keydown', handleRootKeydown as EventListener);
+    next?.addEventListener('keydown', handleRootKeydown as EventListener);
+    boundRoot = next;
   }
 
   function handleRootKeydown(event: KeyboardEvent) {
@@ -806,11 +780,7 @@
     const route = routeOf(event);
     if (route.visitedRoots.has(self)) return;
     if (route.widget === 'seen') return;
-    if (
-      rootBinding.kind === 'shadow' &&
-      event.composedPath().includes(rootBinding.root.host)
-    )
-      return;
+    if (boundRoot && event.composedPath().includes(boundRoot.host)) return;
     handlePageKeydown(event);
   }
 
@@ -846,17 +816,28 @@
     );
   }
 
-  function toggleWithSpace(event: KeyboardEvent) {
-    event.preventDefault();
-    if (event.repeat) return;
-    toggle();
-    highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
-  }
-
   // Comma and period jump half the interval, for finer steps.
   const isHalfJumpKey = (key: string) => key === ',' || key === '.';
 
-  function jumpWithKey(key: string) {
+  const takesShortcut = (event: KeyboardEvent) =>
+    jumpOptions.keyboard !== 'off' &&
+    !isLive() &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey;
+
+  function runShortcut(event: KeyboardEvent) {
+    const { key } = event;
+    event.preventDefault();
+    if (key === ' ') {
+      if (event.repeat) return;
+      toggle();
+      highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
+      return;
+    }
     const direction = key === 'ArrowLeft' || key === ',' ? -1 : 1;
     jump(direction, 'keyboard', isHalfJumpKey(key) ? seconds / 2 : seconds);
     highlightShortcut(
@@ -870,14 +851,7 @@
       focusOf(event) !== 'visible' ||
       !showController ||
       !controls ||
-      isLive() ||
-      jumpOptions.keyboard === 'off' ||
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
+      !takesShortcut(event) ||
       (event.key !== 'ArrowLeft' &&
         event.key !== 'ArrowRight' &&
         event.key !== ' ' &&
@@ -932,87 +906,47 @@
         }
       }
     }
-    if (event.key === ' ') {
-      toggleWithSpace(event);
-      return;
-    }
-    event.preventDefault();
-    jumpWithKey(event.key);
+    runShortcut(event);
   }
 
   // Keep screen coordinates so a changed time mapping or a marker moving under the pointer
   // updates the preview.
   type TrackPointer =
-    | { kind: 'outside' | 'awaiting-move' }
+    | { kind: 'outside' }
     | { kind: 'on-marker'; x: number; y: number }
     | { kind: 'on-track'; position: number; x: number; y: number };
   let pointer: TrackPointer = { kind: 'outside' };
-  type Preview =
-    | {
-        kind: 'hidden';
-        reason: 'off' | 'outside' | 'on-marker' | 'awaiting-move';
-      }
-    | { kind: 'pointer'; position: number };
   type PointerTime = { kind: 'away' } | { kind: 'over-track'; time: number };
   // Chapters thicken under the pointer whether or not the seek preview is
   // drawn, so the pointer is followed for either.
   $: tracksPointer = seekPreview || shownChapters.length > 0;
-  const previewOf = (on: boolean, at: TrackPointer): Preview =>
-    !on
-      ? { kind: 'hidden', reason: 'off' }
-      : at.kind === 'on-track'
-        ? { kind: 'pointer', position: at.position }
-        : { kind: 'hidden', reason: at.kind };
+  const onTrack = ({ left, width }: DOMRect, x: number, y: number): TrackPointer =>
+    ({ kind: 'on-track', x, y, position: Math.max(0, Math.min(1, (x - left) / width)) });
   // A change of mapping moves the markers under a still pointer: once they
   // are drawn, look again at what is under it.
-  let mapping = compression.kind === 'on' ? compression.maxIdleShare : 'linear';
-  function mappingChanged(next: typeof compression) {
-    const key = next.kind === 'on' ? next.maxIdleShare : 'linear';
-    if (key === mapping) return;
-    mapping = key;
-    if (pointer.kind === 'on-track' || pointer.kind === 'on-marker')
-      void tick().then(lookAgain);
-  }
   function lookAgain() {
-    if ((pointer.kind !== 'on-track' && pointer.kind !== 'on-marker') || !progress) return;
+    if (pointer.kind === 'outside' || !progress) return;
     const { x, y } = pointer;
     const element = progress.ownerDocument.elementFromPoint(x, y);
     // A point the document cannot hit-test keeps what was seen last.
     if (!element || !progress.contains(element)) return;
+    const rect = progress.getBoundingClientRect();
     if (markerAt(element)) pointer = { kind: 'on-marker', x, y };
-    else {
-      const rect = progress.getBoundingClientRect();
-      if (rect.width)
-        pointer = {
-          kind: 'on-track',
-          x,
-          y,
-          position: Math.max(0, Math.min(1, (x - rect.left) / rect.width)),
-        };
-    }
+    else if (rect.width) pointer = onTrack(rect, x, y);
   }
+  const mappingChanged = (_: typeof compression) => void tick().then(lookAgain);
   $: mappingChanged(compression);
-  $: preview = previewOf(tracksPointer, pointer);
+  $: preview = tracksPointer && pointer.kind === 'on-track' ? pointer : undefined;
   $: pointerTime = ((): PointerTime =>
-    preview.kind === 'pointer'
+    preview
       ? { kind: 'over-track', time: scale.positionToTime(preview.position) }
       : { kind: 'away' })();
   function previewSeek(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
-    const x = event.clientX;
-    const y = event.clientY;
-    if (markersHandle(event)) {
-      pointer = { kind: 'on-marker', x, y };
-      return;
-    }
+    const { clientX: x, clientY: y } = event;
     const rect = progress.getBoundingClientRect();
-    if (!rect.width) return;
-    pointer = {
-      kind: 'on-track',
-      x,
-      y,
-      position: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-    };
+    if (markersHandle(event)) pointer = { kind: 'on-marker', x, y };
+    else if (rect.width) pointer = onTrack(rect, x, y);
   }
 
   // Only players with the seek preview or chapters listen for pointer
@@ -1020,54 +954,31 @@
   // resized track puts a different moment under the pointer, so the preview
   // waits for the next movement. The observer's first report is the size
   // the track already had, not a resize.
-  type TrackSize =
-    | { kind: 'awaiting-initial-size' }
-    | { kind: 'measured'; width: number; height: number };
-  type PreviewListener =
-    | { kind: 'off' }
-    | { kind: 'on'; resize: 'unsupported' | { observer: ResizeObserver; size: TrackSize } };
   function listenForPreview(node: HTMLElement, on: boolean) {
-    const leave = () => {
-      pointer = { kind: 'outside' };
-    };
-    let listener: PreviewListener = { kind: 'off' };
-    const resized = () => {
-      if (listener.kind !== 'on' || listener.resize === 'unsupported') return;
-      const { width, height } = node.getBoundingClientRect();
-      const { size } = listener.resize;
-      if (size.kind === 'measured' && (size.width !== width || size.height !== height)) {
-        pointer = { kind: 'awaiting-move' };
-      }
-      listener.resize.size = { kind: 'measured', width, height };
-    };
+    const leave = () => (pointer = { kind: 'outside' });
+    let stop = () => {};
     const set = (next: boolean) => {
-      if (next === (listener.kind === 'on')) return;
-      const method = next ? 'addEventListener' : 'removeEventListener';
-      node[method]('pointermove', previewSeek as EventListener);
-      node[method]('pointerleave', leave);
-      if (listener.kind === 'on' && listener.resize !== 'unsupported')
-        listener.resize.observer.disconnect();
-      if (!next) {
-        listener = { kind: 'off' };
-        pointer = { kind: 'outside' };
-        return;
-      }
-      if (typeof ResizeObserver === 'undefined') {
-        listener = { kind: 'on', resize: 'unsupported' };
-        return;
-      }
-      const observer = new ResizeObserver(resized);
-      listener = { kind: 'on', resize: { observer, size: { kind: 'awaiting-initial-size' } } };
-      observer.observe(node);
+      stop();
+      stop = () => {};
+      if (!next) return;
+      node.addEventListener('pointermove', previewSeek);
+      node.addEventListener('pointerleave', leave);
+      let size: string | undefined;
+      const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+        const { width, height } = node.getBoundingClientRect();
+        if (size !== undefined && size !== `${width}x${height}`) leave();
+        size = `${width}x${height}`;
+      });
+      observer?.observe(node);
+      stop = () => {
+        node.removeEventListener('pointermove', previewSeek);
+        node.removeEventListener('pointerleave', leave);
+        observer?.disconnect();
+        leave();
+      };
     };
     set(on);
-    return {
-      update: set,
-      destroy() {
-        set(false);
-        pointer = { kind: 'outside' };
-      },
-    };
+    return { update: set, destroy: () => set(false) };
   }
 
   /** Seeks to a point on the track, from 0 to 1. */
@@ -1085,15 +996,7 @@
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
     if (event.key === ' ' || isHalfJumpKey(event.key)) {
-      if (jumpOptions.keyboard === 'off' || isLive() || event.defaultPrevented ||
-        event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
-        return;
-      if (event.key === ' ') {
-        toggleWithSpace(event);
-      } else {
-        event.preventDefault();
-        jumpWithKey(event.key);
-      }
+      if (takesShortcut(event)) runShortcut(event);
       return;
     }
     let timeOffset: number;
@@ -1154,7 +1057,7 @@
   // Listens on the player's root even while the controls are hidden, so a
   // player inside a closed root still claims the keys pressed in it.
   $: bindRoot(playerElement);
-  onDestroy(unbindRoot);
+  onDestroy(() => bindRoot(undefined));
 
   // A liveMode-only update can leave the machine state unchanged. Refresh jump availability after the update.
   const setConfig = replayer.setConfig;
@@ -1484,7 +1387,7 @@
           class="rr-progress__step"
           style="width: {percentage}"
         />
-        {#if seekPreview && preview.kind === 'pointer'}
+        {#if seekPreview && preview}
           <SeekPreview
             time={scale.positionToTime(preview.position)}
             position={preview.position}
