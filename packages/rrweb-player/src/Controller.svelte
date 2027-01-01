@@ -709,114 +709,63 @@
 
   // Store the pointer position so changing the time mapping updates a stationary preview.
   type TrackPointer =
-    | { kind: 'outside' | 'awaiting-move' }
+    | { kind: 'outside' }
     | { kind: 'on-marker'; x: number; y: number }
     | { kind: 'on-track'; position: number; x: number; y: number };
   let pointer: TrackPointer = { kind: 'outside' };
-  type Preview =
-    | {
-        kind: 'hidden';
-        reason: 'off' | 'outside' | 'on-marker' | 'awaiting-move';
-      }
-    | { kind: 'visible'; position: number };
-  const previewOf = (on: boolean, at: TrackPointer): Preview =>
-    !on
-      ? { kind: 'hidden', reason: 'off' }
-      : at.kind === 'on-track'
-        ? { kind: 'visible', position: at.position }
-        : { kind: 'hidden', reason: at.kind };
+  const onTrack = ({ left, width }: DOMRect, x: number, y: number): TrackPointer =>
+    ({ kind: 'on-track', x, y, position: Math.max(0, Math.min(1, (x - left) / width)) });
   // A change of mapping moves the markers under a still pointer: once they
   // are drawn, look again at what is under it.
-  let mapping = compression.kind === 'on' ? compression.maxIdleShare : 'linear';
-  function mappingChanged(next: typeof compression) {
-    const key = next.kind === 'on' ? next.maxIdleShare : 'linear';
-    if (key === mapping) return;
-    mapping = key;
-    if (pointer.kind === 'on-track' || pointer.kind === 'on-marker')
-      void tick().then(lookAgain);
-  }
   function lookAgain() {
-    if ((pointer.kind !== 'on-track' && pointer.kind !== 'on-marker') || !progress) return;
+    if (pointer.kind === 'outside' || !progress) return;
     const { x, y } = pointer;
     const element = progress.ownerDocument.elementFromPoint(x, y);
     // A point the document cannot hit-test keeps what was seen last.
     if (!element || !progress.contains(element)) return;
+    const rect = progress.getBoundingClientRect();
     if (markerAt(element)) pointer = { kind: 'on-marker', x, y };
-    else {
-      const rect = progress.getBoundingClientRect();
-      if (rect.width)
-        pointer = { kind: 'on-track', x, y, position: Math.max(0, Math.min(1, (x - rect.left) / rect.width)) };
-    }
+    else if (rect.width) pointer = onTrack(rect, x, y);
   }
+  const mappingChanged = (_: typeof compression) => void tick().then(lookAgain);
   $: mappingChanged(compression);
-  $: preview = previewOf(seekPreview, pointer);
+  $: preview = seekPreview && pointer.kind === 'on-track' ? pointer : undefined;
   function previewSeek(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
-    const x = event.clientX;
-    const y = event.clientY;
-    if (markersHandle(event)) {
-      pointer = { kind: 'on-marker', x, y };
-      return;
-    }
+    const { clientX: x, clientY: y } = event;
     const rect = progress.getBoundingClientRect();
-    if (!rect.width) return;
-    pointer = {
-      kind: 'on-track',
-      x,
-      y,
-      position: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-    };
+    if (markersHandle(event)) pointer = { kind: 'on-marker', x, y };
+    else if (rect.width) pointer = onTrack(rect, x, y);
   }
 
-  // The first ResizeObserver report describes the initial size. Later reports invalidate
-  // the preview.
-  type TrackSize =
-    | { kind: 'awaiting-initial-size' }
-    | { kind: 'measured'; width: number; height: number };
-  type PreviewListener =
-    | { kind: 'off' }
-    | { kind: 'on'; resize: 'unsupported' | { observer: ResizeObserver; size: TrackSize } };
+  // A resized track puts a different moment under the pointer, so the preview
+  // waits for the next movement. The observer's first report is the size
+  // the track already had, not a resize.
   function listenForPreview(node: HTMLElement, on: boolean) {
-    const leave = () => {
-      pointer = { kind: 'outside' };
-    };
-    let listener: PreviewListener = { kind: 'off' };
-    const resized = () => {
-      if (listener.kind !== 'on' || listener.resize === 'unsupported') return;
-      const { width, height } = node.getBoundingClientRect();
-      const { size } = listener.resize;
-      if (size.kind === 'measured' && (size.width !== width || size.height !== height))
-        pointer = { kind: 'awaiting-move' };
-      listener.resize.size = { kind: 'measured', width, height };
-    };
+    const leave = () => (pointer = { kind: 'outside' });
+    let stop = () => {};
     const set = (next: boolean) => {
-      if (next === (listener.kind === 'on')) return;
-      const method = next ? 'addEventListener' : 'removeEventListener';
-      node[method]('pointermove', previewSeek as EventListener);
-      node[method]('pointerleave', leave);
-      if (listener.kind === 'on' && listener.resize !== 'unsupported')
-        listener.resize.observer.disconnect();
-      if (!next) {
-        listener = { kind: 'off' };
-        pointer = { kind: 'outside' };
-        return;
-      }
-      if (typeof ResizeObserver === 'undefined') {
-        listener = { kind: 'on', resize: 'unsupported' };
-        return;
-      }
-      const observer = new ResizeObserver(resized);
-      listener = { kind: 'on', resize: { observer, size: { kind: 'awaiting-initial-size' } } };
-      observer.observe(node);
+      stop();
+      stop = () => {};
+      if (!next) return;
+      node.addEventListener('pointermove', previewSeek);
+      node.addEventListener('pointerleave', leave);
+      let size: string | undefined;
+      const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+        const { width, height } = node.getBoundingClientRect();
+        if (size !== undefined && size !== `${width}x${height}`) leave();
+        size = `${width}x${height}`;
+      });
+      observer?.observe(node);
+      stop = () => {
+        node.removeEventListener('pointermove', previewSeek);
+        node.removeEventListener('pointerleave', leave);
+        observer?.disconnect();
+        leave();
+      };
     };
     set(on);
-    return {
-      update: set,
-      destroy() {
-        set(false);
-        pointer = { kind: 'outside' };
-      },
-    };
+    return { update: set, destroy: () => set(false) };
   }
 
   const handleProgressClick = (event: MouseEvent) => {
@@ -1181,7 +1130,7 @@
           class="rr-progress__step"
           style="width: {percentage}"
         />
-        {#if preview.kind === 'visible'}
+        {#if preview}
           <SeekPreview
             time={scale.positionToTime(preview.position)}
             position={preview.position}
