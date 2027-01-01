@@ -14,7 +14,9 @@
 }
 .replayer-mouse::after {
   content: '';
-  display: inline-block;
+  position: absolute;
+  left: 0;
+  top: 0;
   width: 20px;
   height: 20px;
   background: rgb(73, 80, 246);
@@ -24,6 +26,64 @@
 }
 .replayer-mouse.active::after {
   animation: click 0.2s ease-in-out 1;
+}
+.replayer-ripples {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+@property --rr-ripple-scale {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+.replayer-mouse__ripple {
+  position: absolute;
+  margin-left: -30px;
+  margin-top: -30px;
+  width: 60px;
+  height: 60px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  animation: click-ripple 0.55s ease-out;
+  /* Clip both faces and their shadows to the same circular wave. */
+  --rr-ripple-mask: radial-gradient(
+    circle closest-side,
+    transparent calc(88% - 1.104px / var(--rr-ripple-scale)),
+    black calc(92% - 0.736px / var(--rr-ripple-scale)),
+    black calc(98% + 0.066px / var(--rr-ripple-scale)),
+    transparent 100%
+  );
+  -webkit-mask-image: var(--rr-ripple-mask);
+  mask-image: var(--rr-ripple-mask);
+}
+.replayer-mouse__ripple::before,
+.replayer-mouse__ripple::after {
+  content: '';
+  position: absolute;
+  border-radius: inherit;
+}
+.replayer-mouse__ripple::before {
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.26));
+  --rr-ripple-mask: radial-gradient(
+    circle closest-side,
+    transparent calc(93.4% - 0.5322px / var(--rr-ripple-scale)),
+    black calc(94.6% - 0.5718px / var(--rr-ripple-scale))
+  );
+  -webkit-mask-image: var(--rr-ripple-mask);
+  mask-image: var(--rr-ripple-mask);
+}
+.replayer-mouse__ripple::after {
+  inset: calc(3% + 0.552px / var(--rr-ripple-scale));
+  background: linear-gradient(135deg, rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0.14));
+  box-shadow:
+    -2.5px -2.5px 1px rgba(255, 255, 255, 0.95),
+    2.5px 2.5px 1.5px rgba(0, 0, 0, 0.48),
+    inset -2.5px -2.5px 1px rgba(255, 255, 255, 0.85),
+    inset 2.5px 2.5px 1.5px rgba(0, 0, 0, 0.38);
 }
 .replayer-mouse.touch-device {
   background-image: none;  /* there's no passive cursor on touch-only screens */
@@ -42,6 +102,8 @@
   transition: left 0.25s linear, top 0.25s linear, border-color 0.2s ease-in-out;
 }
 .replayer-mouse.touch-device::after {
+  left: 33px;
+  top: 33px;
   opacity: 0;  /* there's no passive cursor on touch-only screens */
 }
 .replayer-mouse.touch-device.active::after {
@@ -81,6 +143,22 @@
     opacity: 0.5;
     width: 10px;
     height: 10px;
+  }
+}
+
+@keyframes click-ripple {
+  from {
+    transform: scale(0.22);
+    --rr-ripple-scale: 0.22;
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.78;
+  }
+  to {
+    transform: scale(1.1);
+    --rr-ripple-scale: 1.1;
+    opacity: 0;
   }
 }
 
