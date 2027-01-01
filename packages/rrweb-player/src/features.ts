@@ -126,16 +126,11 @@ export type JumpEvent = {
   source: 'button' | 'keyboard' | 'api';
 };
 
-export type JumpInterval =
-  | { kind: 'default'; seconds: 10 }
-  | { kind: 'invalid'; seconds: 10; value: unknown }
-  | { kind: 'configured'; seconds: number };
-
 export type JumpSettings = {
   // The API jumps whether or not the buttons show.
   buttons: 'off' | 'on';
   keyboard: 'off' | 'player' | 'page';
-  interval: JumpInterval;
+  seconds: number;
 };
 
 export function jumpSettings(jump: PlayerFeatures['jump']): JumpSettings {
@@ -145,17 +140,12 @@ export function jumpSettings(jump: PlayerFeatures['jump']): JumpSettings {
       jump?.keyboard === 'player' || jump?.keyboard === 'page'
         ? jump.keyboard
         : 'off',
-    interval: jumpInterval(jump?.seconds),
+    seconds: jumpSeconds(jump?.seconds),
   };
 }
 
-function jumpInterval(value: unknown): JumpInterval {
-  if (value === undefined) return { kind: 'default', seconds: 10 };
+function jumpSeconds(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? { kind: 'configured', seconds: value }
-    : { kind: 'invalid', seconds: 10, value };
-}
-
-export function jumpSeconds(jump: PlayerFeatures['jump']) {
-  return jumpInterval(jump?.seconds).seconds;
+    ? value
+    : 10;
 }
