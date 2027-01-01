@@ -2,6 +2,12 @@
 export const MAX_CHUNK_BYTES = 1024 * 1024;
 
 /**
+ * How long one POST may take, its answer included. Share and Delete wait for
+ * an upload that is running, so a connection that stalls must end.
+ */
+export const POST_TIMEOUT_MS = 120_000;
+
+/**
  * delivered: the server accepted every line.
  * not-delivered: a POST failed; `unsent` holds that POST's lines and every
  * later one, in order, to send again to the same recording.
@@ -92,6 +98,7 @@ async function postChunk(
         Authorization: `Bearer ${publicKey}`,
       },
       body: lines.join('\n'),
+      signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
   } catch (error) {
     return new Error(

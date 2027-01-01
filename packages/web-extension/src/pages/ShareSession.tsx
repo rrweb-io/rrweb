@@ -12,10 +12,11 @@ import {
   Link,
   Text,
 } from '@chakra-ui/react';
-import { ACCOUNT_HREF } from '~/components/PageChrome';
-import { config, dashboardRecordingUrl } from '~/config';
+import { FiShare2 } from 'react-icons/fi';
+import { config, connectUrl, dashboardRecordingUrl } from '~/config';
 import { LocalDataKey, ServiceName } from '~/types';
 import type {
+  CloudAccount,
   LocalData,
   SessionSource,
   SharedSessions,
@@ -30,13 +31,14 @@ const channel = new Channel();
 type StoredShare =
   | { name: 'loading' }
   | { name: 'not-shared' }
-  | { name: 'pending'; orgName: string }
+  | { name: 'pending'; orgId: string; orgName: string }
   | { name: 'shared'; recordingId: string };
 
 /** This page's own attempt to share the session. */
 type Attempt =
   | { name: 'not-shared' }
-  | { name: 'confirming' }
+  /** `account` is the organization the dialog names, even if it changes. */
+  | { name: 'confirming'; account: CloudAccount }
   | { name: 'uploading' }
   | { name: 'shared'; recordingId: string }
   | { name: 'share-failed'; errorMessage: string };
@@ -53,7 +55,7 @@ function storedShareFrom(
     return { name: 'shared', recordingId: share.recordingId };
   // A pending share is resumed by pressing Share again, in its organization.
   if (share?.state === 'pending')
-    return { name: 'pending', orgName: share.orgName };
+    return { name: 'pending', orgId: share.orgId, orgName: share.orgName };
   return { name: 'not-shared' };
 }
 
@@ -74,13 +76,14 @@ function useStoredShare(sessionId: string): StoredShare {
       changes: Record<string, Browser.Storage.StorageChange>,
     ) => {
       const change = changes[LocalDataKey.sharedSessions];
-      if (change)
-        setShare(
-          storedShareFrom(
-            change.newValue as SharedSessions | undefined,
-            sessionId,
-          ),
-        );
+      if (!change) return;
+      const next = storedShareFrom(
+        change.newValue as SharedSessions | undefined,
+        sessionId,
+      );
+      // An uploaded recording's local copy is deleted, and its entry with it.
+      // A page still showing it keeps the link to the one in rrweb.
+      setShare((share) => (share.name === 'shared' ? share : next));
     };
     Browser.storage.local.onChanged.addListener(onChanged);
     return () => {
@@ -114,9 +117,11 @@ const linkProps = { as: 'a', target: '_blank', rel: 'noreferrer' } as const;
  * masked. Once shared it opens the cloud copy instead.
  */
 export function ShareSession({
+  look,
   sessionId,
   recordedAs,
 }: {
+  look: 'primary' | 'secondary';
   sessionId: string;
   recordedAs: SessionSource;
 }) {
@@ -125,6 +130,7 @@ export function ShareSession({
   return (
     <ShareOneSession
       key={sessionId}
+      look={look}
       sessionId={sessionId}
       recordedAs={recordedAs}
     />
@@ -132,9 +138,11 @@ export function ShareSession({
 }
 
 function ShareOneSession({
+  look,
   sessionId,
   recordedAs,
 }: {
+  look: 'primary' | 'secondary';
   sessionId: string;
   recordedAs: SessionSource;
 }) {
@@ -155,7 +163,7 @@ function ShareOneSession({
       <Button
         {...linkProps}
         href={dashboardRecordingUrl(shared.recordingId)}
-        variant="quiet"
+        variant={look}
         size="sm"
       >
         Open in rrweb
@@ -163,13 +171,20 @@ function ShareOneSession({
     );
   if (connection.name === 'not-connected')
     return (
-      // The Account page, in this tab, links to the dashboard that connects
-      // an organization; this page follows the connection when that is done.
-      <Button as="a" href={ACCOUNT_HREF} variant="quiet" size="sm">
+      // The dashboard connects an organization; this page follows along.
+      <Button {...linkProps} href={connectUrl()} variant={look} size="sm">
         Connect to share
       </Button>
     );
   const org = connection.account;
+  if (stored.name === 'pending' && stored.orgId !== org.orgId)
+    return (
+      <Button {...linkProps} href={connectUrl()} variant={look} size="sm">
+        Connect {stored.orgName} to finish sharing
+      </Button>
+    );
+
+  const confirmed = attempt.name === 'confirming' ? attempt.account : org;
 
   const upload = async () => {
     setAttempt({ name: 'uploading' });
@@ -178,7 +193,7 @@ function ShareOneSession({
       result = shareResultFrom(
         await channel.request(ServiceName.ShareSession, {
           sessionId,
-          orgId: org.orgId,
+          orgId: confirmed.orgId,
         }),
       );
     } catch (error) {
@@ -191,18 +206,25 @@ function ShareOneSession({
   };
 
   return (
-    <Flex direction="column" align="flex-start" gap="4px">
+    <Flex direction="column" align="flex-end" gap="4px">
       <Button
-        variant="quiet"
+        variant={look}
         size="sm"
+        leftIcon={<FiShare2 />}
         isLoading={attempt.name === 'uploading'}
         loadingText="Uploading"
-        onClick={() => setAttempt({ name: 'confirming' })}
+        onClick={() => setAttempt({ name: 'confirming', account: org })}
       >
         Share
       </Button>
+      {stored.name === 'pending' &&
+        (attempt.name === 'not-shared' || attempt.name === 'confirming') && (
+          <Text fontSize="12px" color="page.muted">
+            Not fully uploaded to {stored.orgName}
+          </Text>
+        )}
       {attempt.name === 'share-failed' && (
-        <Text fontSize="12px" color="red.300" role="alert">
+        <Text fontSize="12px" color="page.danger" role="alert">
           {attempt.errorMessage}
         </Text>
       )}
@@ -213,7 +235,7 @@ function ShareOneSession({
         isCentered
       >
         <AlertDialogOverlay>
-          <AlertDialogContent bg="brand.surface" color="white" mx="16px">
+          <AlertDialogContent mx="16px">
             <AlertDialogHeader fontSize="18px" fontWeight={600}>
               {stored.name === 'pending'
                 ? `Finish uploading this recording to ${stored.orgName}?`
@@ -221,13 +243,14 @@ function ShareOneSession({
             </AlertDialogHeader>
             <AlertDialogBody fontSize="14px">
               {stored.name === 'pending'
-                ? `This finishes the earlier upload to ${stored.orgName} in rrweb.`
-                : `This uploads the recording to ${org.orgName} in rrweb.`}{' '}
+                ? `This finishes the earlier upload to ${stored.orgName} in rrweb. Part of the recording may already be there.`
+                : `This uploads the recording to ${confirmed.orgName} in rrweb.`}{' '}
               {recordedAs === 'cloud'
                 ? 'Typed form input was masked when this was recorded.'
                 : recordedAs === 'unknown'
-                ? 'This session may have been imported, so it may contain anything typed on the recorded page, passwords included.'
-                : "Offline recordings don't mask form fields, so anything typed into forms on this page will be uploaded. Password fields stay masked."}
+                ? // Version 2.4.2 followed the person to other tabs.
+                  'This session was imported or recorded by an older version, so it may show other tabs you had open and anything typed in them, passwords included. Watch it before you share it.'
+                : "Offline recordings don't mask form fields, so everything in the forms on every recorded page will be uploaded, including fields that were already filled in. Password fields stay masked."}
               <Text mt="12px">
                 <Link href={config.privacyPolicyUrl} isExternal>
                   Read how rrweb handles your recordings in our privacy policy
@@ -237,18 +260,12 @@ function ShareOneSession({
             <AlertDialogFooter gap="8px">
               <Button
                 ref={cancelRef}
-                variant="quiet"
+                variant="secondary"
                 onClick={() => setAttempt({ name: 'not-shared' })}
               >
                 Cancel
               </Button>
-              <Button
-                bg="white"
-                color="#0A1325"
-                _hover={{ bg: 'whiteAlpha.800' }}
-                _active={{ bg: 'whiteAlpha.700' }}
-                onClick={() => void upload()}
-              >
+              <Button variant="primary" onClick={() => void upload()}>
                 Upload and share
               </Button>
             </AlertDialogFooter>

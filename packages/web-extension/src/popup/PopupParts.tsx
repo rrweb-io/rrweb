@@ -50,18 +50,15 @@ export function LoadingView() {
 
 /**
  * The rrweb homepage header logo: the mark in a glass pill, then the wordmark.
- * On the full pages it is the dashboard's size, and the wordmark hides on
- * narrow windows.
  */
-export function Logo({ size = 'popup' }: { size?: 'popup' | 'page' }) {
-  const page = size === 'page';
+export function Logo() {
   return (
     <Flex align="center" gap="10px" flexShrink={0}>
       <Flex
         as="span"
         align="center"
         px="10px"
-        py={page ? '6px' : '7px'}
+        py="7px"
         borderRadius="14px"
         bg="rgba(255,255,255,0.12)"
         border="1px solid rgba(255,255,255,0.20)"
@@ -73,9 +70,8 @@ export function Logo({ size = 'popup' }: { size?: 'popup' | 'page' }) {
         src="/rrweb-wordmark.svg"
         alt=""
         aria-hidden="true"
-        h={page ? '28px' : '22px'}
+        h="22px"
         w="auto"
-        display={page ? { base: 'none', sm: 'block' } : undefined}
       />
     </Flex>
   );
@@ -142,13 +138,9 @@ export function RecordingControls({
   const { status } = recorder;
   if (!isRunning(status)) return null;
   const recording = status.state === 'recording';
-  // While paused, the timer shows the time recorded until the pause.
-  const startTime = recording
-    ? status.startTimestamp
-    : Date.now() - status.pausedTimestamp + status.startTimestamp;
   return (
     <Flex align="center" justify="center" gap="12px" mb="16px">
-      <Timer startTime={startTime} ticking={recording} />
+      <Timer status={status} />
       <IconButton
         aria-label={recording ? 'Pause recording' : 'Resume recording'}
         title={recording ? 'Pause recording' : 'Resume recording'}

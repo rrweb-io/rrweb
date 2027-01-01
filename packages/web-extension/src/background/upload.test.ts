@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chunkLines, MAX_CHUNK_BYTES, uploadEvents } from './upload';
+import {
+  chunkLines,
+  MAX_CHUNK_BYTES,
+  POST_TIMEOUT_MS,
+  uploadEvents,
+} from './upload';
 
 const target = {
   apiUrl: 'https://api.rrweb.com',
@@ -87,17 +92,56 @@ describe('uploadEvents', () => {
         new Response('quota', { status: 429, statusText: 'Too Many' }),
       );
     const half = 'y'.repeat(MAX_CHUNK_BYTES / 2 + 1);
-    const lines = [half, half, half];
+    const lines = ['a' + half, 'b' + half, 'c' + half];
     const result = await uploadEvents(target, lines, fetchFn);
     expect(fetchFn).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({
       state: 'not-delivered',
-      unsent: [half, half],
+      unsent: ['b' + half, 'c' + half],
     });
     if (result.state === 'not-delivered')
       expect(result.error.message).toBe(
         'rrweb refused the upload (429 Too Many): quota',
       );
+  });
+
+  it.each([
+    ['a POST', new Error('The operation timed out.')],
+    ['an error answer', 'rrweb refused the upload (503)'],
+  ])('gives up %s that stalls, and keeps its lines', async (stalled, error) => {
+    const limit = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(limit.signal);
+    const fetchFn = vi.fn((_url: unknown, init?: RequestInit) => {
+      const never = new Promise<never>((_resolve, reject) =>
+        init?.signal?.addEventListener('abort', () =>
+          reject(new Error('The operation timed out.')),
+        ),
+      );
+      return stalled === 'a POST'
+        ? never
+        : Promise.resolve({
+            ok: false,
+            status: 503,
+            statusText: '',
+            text: () => never,
+          } as unknown as Response);
+    });
+    const uploading = uploadEvents(target, ['a', 'b'], fetchFn);
+    await Promise.resolve();
+    expect(timeout).toHaveBeenCalledWith(POST_TIMEOUT_MS);
+    limit.abort();
+    const result = await uploading;
+    expect(result).toMatchObject({
+      state: 'not-delivered',
+      unsent: ['a', 'b'],
+    });
+    if (result.state === 'not-delivered')
+      expect(result.error.message).toContain(
+        typeof error === 'string' ? error : error.message,
+      );
+    timeout.mockRestore();
   });
 
   it('saves what is still unsent after each accepted POST but the last', async () => {

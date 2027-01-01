@@ -12,16 +12,19 @@ const ShareSession =
 
 /** "Share" for an offline session, on Chromium only. */
 export function ShareAction({
+  look,
   sessionId,
   recordedAs,
 }: {
+  /** primary where one session is shown, secondary on each row of a list. */
+  look: 'primary' | 'secondary';
   sessionId: string;
   recordedAs: SessionSource;
 }) {
   if (ShareSession === 'share-disabled') return null;
   return (
     <Suspense fallback={null}>
-      <ShareSession sessionId={sessionId} recordedAs={recordedAs} />
+      <ShareSession look={look} sessionId={sessionId} recordedAs={recordedAs} />
     </Suspense>
   );
 }

@@ -2,7 +2,7 @@ import type Channel from '~/utils/channel';
 import { EventName, ServiceName } from '~/types';
 import type { RecordedEvent, ShareResult } from '~/types';
 import type { createRecorder } from './recorder';
-import type { createSessionSharing } from './shareSession';
+import { parseShareRequest, type createSessionSharing } from './shareSession';
 
 /** What the handlers act on, once the background has finished starting. */
 export type BackgroundServices = {
@@ -69,8 +69,11 @@ export function registerHandlers(
       !sessionIds.every((id) => typeof id === 'string' && id !== '')
     )
       throw new Error('Delete needs a list of session IDs.');
-    const { sharing } = await ready;
+    const { sharing, recorder } = await ready;
     await sharing.deleteSessions(sessionIds as string[]);
+    await recorder
+      .clearUploadError(sessionIds as string[])
+      .catch(logFailure('clear the last error'));
     return undefined;
   });
 
@@ -91,7 +94,15 @@ export function registerHandlers(
         }
         // An upload can outlast an idle worker's lifetime when no recording
         // keeps the worker running.
-        return options.keepAliveWhile(services.sharing.share(request));
+        const result = await options.keepAliveWhile(
+          services.sharing.share(request),
+        );
+        const shared = parseShareRequest(request);
+        if (result.name === 'shared' && shared !== 'invalid')
+          await services.recorder
+            .clearUploadError([shared.sessionId])
+            .catch(logFailure('clear the last error'));
+        return result;
       },
     );
   }

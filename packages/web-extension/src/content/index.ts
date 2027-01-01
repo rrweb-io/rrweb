@@ -32,22 +32,30 @@ if (!contentGlobal.__rrwebExtensionContentLoaded) {
 function init() {
   const channel = new Channel();
 
+  // The page script is listening for StartRecord.
+  let pageScriptReady = false;
+  // A start the background asked for, waiting for the page script.
+  let pendingStart: StartRecordPayload | undefined;
+
   // Open while this document lives, so the background learns when it goes.
   let pagePort: Runtime.Port | null = null;
   const keepPagePort = () => {
     if (pagePort) return;
     pagePort = Browser.runtime.connect({ name: RECORDED_PAGE_PORT });
-    // the background restarted; reconnect on the next start
+    // The background is gone, and the recording with it: stop the page too.
+    // The next start reconnects.
     pagePort.onDisconnect.addListener(() => {
       pagePort = null;
+      pendingStart = undefined;
+      if (pageScriptReady)
+        window.postMessage(
+          { message: MessageName.StopRecord },
+          location.origin,
+        );
     });
   };
   keepPagePort();
 
-  // The page script is listening for StartRecord.
-  let pageScriptReady = false;
-  // A start the background asked for, waiting for the page script.
-  let pendingStart: StartRecordPayload | undefined;
   const startWhenReady = () => {
     if (!pageScriptReady || !pendingStart) return;
     const { config, token } = pendingStart;

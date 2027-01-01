@@ -49,7 +49,47 @@ describe('site privacy markers', () => {
   it('keep Cloud input masking when marked parts are recorded', () => {
     expect(recordConfigFor('cloud', 'ignore')).toMatchObject({
       maskAllInputs: true,
-      maskTextSelector: '[contenteditable]:not([contenteditable="false"])',
+      maskTextSelector:
+        '[contenteditable]:not([contenteditable="false"]), :read-write',
     });
+  });
+
+  it('keep what sites copy into hidden fields out of Cloud recordings', async () => {
+    document.body.innerHTML = '<input type="hidden" value="typed before">';
+    const field = document.querySelector('input')!;
+    const events: eventWithTime[] = [];
+    const stop = record({
+      ...recordConfigFor('cloud', 'ignore'),
+      emit: (event) => events.push(event),
+    });
+    field.value = 'typed later';
+    field.setAttribute('value', 'typed later');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<p>Still recorded</p><input type="hidden" value="typed in a new one"><datalist><option value="typed suggestion"></datalist>',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    stop?.();
+    const recorded = JSON.stringify(events);
+    expect(recorded).toContain('Still recorded');
+    expect(recorded).not.toContain('typed');
+  });
+
+  it('keep chosen file names and rich text out of Cloud recordings', () => {
+    document.body.innerHTML =
+      '<p>Still recorded</p><div contenteditable><b>typed</b></div><input type="file">';
+    const field = document.querySelector('input')!;
+    Object.defineProperty(field, 'value', { value: 'typed.pdf' });
+    const events: eventWithTime[] = [];
+    const stop = record({
+      ...recordConfigFor('cloud', 'ignore'),
+      emit: (event) => events.push(event),
+    });
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    stop?.();
+    const recorded = JSON.stringify(events);
+    expect(recorded).toContain('Still recorded');
+    expect(recorded).not.toContain('typed');
   });
 });

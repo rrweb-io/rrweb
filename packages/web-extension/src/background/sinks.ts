@@ -23,7 +23,11 @@ export type RecordingSink = {
   destination: Destination;
   recordConfig: recordOptions<eventWithTime>; // sent to the page with StartRecord
   add(event: eventWithTime): void;
-  finish(title: string): Promise<FinishResult>;
+  /**
+   * `onStored` runs once closing the browser loses nothing: the session is
+   * stored, and a cloud recording's upload with it. The upload follows.
+   */
+  finish(title: string, onStored?: () => void): Promise<FinishResult>;
   /** Close the gap left by a pause by moving stored events later. */
   shiftEvents(ms: number): void;
 };
@@ -50,6 +54,7 @@ type SinkDeps = {
   uploadSession: (
     sessionId: string,
     account: CloudAccount,
+    onPending: () => void,
   ) => Promise<ShareResult>;
   /** Delete a stored session and everything its upload kept. */
   deleteSession: (sessionId: string) => Promise<void>;
@@ -85,12 +90,23 @@ export function recordConfigFor(
         maskAllInputs: true,
         // Rich-text editors, such as chat and email composers, are not form
         // fields: their typed text is page text, masked here too.
-        maskTextSelector: '[contenteditable]:not([contenteditable="false"])',
+        // `:read-write` adds documents made editable with `designMode`.
+        maskTextSelector:
+          '[contenteditable]:not([contenteditable="false"]), :read-write',
+        // rrweb masks none of these: sites copy typed text into hidden fields
+        // and suggestions, and a file field's value is the chosen file's name.
+        blockSelector: 'input[type="hidden"], input[type="file"], datalist',
         slimDOMOptions: 'all',
         inlineStylesheet: true,
         ...markers,
       }
     : { recordCrossOriginIframes: false, ...markers };
+}
+
+/** The tab the popup's start message names, if it names one. */
+export function tabIdOf(request: unknown): number | undefined {
+  const tabId = (request as { tabId?: unknown } | null | undefined)?.tabId;
+  return typeof tabId === 'number' && tabId >= 0 ? tabId : undefined;
 }
 
 /** What startRecording decided to record into. */
@@ -132,7 +148,7 @@ export function createSink(target: SinkTarget, deps: SinkDeps): RecordingSink {
         event.timestamp += ms;
       });
     },
-    finish: async (title) => {
+    finish: async (title, onStored) => {
       const now = Date.now();
       const session: Session = {
         id: deps.randomId(),
@@ -146,9 +162,13 @@ export function createSink(target: SinkTarget, deps: SinkDeps): RecordingSink {
       };
       await deps.addSession(session, events);
       const openUrl = deps.getURL(sessionPage(session.id));
-      if (target.kind === 'offline')
+      if (target.kind === 'offline') {
+        onStored?.();
         return { state: 'saved', session, openUrl };
-      const result = await deps.uploadSession(session.id, target.account);
+      }
+      const result = await deps.uploadSession(session.id, target.account, () =>
+        onStored?.(),
+      );
       if (result.name === 'share-failed')
         return {
           state: 'upload-failed',

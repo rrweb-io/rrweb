@@ -62,6 +62,8 @@ describe('buildManifest', () => {
 
   it('gives Firefox no content script, no access to every site and no Cloud', () => {
     expect(firefox.manifest_version).toBe(2);
+    // Firefox would unload the page, and a paused recording with it.
+    expect(firefox.background).toMatchObject({ persistent: true });
     expect(firefox).not.toHaveProperty('content_scripts');
     expect(JSON.stringify(firefox)).not.toContain('<all_urls>');
     expect(firefox).not.toHaveProperty('host_permissions');

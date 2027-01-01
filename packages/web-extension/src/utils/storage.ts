@@ -48,8 +48,14 @@ export async function getSessionStore() {
 export async function addSession(session: Session, events: eventWithTime[]) {
   const eventStore = await getEventStore();
   await eventStore.put(EventStoreName, { id: session.id, events });
-  const store = await getSessionStore();
-  await store.add(SessionStoreName, session);
+  try {
+    const store = await getSessionStore();
+    await store.add(SessionStoreName, session);
+  } catch (error) {
+    // Events without a session could be neither seen nor deleted.
+    await eventStore.delete(EventStoreName, session.id);
+    throw error;
+  }
 }
 
 export async function updateSession(
@@ -102,10 +108,16 @@ export async function deleteSessions(ids: string[]) {
   });
 }
 
+/** Chrome drops downloads past ten a second from one page. */
+export const DOWNLOAD_INTERVAL_MS = 150;
+
+/** Save each session as a file of its own. Resolves after the last one. */
 export async function downloadSessions(ids: string[]) {
   for (const sessionId of ids) {
     const events = await getEvents(sessionId);
-    const session = await getSession(sessionId);
+    const session = (await getSession(sessionId)) as Session | undefined;
+    // Gone since it was selected, as when an upload finished meanwhile.
+    if (!events || !session) continue;
     const blob = new Blob([JSON.stringify({ session, events }, null, 2)], {
       type: 'application/json',
     });
@@ -118,6 +130,7 @@ export async function downloadSessions(ids: string[]) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_INTERVAL_MS));
   }
 }
 

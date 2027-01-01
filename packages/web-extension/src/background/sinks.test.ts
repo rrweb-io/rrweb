@@ -93,7 +93,11 @@ describe('createSink', () => {
       openUrl: 'https://app.rrweb.com/recordings/rec-9',
     });
     expect(order).toEqual(['store', 'upload', 'delete']);
-    expect(deps.uploadSession).toHaveBeenCalledWith('sess-1', account);
+    expect(deps.uploadSession).toHaveBeenCalledWith(
+      'sess-1',
+      account,
+      expect.any(Function),
+    );
     expect(deps.deleteSession).toHaveBeenCalledWith('sess-1');
   });
 
@@ -203,7 +207,11 @@ describe('startRecording', () => {
     if (result.state !== 'started') throw new Error('expected started');
     result.sink.add(event(1));
     await result.sink.finish('Title');
-    expect(deps.uploadSession).toHaveBeenCalledWith('sess-1', account);
+    expect(deps.uploadSession).toHaveBeenCalledWith(
+      'sess-1',
+      account,
+      expect.any(Function),
+    );
   });
 
   it('asks the tab to record with the cloud masking options in Cloud mode', async () => {
@@ -220,7 +228,9 @@ describe('startRecording', () => {
     expect(requestStart).toHaveBeenCalledWith({
       recordCrossOriginIframes: false,
       maskAllInputs: true,
-      maskTextSelector: '[contenteditable]:not([contenteditable="false"])',
+      maskTextSelector:
+        '[contenteditable]:not([contenteditable="false"]), :read-write',
+      blockSelector: 'input[type="hidden"], input[type="file"], datalist',
       slimDOMOptions: 'all',
       inlineStylesheet: true,
     });
@@ -348,7 +358,11 @@ describe('startRecording', () => {
     if (result.state !== 'started') throw new Error('expected started');
     result.sink.add(event(1));
     await result.sink.finish('Title');
-    expect(deps.uploadSession).toHaveBeenCalledWith('sess-1', account);
+    expect(deps.uploadSession).toHaveBeenCalledWith(
+      'sess-1',
+      account,
+      expect.any(Function),
+    );
   });
 
   it('refuses a start request that names no valid destination, without throwing', async () => {

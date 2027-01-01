@@ -151,7 +151,7 @@ describe('sharing an offline session', () => {
         payload: {
           domain: 'shop.example.com',
           includePii: false,
-          jsEntrypoint: 'chrome-extension',
+          jsEntrypoint: 'extension',
           recordVersion: '2.2.2',
         },
       },
@@ -174,6 +174,43 @@ describe('sharing an offline session', () => {
       recordingId: 'rec-1',
     });
     expect(postEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it('says an upload is pending once it is stored, before the first POST', async () => {
+    const { store, postEvents, sharing } = setup();
+    const onPending = vi.fn(() => {
+      expect(store.shared['session-1']).toMatchObject({ state: 'pending' });
+      expect(store.unsent.get('rec-1')).toMatchObject({ state: 'unsent' });
+      expect(postEvents).not.toHaveBeenCalled();
+    });
+    const result = await sharing.uploadStopped('session-1', ACCOUNT, onPending);
+    expect(result.name).toBe('shared');
+    expect(onPending).toHaveBeenCalledOnce();
+  });
+
+  it('Share during the automatic upload joins it and opens no second tab', async () => {
+    const { postEvents, sharing, request, opened } = setup();
+    let release: () => void = () => undefined;
+    postEvents.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = () => resolve({ state: 'delivered' });
+      }),
+    );
+    const automatic = sharing.uploadStopped(
+      'session-1',
+      ACCOUNT,
+      () => undefined,
+    );
+    const shared = sharing.share(request);
+    await vi.waitFor(() => expect(postEvents).toHaveBeenCalledTimes(1));
+    release();
+    await automatic;
+    expect(await shared).toEqual({ name: 'shared', recordingId: 'rec-1' });
+    expect(postEvents).toHaveBeenCalledTimes(1);
+    // Stop opens its own recording.
+    expect(opened).toEqual([]);
+    await sharing.share(request);
+    expect(opened).toHaveLength(1);
   });
 
   it('uploads once when Share is pressed twice before the first finishes', async () => {
@@ -391,7 +428,23 @@ describe('sharing an offline session', () => {
     expect(idsMade()).toBe(0);
   });
 
-  it('drops the kept events when the pending share cannot be stored', async () => {
+  it('keeps events only once deleting the session would find them', async () => {
+    const { store, sharing, request, postEvents, writeShared } = setup();
+    writeShared.mockImplementationOnce((shared) => {
+      expect(store.unsent.size).toBe(0);
+      store.shared = shared;
+      return Promise.resolve();
+    });
+    postEvents.mockImplementationOnce(() => {
+      expect(store.unsent.has('rec-1')).toBe(true);
+      return Promise.resolve({ state: 'delivered' });
+    });
+    await expect(sharing.share(request)).resolves.toMatchObject({
+      name: 'shared',
+    });
+  });
+
+  it('keeps no events when the pending share cannot be stored', async () => {
     const { store, postEvents, writeShared, sharing, request } = setup();
     writeShared.mockRejectedValueOnce(new Error('quota exceeded'));
     await expect(sharing.share(request)).resolves.toMatchObject({
@@ -567,7 +620,9 @@ describe('uploading a cloud recording on Stop', () => {
   it('uploads to the account it started with, whatever is connected now, and opens nothing', async () => {
     const { store, opened, postEvents, sharing } = setup();
     store.account = null; // disconnected while recording
-    await expect(sharing.uploadStopped('session-1', ACCOUNT)).resolves.toEqual({
+    await expect(
+      sharing.uploadStopped('session-1', ACCOUNT, () => undefined),
+    ).resolves.toEqual({
       name: 'shared',
       recordingId: 'rec-1',
     });
@@ -593,7 +648,9 @@ describe('uploading a cloud recording on Stop', () => {
         unsent: (events as string[]).slice(2),
       }),
     );
-    await expect(sharing.uploadStopped('session-1', ACCOUNT)).resolves.toEqual({
+    await expect(
+      sharing.uploadStopped('session-1', ACCOUNT, () => undefined),
+    ).resolves.toEqual({
       name: 'share-failed',
       errorMessage: 'Server answered 503',
     });
@@ -697,12 +754,15 @@ describe('deleting offline sessions that were shared', () => {
       errorMessage: SESSION_MISSING_ERROR,
     });
     release({ state: 'delivered' });
-    await expect(sharing).resolves.toMatchObject({ name: 'share-failed' });
+    // It did arrive in rrweb, so it is not reported as failed.
+    await expect(sharing).resolves.toEqual({
+      name: 'shared',
+      recordingId: 'rec-1',
+    });
     await deleting;
 
     expect(s.store.shared).toEqual({});
     expect(s.store.unsent.size).toBe(0);
-    expect(s.opened).toEqual([]);
   });
 
   it('stores nothing when the in-flight upload of a deleted session fails', async () => {
@@ -721,7 +781,10 @@ describe('deleting offline sessions that were shared', () => {
       error: new Error('Server answered 503'),
       unsent: ['{}'],
     });
-    await sharing;
+    await expect(sharing).resolves.toMatchObject({
+      name: 'share-failed',
+      errorMessage: SESSION_MISSING_ERROR,
+    });
     await deleting;
     expect(s.store.shared).toEqual({});
     expect(s.store.unsent.size).toBe(0);

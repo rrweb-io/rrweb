@@ -233,12 +233,11 @@ describe('the popup recording mode switch', () => {
 
   it('the arrow keys move the choice, connected or not', async () => {
     await open(ready);
-    const group = container.querySelector('[role="radiogroup"]')!;
     const press = (key: string) =>
       act(() => {
-        group.dispatchEvent(
-          new KeyboardEvent('keydown', { key, bubbles: true }),
-        );
+        container
+          .querySelector('[role="radiogroup"]')
+          ?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
       });
     press('ArrowRight');
     expect(checked(radio('Offline'))).toBe(true);
@@ -248,6 +247,8 @@ describe('the popup recording mode switch', () => {
     expect(checked(radio('Cloud'))).toBe(true);
 
     await reopen(notConnected);
+    press('ArrowRight');
+    expect(checked(radio('Offline'))).toBe(true);
     press('ArrowLeft');
     expect(checked(radio('Cloud'))).toBe(true);
   });
@@ -316,6 +317,17 @@ describe('the popup recording mode switch', () => {
         CONNECT_URL,
       )}`,
     );
+  });
+
+  it('not connected, a failed upload is shown with either choice', async () => {
+    await open(notConnected, {
+      ...controls(),
+      error: { name: 'failed', message: 'It did not upload.' },
+    });
+    expect(container.textContent).toContain('It did not upload.');
+    act(() => radio('Cloud').click());
+    expect(container.textContent).toContain('Save recordings to rrweb Cloud');
+    expect(container.textContent).toContain('It did not upload.');
   });
 
   it('a choice made before connecting is remembered, and Cloud carries over', async () => {

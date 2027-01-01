@@ -61,6 +61,9 @@ export type StartRequest =
   | { mode: 'offline' }
   | { mode: 'cloud'; orgId: string };
 
+/** A start as the popup sends it, with the tab the button was pressed on. */
+export type StartMessage = StartRequest & { tabId: number };
+
 /**
  * An offline session's upload under one cloud recording ID, by Share or by
  * Stop in Cloud mode.
@@ -114,8 +117,15 @@ export type Destination =
   | { name: 'stored-only' }
   | { name: 'organization'; orgName: string };
 
-/** Why the last start, resume or finish failed, for the popup to show. */
-export type LastError = { name: 'none' } | { name: 'failed'; message: string };
+/**
+ * Why the last start, resume or finish failed, for the popup to show.
+ * upload-failed: `sessionId` is stored but not uploaded; sharing or deleting
+ * it clears the error.
+ */
+export type LastError =
+  | { name: 'none' }
+  | { name: 'failed'; message: string }
+  | { name: 'upload-failed'; message: string; sessionId: string };
 
 /**
  * What the recorder is doing, as the popup and the toolbar badge see it.

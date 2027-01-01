@@ -143,7 +143,8 @@ class Channel {
     }) => {
       handler(data.detail, data.sender);
     }) as (data: unknown) => unknown;
-    return this.emitter.on(event, emitHandler);
+    this.emitter.on(event, emitHandler);
+    return () => this.emitter.off(event, emitHandler);
   }
 
   /**

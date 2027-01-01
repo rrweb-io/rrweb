@@ -1,5 +1,5 @@
 import type { eventWithTime } from '@rrweb/types';
-import { OTHER_SITE_ERROR, ServiceName } from '~/types';
+import { isRunning, OTHER_SITE_ERROR, ServiceName } from '~/types';
 import type {
   StartRecordPayload,
   Connection,
@@ -9,8 +9,9 @@ import type {
   RecorderStatus,
   RecordStoppedMessage,
   SessionsChange,
+  SharedSessions,
 } from '~/types';
-import { startRecording } from './sinks';
+import { INVALID_START_ERROR, startRecording, tabIdOf } from './sinks';
 import type { RecordingSink, SinkTarget } from './sinks';
 
 /** Chrome stops an idle MV3 service worker after about 30 s. */
@@ -38,7 +39,6 @@ export type RecorderDeps = {
   getTabTitle: (tabId: number) => Promise<string | undefined>;
   /** The tab's load status, such as 'loading' or 'complete'. */
   getTabStatus: (tabId: number) => Promise<string | undefined>;
-  getCurrentTabId: () => Promise<number>;
   /**
    * Load the recorder into the tab's top frame. Safe to call again for the
    * same document: the content script loads once and the page script once
@@ -51,7 +51,8 @@ export type RecorderDeps = {
     params: unknown,
   ) => Promise<unknown>;
   saveStatus: (status: RecorderStatus) => Promise<void>;
-  openTab: (url: string) => Promise<unknown>;
+  /** Not `active`: opened behind the tab the person is on. */
+  openTab: (url: string, options: { active: boolean }) => Promise<unknown>;
   onSessionsChanged: (change: SessionsChange) => void;
   createSink: (target: SinkTarget) => RecordingSink;
   /** Any extension API call; it resets Chrome's service worker idle timer. */
@@ -68,6 +69,36 @@ export type RecorderDeps = {
 /** What the popup shows when a cloud recording could not upload on Stop. */
 export const uploadFailedMessage = (reason: string) =>
   `The recording did not upload (${reason}). It is saved in Offline sessions, where Share tries again.`;
+
+export const INTERRUPTED_ERROR =
+  'The last recording was interrupted and may not be saved. Check Offline sessions.';
+
+export const UPLOAD_UNFINISHED_ERROR =
+  'A recording did not finish uploading. It is saved in Offline sessions, where Share finishes it.';
+
+/**
+ * What the popup still has to hear from the worker before this one. A
+ * recording that was running kept its events in that worker's memory. An
+ * upload that was running left its session pending in `shared`.
+ */
+export function errorAfterRestart(
+  stored: RecorderStatus,
+  shared: SharedSessions,
+): LastError {
+  if (isRunning(stored)) return failed(INTERRUPTED_ERROR);
+  if (stored.state === 'idle' && stored.lastError.name !== 'none')
+    return stored.lastError;
+  const unfinished = Object.keys(shared).find(
+    (sessionId) => shared[sessionId].state === 'pending',
+  );
+  return unfinished === undefined
+    ? NO_ERROR
+    : {
+        name: 'upload-failed',
+        message: UPLOAD_UNFINISHED_ERROR,
+        sessionId: unfinished,
+      };
+}
 
 /** Where an event came from, as the browser reports the message sender. */
 export type EventSource = { tabId?: number; frameId?: number };
@@ -108,7 +139,6 @@ type Recording = {
 /**
  * Where the recorder is, with exactly the data of that state. The status the
  * popup and badge see is derived from it.
- * finding-tab: a start is claimed and the current tab is being looked up.
  * starting: `tabId` is asked to record. The page emits Meta and FullSnapshot
  * before it confirms, so they are held in order until the sink exists.
  * `pageGone` records that the page went away meanwhile.
@@ -127,7 +157,6 @@ type Recording = {
  */
 type Phase =
   | { name: 'idle'; lastError: LastError }
-  | { name: 'finding-tab' }
   | {
       name: 'starting';
       tabId: number;
@@ -163,9 +192,16 @@ type Phase =
       held: eventWithTime[];
     }
   | { name: 'navigating'; recording: Recording; startTimestamp: number }
-  | { name: 'reattaching'; recording: Recording; startTimestamp: number }
+  | {
+      name: 'reattaching';
+      recording: Recording;
+      startTimestamp: number;
+      /** The tab finished loading a page since this began. */
+      loadedAgain: boolean;
+    }
   | { name: 'finishing'; of: Running };
 
+type Starting = Extract<Phase, { name: 'starting' }>;
 /** A phase with a recording in it that is still running. */
 type Running = Extract<Phase, { recording: Recording }>;
 const isRunningPhase = (phase: Phase): phase is Running => 'recording' in phase;
@@ -213,7 +249,6 @@ function statusOf(phase: Phase): RecorderStatus {
       return statusOf(phase.of);
     case 'idle':
       return { state: 'idle', lastError: phase.lastError };
-    case 'finding-tab':
     case 'starting':
       return { state: 'starting' };
     case 'recording':
@@ -251,8 +286,11 @@ function statusOf(phase: Phase): RecorderStatus {
  * read once at start and later account changes are ignored. A cloud
  * recording uploads when it finishes.
  */
-export function createRecorder(deps: RecorderDeps) {
-  let phase: Phase = { name: 'idle', lastError: NO_ERROR };
+export function createRecorder(
+  deps: RecorderDeps,
+  lastError: LastError = NO_ERROR,
+) {
+  let phase: Phase = { name: 'idle', lastError };
 
   /** Whether `recording` is the one running now, in any running phase. */
   const isCurrent = (recording: Recording) =>
@@ -271,20 +309,30 @@ export function createRecorder(deps: RecorderDeps) {
   /** `request` is the popup's message, checked by startRecording. */
   async function start(request: unknown) {
     if (phase.name !== 'idle') return;
+    const tabId = tabIdOf(request);
+    if (tabId === undefined) {
+      phase = { name: 'idle', lastError: failed(INVALID_START_ERROR) };
+      await save();
+      return;
+    }
     // Claim the start before the first await, so a second click is ignored.
-    const claim: Phase = { name: 'finding-tab' };
-    phase = claim;
-    // The phase this start owns; a newer start's is never touched.
-    let owned: Phase = claim;
+    const starting: Starting = {
+      name: 'starting',
+      tabId,
+      token: deps.newToken(),
+      held: [],
+      pageGone: false,
+      asked: false,
+    };
+    phase = starting;
     let outcome: StartOutcome = { name: 'not-started' };
     try {
-      outcome = await startClaimed(request, (starting) => {
-        phase = owned = starting;
-      });
+      outcome = await startClaimed(request, starting);
     } finally {
       // Any path that did not reach recording releases the claim, and refused
-      // or failed starts drop the events they held.
-      if (phase === owned && statusOf(phase).state === 'starting') {
+      // or failed starts drop the events they held. A newer start's phase is
+      // never touched.
+      if (phase === starting) {
         phase = { name: 'idle', lastError: NO_ERROR };
         await save();
       }
@@ -297,20 +345,10 @@ export function createRecorder(deps: RecorderDeps) {
 
   async function startClaimed(
     request: unknown,
-    claim: (starting: Extract<Phase, { name: 'starting' }>) => void,
+    starting: Starting,
   ): Promise<StartOutcome> {
     await save();
-    const tabId = await deps.getCurrentTabId();
-    if (tabId === -1) return { name: 'not-started' }; // no current tab
-    const starting = {
-      name: 'starting' as const,
-      tabId,
-      token: deps.newToken(),
-      held: [] as eventWithTime[],
-      pageGone: false,
-      asked: false,
-    };
-    claim(starting);
+    const { tabId } = starting;
     const startTitle =
       (await deps.getTabTitle(tabId).catch(() => undefined)) ?? 'new session';
     const origin = originOf(await deps.getTabUrl(tabId).catch(() => undefined));
@@ -390,7 +428,8 @@ export function createRecorder(deps: RecorderDeps) {
     // Claimed before any await: a later finish, navigation or load finds the
     // recording taken, and a resume or next page still starting sees that it
     // lost the recording and stops its page itself.
-    phase = { name: 'finishing', of: running };
+    const finishing: Phase = { name: 'finishing', of: running };
+    phase = finishing;
     // A document that is gone cannot be asked to stop, and events it sent
     // before going away have already arrived. A paused page is not recording,
     // and neither is one the recorder is still being injected into.
@@ -420,18 +459,19 @@ export function createRecorder(deps: RecorderDeps) {
         ? undefined
         : await deps.getTabTitle(recording.tabId).catch(() => undefined)) ??
       recording.startTitle;
-    let idle: Phase = { name: 'idle', lastError: NO_ERROR };
-    phase = idle;
+    let left: Phase = finishing;
     /** A recording started meanwhile keeps its own status. */
-    const report = (message: string) => {
-      if (phase !== idle) return;
-      phase = idle = { name: 'idle', lastError: failed(message) };
-      void save();
+    const becomeIdle = (lastError: LastError) => {
+      if (phase !== left) return;
+      phase = left = { name: 'idle', lastError };
+      save().catch((e) => console.warn('rrweb: status not saved', e));
     };
     try {
-      // The recording is stored even if the popup's status cannot be.
-      await save().catch((e) => console.warn('rrweb: status not saved', e));
-      const result = await recording.sink.finish(title);
+      // The next recording can start once this one is stored. An upload goes
+      // on meanwhile.
+      const result = await recording.sink.finish(title, () =>
+        becomeIdle(NO_ERROR),
+      );
       // An uploaded recording's local copy is gone, so open lists drop it.
       deps.onSessionsChanged(
         result.state === 'uploaded'
@@ -439,10 +479,15 @@ export function createRecorder(deps: RecorderDeps) {
           : { name: 'saved', session: result.session },
       );
       if (result.state === 'upload-failed')
-        report(uploadFailedMessage(result.errorMessage));
-      await deps.openTab(result.openUrl);
+        becomeIdle({
+          name: 'upload-failed',
+          message: uploadFailedMessage(result.errorMessage),
+          sessionId: result.session.id,
+        });
+      // A newer recording's tab stays in front.
+      await deps.openTab(result.openUrl, { active: phase === left });
     } catch (e) {
-      report((e as { message: string }).message);
+      becomeIdle(failed((e as { message: string }).message));
     } finally {
       recording.stopKeepalive();
     }
@@ -588,10 +633,6 @@ export function createRecorder(deps: RecorderDeps) {
     await save().catch((e) => console.warn('rrweb: status not saved', e));
     if (phase !== resuming) return; // the recording finished meanwhile
     const { recording } = resuming;
-    const pausedTime = deps.now() - resuming.pausedTimestamp;
-    // The page the resume injects into is the one the tab has now, so only a
-    // page leaving from here on is followed.
-    resuming.pageGone = false;
     // A page script that never confirms leaves the recording paused, so
     // Resume can be pressed again. Its first events stay held meanwhile.
     const answer = await recordAgainInTime(resuming);
@@ -617,13 +658,16 @@ export function createRecorder(deps: RecorderDeps) {
             ? answer
             : answer.name === 'other-site'
             ? failed(OTHER_SITE_ERROR)
-            : NO_ERROR,
+            : failed(START_TIMEOUT_ERROR),
       };
       await save();
       return;
     }
     // Decrease the time spent in the pause state and make the recording look
     // continuous, then add what the resumed page sent while confirming.
+    // The pause lasted until then: the injection can wait for the page to load.
+    const resumedAt = resuming.held[0]?.timestamp ?? deps.now();
+    const pausedTime = resumedAt - resuming.pausedTimestamp;
     recording.sink.shiftEvents(pausedTime);
     for (const held of resuming.held) recording.sink.add(held);
     const recordingPhase: Running = {
@@ -665,7 +709,11 @@ export function createRecorder(deps: RecorderDeps) {
 
   /** Record the document the tab loaded after a navigation. */
   async function reattach(navigating: Extract<Phase, { name: 'navigating' }>) {
-    const reattaching: Phase = { ...navigating, name: 'reattaching' };
+    const reattaching: Extract<Phase, { name: 'reattaching' }> = {
+      ...navigating,
+      name: 'reattaching',
+      loadedAgain: false,
+    };
     phase = reattaching;
     const { recording } = reattaching;
     const answer = await recordAgainInTime(reattaching);
@@ -689,12 +737,14 @@ export function createRecorder(deps: RecorderDeps) {
     // Another site: the recording ends where its site ends.
     if (answer.name === 'other-site') return finish({ pageGone: true });
     // A tab loading again was navigated before this page took the recorder,
-    // which interrupts the injection: wait for that load instead.
+    // which interrupts the injection: wait for that load instead. A fast
+    // redirect may have finished loading by now; then that page is tried.
     const status = await deps
       .getTabStatus(recording.tabId)
       .catch(() => undefined);
     if (phase !== reattaching) return;
-    if (status === 'loading') return navigate(reattaching);
+    if (status === 'loading' || reattaching.loadedAgain)
+      return navigate(reattaching);
     // The browser refused the injection (another site, or Firefox after any
     // navigation), or the page never answered: finish with what was recorded.
     await finish({ pageGone: true });
@@ -704,6 +754,14 @@ export function createRecorder(deps: RecorderDeps) {
     getStatus: () => statusOf(phase),
     start,
     stop: () => finish({ pageGone: false }),
+    /** These sessions were shared or deleted: a failed upload is dealt with. */
+    async clearUploadError(sessionIds: string[]) {
+      if (phase.name !== 'idle' || phase.lastError.name !== 'upload-failed')
+        return;
+      if (!sessionIds.includes(phase.lastError.sessionId)) return;
+      phase = { name: 'idle', lastError: NO_ERROR };
+      await save();
+    },
     pauseClicked: pause,
     resumeClicked: resume,
     /**
@@ -737,11 +795,16 @@ export function createRecorder(deps: RecorderDeps) {
      */
     documentGone(tabId: number) {
       if (phase.name === 'starting') {
-        // The start finishes the recording once the tab confirms it.
-        if (tabId === phase.tabId) phase.pageGone = true;
+        // The start finishes the recording once the tab confirms it. Before
+        // the page is asked, an earlier document left: this start gets the
+        // next one.
+        if (tabId === phase.tabId && phase.asked) phase.pageGone = true;
       } else if (phase.name === 'resuming') {
-        // A resume the page confirms follows the tab instead.
-        if (tabId === phase.recording.tabId) phase.pageGone = true;
+        // A resume the page confirms follows the tab instead. As in a start,
+        // a page that left before the resume asked one was an earlier one.
+        const { recording } = phase;
+        if (tabId === recording.tabId && recording.startedBy === phase)
+          phase.pageGone = true;
       } else if (
         (phase.name === 'recording' ||
           phase.name === 'navigating' ||
@@ -759,6 +822,8 @@ export function createRecorder(deps: RecorderDeps) {
     async documentLoaded(tabId: number) {
       if (phase.name === 'navigating' && tabId === phase.recording.tabId)
         await reattach(phase);
+      else if (phase.name === 'reattaching' && tabId === phase.recording.tabId)
+        phase.loadedAgain = true;
       else if (phase.name === 'paused' && tabId === phase.recording.tabId)
         await save();
     },

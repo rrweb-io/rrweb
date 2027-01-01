@@ -143,11 +143,7 @@ export default defineConfig(({ command, mode }) => {
         },
         // Not declared as content scripts: the background injects both into
         // the recorded tab when the person presses record.
-        additionalInputs: [
-          'pages/index.html',
-          'content/index.ts',
-          'content/inject.ts',
-        ],
+        additionalInputs: ['content/index.ts', 'content/inject.ts'],
       }) as PluginOption,
       // https://github.com/aklinker1/vite-plugin-web-extension/issues/50#issuecomment-1317922947
       // injected scripts run as classic scripts, so build them as iife

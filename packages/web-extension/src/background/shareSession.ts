@@ -129,7 +129,7 @@ export function createSessionSharing(deps: SessionSharingDeps) {
         payload: {
           domain,
           includePii: false,
-          jsEntrypoint: 'chrome-extension',
+          jsEntrypoint: 'extension',
           recordVersion: session.recorderVersion,
         },
       },
@@ -168,6 +168,7 @@ export function createSessionSharing(deps: SessionSharingDeps) {
   async function upload(
     sessionId: string,
     resolveAccount: () => Promise<CloudAccount | ShareResult>,
+    onPending?: () => void,
   ): Promise<ShareResult> {
     const earlier = (await deps.readShared())[sessionId];
     if (earlier?.state === 'shared')
@@ -194,22 +195,18 @@ export function createSessionSharing(deps: SessionSharingDeps) {
       const prepared = await prepare(sessionId, earlier?.recordingId);
       if ('name' in prepared) return prepared;
       pending = prepared;
-      // events first, so a pending share always has them
+      // The map entry first: deleting the session finds the kept events
+      // through it. Cut short in between, nothing was sent yet, and the next
+      // Share sends it all.
+      await remember(sessionId, {
+        state: 'pending',
+        recordingId: pending.recordingId,
+        orgId: account.orgId,
+        orgName: account.orgName,
+      });
       await deps.putUnsent(pending);
-      try {
-        await remember(sessionId, {
-          state: 'pending',
-          recordingId: pending.recordingId,
-          orgId: account.orgId,
-          orgName: account.orgName,
-        });
-      } catch (error) {
-        // Without the map entry, deleting the session could not find these
-        // events; drop them so nothing is left behind.
-        await deps.deleteUnsent(pending.recordingId).catch(() => undefined);
-        throw error;
-      }
     }
+    onPending?.();
 
     if (deleting.has(sessionId)) return failed(SESSION_MISSING_ERROR);
     if (pending.state === 'unsent') {
@@ -219,7 +216,11 @@ export function createSessionSharing(deps: SessionSharingDeps) {
         unsent.events,
         (events) => deps.putUnsent({ ...unsent, events }),
       );
-      if (deleting.has(sessionId)) return failed(SESSION_MISSING_ERROR);
+      if (deleting.has(sessionId))
+        // Deleted here meanwhile, so nothing is stored; it may be in rrweb.
+        return result.state === 'delivered'
+          ? { name: 'shared', recordingId: unsent.recordingId }
+          : failed(SESSION_MISSING_ERROR);
       if (result.state === 'not-delivered') {
         await deps.putUnsent({ ...pending, events: result.unsent });
         return failed(result.error.message);
@@ -233,12 +234,13 @@ export function createSessionSharing(deps: SessionSharingDeps) {
   function run(
     sessionId: string,
     resolveAccount: () => Promise<CloudAccount | ShareResult>,
+    onPending?: () => void,
   ): Promise<ShareResult> {
     if (deleting.has(sessionId))
       return Promise.resolve(failed(SESSION_MISSING_ERROR));
     const running = inFlight.get(sessionId);
     if (running) return running;
-    const attempt = upload(sessionId, resolveAccount)
+    const attempt = upload(sessionId, resolveAccount, onPending)
       .catch(
         (error): ShareResult =>
           failed(error instanceof Error ? error.message : String(error)),
@@ -253,6 +255,8 @@ export function createSessionSharing(deps: SessionSharingDeps) {
     async share(value: unknown): Promise<ShareResult> {
       const request = parseShareRequest(value);
       if (request === 'invalid') return failed(INVALID_SHARE_ERROR);
+      // An upload already running has a caller that opens the result.
+      const joined = inFlight.has(request.sessionId);
       const result = await run(request.sessionId, async () => {
         const account = checkStoredAccount(await deps.getConnection(), request);
         return account === 'changed'
@@ -260,7 +264,7 @@ export function createSessionSharing(deps: SessionSharingDeps) {
           : account;
       });
       // Shared even if the tab does not open: "Open in rrweb" opens it later.
-      if (result.name === 'shared')
+      if (result.name === 'shared' && !joined)
         await deps
           .openTab(dashboardRecordingUrl(result.recordingId))
           .catch(() => undefined);
@@ -268,10 +272,15 @@ export function createSessionSharing(deps: SessionSharingDeps) {
     },
     /**
      * Upload a cloud recording that just stopped, to the account connected
-     * when it started. The caller opens the result.
+     * when it started. The caller opens the result. `onPending` runs once the
+     * upload is stored as pending, so a browser that closes does not lose it.
      */
-    uploadStopped(sessionId: string, account: CloudAccount) {
-      return run(sessionId, () => Promise.resolve(account));
+    uploadStopped(
+      sessionId: string,
+      account: CloudAccount,
+      onPending: () => void,
+    ) {
+      return run(sessionId, () => Promise.resolve(account), onPending);
     },
     /**
      * Delete offline sessions with everything a share kept for them: the

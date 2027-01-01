@@ -44,6 +44,14 @@ describe('parseRecorderStatus', () => {
     for (const status of [
       IDLE,
       failedIdle,
+      {
+        state: 'idle',
+        lastError: {
+          name: 'upload-failed',
+          message: 'offline',
+          sessionId: 's1',
+        },
+      } as const,
       { state: 'starting' } as const,
       RECORDING,
       PAUSED,

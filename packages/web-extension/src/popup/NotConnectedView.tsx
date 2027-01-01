@@ -117,7 +117,6 @@ export function NotConnectedView({
                 })
               : recordingNote('offline', { name: 'not-connected' })}
           </Note>
-          <RecorderError recorder={recorder} />
           {newSession && (
             <Text fontSize="13px" mt="12px">
               <Text as="b">New session: </Text>
@@ -128,14 +127,10 @@ export function NotConnectedView({
           )}
         </>
       )}
+      <RecorderError recorder={recorder} />
       {cloud.name === 'available' ? (
         <>
-          <Button
-            variant="signup"
-            w="100%"
-            mt={pitching ? '4px' : '16px'}
-            onClick={cloud.onConnect}
-          >
+          <Button variant="signup" w="100%" mt="16px" onClick={cloud.onConnect}>
             Connect your rrweb account
           </Button>
           <Link

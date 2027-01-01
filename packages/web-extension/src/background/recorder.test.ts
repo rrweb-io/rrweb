@@ -6,12 +6,21 @@ import {
   NAVIGATION_TIMEOUT_MS,
   OTHER_SITE_ERROR,
   START_TIMEOUT_ERROR,
+  START_TIMEOUT_MS,
+  INTERRUPTED_ERROR,
+  UPLOAD_UNFINISHED_ERROR,
+  errorAfterRestart,
   STOP_TIMEOUT_MS,
   uploadFailedMessage,
 } from './recorder';
 import { createBadge, BADGE_COLORS } from './badge';
 import type { RecorderDeps } from './recorder';
-import { ACCOUNT_CHANGED_ERROR, NO_MARKER_CLASS, createSink } from './sinks';
+import {
+  ACCOUNT_CHANGED_ERROR,
+  INVALID_START_ERROR,
+  NO_MARKER_CLASS,
+  createSink,
+} from './sinks';
 import type { SinkTarget } from './sinks';
 import { watchRecordedPages, RECORDED_PAGE_PORT } from './pageWatch';
 import { ServiceName } from '~/types';
@@ -57,7 +66,16 @@ function setup(initial: CloudAccount | null) {
   const deleteSession = vi.fn((_sessionId: string) => Promise.resolve());
   const sinkDeps = {
     addSession,
-    uploadSession,
+    // The real one stores the upload as pending first.
+    uploadSession: (
+      id: string,
+      uploadTo: CloudAccount,
+      onPending: () => void,
+    ) => {
+      if (state.pendingReply) void state.pendingReply.then(onPending);
+      else onPending();
+      return uploadSession(id, uploadTo);
+    },
     deleteSession,
     randomId: () => 'sess-1',
     getURL: (path: string) => `chrome-extension://abc${path}`,
@@ -70,6 +88,8 @@ function setup(initial: CloudAccount | null) {
     account: initial,
     now: 1000,
     refuse: false,
+    /** Resolves when the upload is stored as pending; immediately if unset. */
+    pendingReply: undefined as Promise<void> | undefined,
     currentTab: 1,
     /** Resolves when the tab answers StopRecord; immediately if unset. */
     stopReply: undefined as Promise<void> | undefined,
@@ -152,6 +172,8 @@ function setup(initial: CloudAccount | null) {
     },
   );
   const opened: string[] = [];
+  /** Those of `opened` that left the current tab in front. */
+  const openedBehind: string[] = [];
   const saved: RecorderStatus['state'][] = [];
   const keepalive = {
     ms: 0,
@@ -182,7 +204,6 @@ function setup(initial: CloudAccount | null) {
       ),
     getTabUrl: (tabId) => Promise.resolve(state.tabs[tabId]),
     getSiteMarkers: () => Promise.resolve(state.siteMarkers),
-    getCurrentTabId: () => Promise.resolve(state.currentTab),
     injectRecorder,
     requestToTab,
     saveStatus: (s) => {
@@ -200,8 +221,9 @@ function setup(initial: CloudAccount | null) {
       const status = state.tabStatus[tabId] ?? 'complete';
       return (state.statusReply ?? Promise.resolve()).then(() => status);
     },
-    openTab: (url) => {
+    openTab: (url, { active }) => {
       opened.push(url);
+      if (!active) openedBehind.push(url);
       return Promise.resolve();
     },
     onSessionsChanged: vi.fn(),
@@ -249,7 +271,7 @@ function setup(initial: CloudAccount | null) {
       request: StartRequest = state.account
         ? { mode: 'cloud', orgId: state.account.orgId }
         : { mode: 'offline' },
-    ) => real.start(request),
+    ) => real.start({ ...request, tabId: state.currentTab }),
     add: (
       e: eventWithTime,
       from: { tabId?: number; frameId?: number; token?: string } = {},
@@ -306,6 +328,10 @@ function setup(initial: CloudAccount | null) {
       state.tabStatus[tabId] = 'loading';
       updatedListeners.forEach((cb) => cb(tabId, { status: 'loading' }));
     },
+    /** A hash change or `pushState`: an update without a load status. */
+    changeUrl(tabId: number) {
+      updatedListeners.forEach((cb) => cb(tabId, {}));
+    },
     /** `tabId` finished loading its top-frame document. */
     loadPage(tabId: number) {
       this.startLoading(tabId);
@@ -324,6 +350,7 @@ function setup(initial: CloudAccount | null) {
     await settle();
   };
   return {
+    openedBehind,
     recorder,
     browser,
     settle,
@@ -362,11 +389,18 @@ describe('createRecorder', () => {
   });
 
   it('gives up a start the page never confirms, and frees the record button', async () => {
-    const { recorder, state, requestToTab, sinks, keepalive } = setup(account);
-    state.startHangs = true;
-    await recorder.start();
+    const { recorder, state, requestToTab, sinks, keepalive, settle, expire } =
+      setup(account);
+    state.startReply = new Promise(() => undefined);
+    const starting = recorder.start();
+    await settle();
+    expect(requestToTab.mock.calls.map((c) => c[1])).toEqual([
+      ServiceName.StartRecord,
+    ]);
     // The page gets 15 seconds to confirm.
     expect(state.waits).toEqual([15_000]);
+    await expire(START_TIMEOUT_MS);
+    await starting;
     expect(sinks).toEqual([]);
     expect(keepalive.ticks).toHaveLength(0);
     expect(recorder.getStatus()).toMatchObject({
@@ -377,7 +411,7 @@ describe('createRecorder', () => {
     expect(
       requestToTab.mock.calls.some((c) => c[1] === ServiceName.StopRecord),
     ).toBe(true);
-    state.startHangs = false;
+    state.startReply = undefined;
     await recorder.start();
     expect(recorder.getStatus().state).toBe('recording');
   });
@@ -412,15 +446,14 @@ describe('createRecorder', () => {
     expect(recorder.getStatus().state).toBe('recording');
   });
 
-  it('does not move the recording when another tab activates', async () => {
-    const { recorder, state, added, browser, settle, log, opened } =
-      setup(account);
+  it('leaves the recording alone when another tab loads, leaves or closes', async () => {
+    const { recorder, added, browser, settle, log, opened } = setup(account);
     browser.openPage(1);
     await recorder.start();
     recorder.add(event(1));
-    // the person switches to tab 2, which has its own page port
-    state.currentTab = 2;
+    // tab 2 has its own page port
     const leaveTab2 = browser.openPage(2);
+    browser.loadPage(2);
     await recorder.pauseClicked();
     await recorder.resumeClicked();
     recorder.add(event(2));
@@ -548,15 +581,28 @@ describe('createRecorder', () => {
   });
 
   it('finishes when the next page never answers, and tells it to stop', async () => {
-    const { recorder, state, browser, settle, addSession, requestToTab } =
-      setup(null);
+    const {
+      recorder,
+      state,
+      browser,
+      settle,
+      expire,
+      addSession,
+      requestToTab,
+    } = setup(null);
     const navigateAway = browser.openPage(1);
     await recorder.start();
     recorder.add(event(1));
     navigateAway();
     await settle();
-    state.startHangs = true; // the next page's script is blocked
+    state.startReply = new Promise(() => undefined); // its script is blocked
     browser.loadPage(1);
+    await settle();
+    expect(
+      requestToTab.mock.calls.filter((c) => c[1] === ServiceName.StartRecord),
+    ).toHaveLength(2);
+    expect(addSession).not.toHaveBeenCalled();
+    await expire(START_TIMEOUT_MS);
     await settle();
     expect(addSession).toHaveBeenCalledOnce();
     expect(
@@ -619,6 +665,23 @@ describe('createRecorder', () => {
     await settle();
     // start, resume, and the next page
     expect(injectRecorder).toHaveBeenCalledTimes(3);
+    expect(recorder.getStatus().state).toBe('recording');
+  });
+
+  it('a page that leaves before the resume asks one does not restart the next', async () => {
+    const { recorder, state, browser, settle, injectRecorder } = setup(null);
+    const first = browser.openPage(1);
+    await recorder.start();
+    await recorder.pauseClicked();
+    let injected = () => undefined as void;
+    state.injectReply = new Promise<void>((r) => (injected = r));
+    const resuming = recorder.resumeClicked();
+    await settle();
+    first({ nextLoaded: true }); // the injection lands in the next page
+    injected();
+    await resuming;
+    await settle();
+    expect(injectRecorder).toHaveBeenCalledTimes(2);
     expect(recorder.getStatus().state).toBe('recording');
   });
 
@@ -735,17 +798,20 @@ describe('createRecorder', () => {
     state.startReply = new Promise<void>((r) => (confirm = r));
     browser.loadPage(1);
     await settle();
-    let answerTitle = () => undefined as void;
-    state.titleReply = new Promise<void>((r) => (answerTitle = r));
-    const stopping = recorder.stop(); // waits for the tab's title
-    confirm(); // the next page records meanwhile
+    let stored = () => undefined as void;
+    addSession.mockReturnValueOnce(new Promise<void>((r) => (stored = r)));
+    const stopping = recorder.stop();
     await settle();
-    answerTitle();
+    confirm(); // the next page records while Stop is still storing
+    await settle();
+    const stops = () =>
+      requestToTab.mock.calls.filter((c) => c[1] === ServiceName.StopRecord);
+    expect(recorder.getStatus().state).toBe('recording');
+    expect(stops()).toHaveLength(1);
+    stored();
     await stopping;
     await settle();
-    expect(
-      requestToTab.mock.calls.filter((c) => c[1] === ServiceName.StopRecord),
-    ).toHaveLength(1);
+    expect(stops()).toHaveLength(1);
     expect(addSession).toHaveBeenCalledOnce();
     expect(recorder.getStatus().state).toBe('idle');
   });
@@ -822,6 +888,33 @@ describe('createRecorder', () => {
     expect(addSession).not.toHaveBeenCalled();
   });
 
+  it('records the page a fast redirect ends on, and a refused one only ends it', async () => {
+    const { recorder, state, browser, settle, injectRecorder, addSession } =
+      setup(null);
+    const navigateAway = browser.openPage(1);
+    await recorder.start();
+    navigateAway();
+    let interrupt = () => undefined as void;
+    state.injectReply = new Promise<void>((_, reject) => {
+      interrupt = () => reject(new Error('Frame with ID 0 was removed.'));
+    });
+    browser.loadPage(1);
+    await settle();
+    browser.loadPage(1); // the redirect's target, already complete
+    state.injectReply = undefined;
+    interrupt();
+    await settle();
+    expect(injectRecorder).toHaveBeenCalledTimes(3);
+    expect(recorder.getStatus().state).toBe('recording');
+    expect(addSession).not.toHaveBeenCalled();
+
+    browser.openPage(1)();
+    state.refuseNextPage = true;
+    browser.loadPage(1);
+    await settle();
+    expect(addSession).toHaveBeenCalledOnce();
+  });
+
   it('does not resume on another site the popup was opened on', async () => {
     const { recorder, state, browser, settle, injectRecorder, addSession } =
       setup(null);
@@ -882,16 +975,25 @@ describe('createRecorder', () => {
   });
 
   it('a resume the page never confirms stays paused and can be resumed again', async () => {
-    const { recorder, state, requestToTab } = setup(null);
+    const { recorder, state, requestToTab, settle, expire } = setup(null);
     await recorder.start();
     await recorder.pauseClicked();
-    state.startHangs = true; // the page script is blocked
-    await recorder.resumeClicked();
-    expect(recorder.getStatus().state).toBe('paused');
+    state.startReply = new Promise(() => undefined); // its script is blocked
+    const resuming = recorder.resumeClicked();
+    await settle();
+    expect(
+      requestToTab.mock.calls.filter((c) => c[1] === ServiceName.StartRecord),
+    ).toHaveLength(2);
+    await expire(START_TIMEOUT_MS);
+    await resuming;
+    expect(recorder.getStatus()).toMatchObject({
+      state: 'paused',
+      lastError: { name: 'failed', message: START_TIMEOUT_ERROR },
+    });
     expect(
       requestToTab.mock.calls.filter((c) => c[1] === ServiceName.StopRecord),
     ).toHaveLength(2); // the pause's, and the unconfirmed resume's
-    state.startHangs = false;
+    state.startReply = undefined;
     await recorder.resumeClicked();
     expect(recorder.getStatus().state).toBe('recording');
   });
@@ -1050,17 +1152,23 @@ describe('createRecorder', () => {
   });
 
   it('keeps a resumed page’s first events only once it confirms', async () => {
-    const { recorder, state, addSession } = setup(null);
+    const { recorder, state, added, addSession, settle, expire } = setup(null);
     await recorder.start();
     state.now = 2000;
     recorder.add(event(2000));
     await recorder.pauseClicked();
     state.now = 5000; // paused for three seconds
     // The resume the page never confirms sends its snapshot first.
-    state.startHangs = true;
-    state.emitOnStart = () => recorder.add(typed(2, 5000));
-    await recorder.resumeClicked();
-    state.startHangs = false;
+    state.startReply = new Promise(() => undefined);
+    const unconfirmed = vi.fn(() => recorder.add(typed(2, 5000)));
+    state.emitOnStart = unconfirmed;
+    const resuming = recorder.resumeClicked();
+    await settle();
+    expect(unconfirmed).toHaveBeenCalledOnce();
+    await expire(START_TIMEOUT_MS);
+    await resuming;
+    expect(added).toHaveBeenCalledTimes(1);
+    state.startReply = undefined;
     state.now = 6000;
     state.emitOnStart = () => recorder.add(typed(2, 6000));
     await recorder.resumeClicked();
@@ -1072,6 +1180,27 @@ describe('createRecorder', () => {
     // The first event moves up by the pause; the confirmed page's snapshot
     // keeps its own time, and the unconfirmed one is gone.
     expect(events).toEqual([event(6000), typed(2, 6000)]);
+  });
+
+  it('the pause lasts until the page records again, not until the click', async () => {
+    const { recorder, state, settle } = setup(null);
+    await recorder.start(); // at 1000
+    state.now = 3000;
+    await recorder.pauseClicked();
+    state.now = 5000;
+    let injected = () => undefined as void;
+    state.injectReply = new Promise<void>((r) => (injected = r));
+    const resuming = recorder.resumeClicked();
+    await settle();
+    state.now = 11_000; // the page took six seconds to load
+    state.emitOnStart = () => {
+      recorder.add(event(11_000));
+      state.now = 11_500;
+    };
+    injected();
+    await resuming;
+    // two seconds were recorded before the pause
+    expect(recorder.getStatus()).toMatchObject({ startTimestamp: 9000 });
   });
 
   it('names a recording stopped while paused after its first page', async () => {
@@ -1289,14 +1418,24 @@ describe('createRecorder', () => {
   });
 
   it('ignores same-document navigation', async () => {
-    const { recorder, state, added, uploadSession, browser, settle, opened } =
-      setup(account);
+    const {
+      recorder,
+      state,
+      added,
+      uploadSession,
+      browser,
+      settle,
+      opened,
+      injectRecorder,
+      requestToTab,
+    } = setup(account);
     // a hash change or pushState keeps the document, so its port stays open
     browser.openPage(1);
     await recorder.start();
     recorder.add(event(1));
     state.tabs[1] = 'https://example.com/a#section';
     state.titles[1] = 'Another title';
+    browser.changeUrl(1);
     // a subframe of the recorded tab navigating drops only that frame's port
     browser.openPage(1, 3)();
     await settle();
@@ -1308,6 +1447,8 @@ describe('createRecorder', () => {
     expect(opened).toEqual([]);
     expect(uploadSession).not.toHaveBeenCalled();
     expect(added.mock.calls.map((c) => c[0].timestamp)).toEqual([1, 2]);
+    expect(injectRecorder).toHaveBeenCalledTimes(1);
+    expect(requestToTab).toHaveBeenCalledTimes(1);
   });
 
   it('finishes once when the recorded tab closes while Stop is running', async () => {
@@ -1542,7 +1683,8 @@ describe('createRecorder', () => {
     expect(recorder.getStatus()).toMatchObject({
       state: 'idle',
       lastError: {
-        name: 'failed',
+        name: 'upload-failed',
+        sessionId: 'sess-1',
         message: uploadFailedMessage('Could not reach rrweb: Failed to fetch'),
       },
     });
@@ -1819,18 +1961,32 @@ describe('createRecorder', () => {
     expect(addSession).not.toHaveBeenCalled();
   });
 
-  it('does not start without a current tab, and the next start works', async () => {
-    const { recorder, state, saved, injectRecorder } = setup(null);
+  it('records the tab the popup named, or none at all', async () => {
+    const { recorder, state, injectRecorder } = setup(null);
     state.currentTab = -1;
     await recorder.start();
     expect(recorder.getStatus()).toEqual({
       state: 'idle',
-      lastError: { name: 'none' },
+      lastError: { name: 'failed', message: INVALID_START_ERROR },
     });
-    expect(saved).toEqual(['starting', 'idle']);
     expect(injectRecorder).not.toHaveBeenCalled();
     state.currentTab = 1;
     await recorder.start();
+    expect(recorder.getStatus()).toMatchObject({ state: 'recording' });
+  });
+
+  it('an earlier document that leaves during a start does not end the recording', async () => {
+    const { recorder, state, browser, settle } = setup(null);
+    const earlier = browser.openPage(1);
+    let titled = () => undefined as void;
+    state.titleReply = new Promise<void>((r) => (titled = r));
+    const starting = recorder.start();
+    await settle();
+    earlier(); // it was recorded before, and the tab is reloading
+    state.tabStatus[1] = 'complete';
+    titled();
+    await starting;
+    await settle();
     expect(recorder.getStatus()).toMatchObject({ state: 'recording' });
   });
 
@@ -1902,7 +2058,7 @@ describe('createRecorder', () => {
     expect(recorder.getStatus()).toMatchObject({ state: 'recording' });
   });
 
-  it('a storage failure from the last recording leaves a newer one recording', async () => {
+  it('a recording that could not be stored says so, and none starts before that', async () => {
     const { recorder, addSession, settle } = setup(account);
     let fail: (e: Error) => void = () => undefined;
     addSession.mockReturnValueOnce(
@@ -1911,11 +2067,15 @@ describe('createRecorder', () => {
     await recorder.start();
     const stopping = recorder.stop();
     await settle();
-    await recorder.start();
+    await recorder.start(); // ignored: the last one is still being stored
     fail(new Error('quota exceeded'));
     await stopping;
-    expect(recorder.getStatus()).toMatchObject({ state: 'recording' });
-    expect(recorder.getStatus()).not.toHaveProperty('lastError');
+    expect(recorder.getStatus()).toEqual({
+      state: 'idle',
+      lastError: { name: 'failed', message: 'quota exceeded' },
+    });
+    await recorder.start();
+    expect(recorder.getStatus().state).toBe('recording');
   });
 
   it('ignores a second pause click while the page has not answered the first', async () => {
@@ -2322,5 +2482,114 @@ describe('recording badge', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('errorAfterRestart', () => {
+  const failure = { name: 'failed', message: 'It did not upload.' } as const;
+
+  it('keeps an unread failure, and reports a recording that was running', () => {
+    const idle = { state: 'idle', lastError: failure } as const;
+    expect(errorAfterRestart(idle, {})).toEqual(failure);
+    expect(errorAfterRestart({ state: 'starting' }, {})).toEqual({
+      name: 'none',
+    });
+    expect(errorAfterRestart(recordingIn(1), {})).toEqual({
+      name: 'failed',
+      message: INTERRUPTED_ERROR,
+    });
+  });
+
+  it('reports an upload the last worker did not finish', () => {
+    const idle = { state: 'idle', lastError: { name: 'none' } } as const;
+    const shared = { state: 'shared', recordingId: 'rec-1' } as const;
+    const pending = {
+      state: 'pending',
+      recordingId: 'rec-2',
+      orgId: 'org_1',
+      orgName: 'Acme',
+    } as const;
+    expect(errorAfterRestart(idle, { done: shared })).toEqual({ name: 'none' });
+    expect(errorAfterRestart(idle, { done: shared, cut: pending })).toEqual({
+      name: 'upload-failed',
+      message: UPLOAD_UNFINISHED_ERROR,
+      sessionId: 'cut',
+    });
+  });
+
+  it('a failed upload is shown until it is cleared, never over a recording', async () => {
+    const { recorder, uploadSession, saved } = setup(account);
+    uploadSession.mockResolvedValueOnce({
+      name: 'share-failed',
+      errorMessage: 'offline',
+    });
+    await recorder.start();
+    await recorder.clearUploadError(['sess-1']);
+    expect(recorder.getStatus().state).toBe('recording');
+    await recorder.stop();
+    expect(recorder.getStatus()).toMatchObject({
+      lastError: { name: 'upload-failed' },
+    });
+    await recorder.clearUploadError(['another-session']);
+    expect(recorder.getStatus()).toMatchObject({
+      lastError: { name: 'upload-failed' },
+    });
+    await recorder.clearUploadError(['sess-1']);
+    expect(recorder.getStatus()).toMatchObject({ lastError: { name: 'none' } });
+    const saves = saved.length;
+    await recorder.clearUploadError(['sess-1']);
+    expect(saved).toHaveLength(saves);
+  });
+
+  it('Stop is done once the recording is stored, and uploads meanwhile', async () => {
+    const { recorder, addSession, uploadSession, settle, openedBehind } =
+      setup(account);
+    let stored = () => undefined as void;
+    addSession.mockReturnValueOnce(new Promise<void>((r) => (stored = r)));
+    let uploaded = () => undefined as void;
+    uploadSession.mockReturnValueOnce(
+      new Promise((r) => {
+        uploaded = () => r({ name: 'share-failed', errorMessage: 'offline' });
+      }),
+    );
+    await recorder.start();
+    const stopping = recorder.stop();
+    await settle();
+    expect(addSession).toHaveBeenCalledOnce();
+    // Closing the browser now would lose it, so it still shows as recording.
+    expect(recorder.getStatus().state).toBe('recording');
+    stored();
+    await settle();
+    expect(uploadSession).toHaveBeenCalledOnce();
+    expect(recorder.getStatus().state).toBe('idle');
+    await recorder.start();
+    uploaded();
+    await stopping;
+    expect(recorder.getStatus().state).toBe('recording');
+    expect(recorder.getStatus()).not.toHaveProperty('lastError');
+    // The result does not cover the page being recorded now.
+    expect(openedBehind).toEqual([SESSION_URL]);
+    await recorder.stop();
+    expect(openedBehind).toHaveLength(1);
+  });
+
+  it('a cloud recording is not done until its upload is stored as pending', async () => {
+    const { recorder, state, uploadSession, settle } = setup(account);
+    let keep = () => undefined as void;
+    state.pendingReply = new Promise<void>((r) => (keep = r));
+    let answer = () => undefined as void;
+    uploadSession.mockReturnValueOnce(
+      new Promise((r) => (answer = () => r(SHARED))),
+    );
+    await recorder.start();
+    const stopping = recorder.stop();
+    await settle();
+    expect(uploadSession).toHaveBeenCalledOnce();
+    expect(recorder.getStatus().state).toBe('recording');
+    keep();
+    await settle();
+    expect(recorder.getStatus().state).toBe('idle');
+    answer();
+    await stopping;
   });
 });

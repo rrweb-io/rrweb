@@ -13,7 +13,7 @@
     "common": {
       "manifest_version": 2,
       "background": {
-        "persistent": false,
+        "persistent": true,
         "scripts": ["background/index.ts"]
       },
       "browser_action": {
@@ -22,7 +22,7 @@
         "browser_style": false
       },
       "options_ui": {
-        "page": "options/index.html",
+        "page": "pages/index.html",
         "open_in_tab": true,
         "chrome_style": false
       },
@@ -34,7 +34,7 @@
       "browser_specific_settings": {
         "gecko": {
           "id": "rrweb@rrweb.io",
-          "strict_min_version": "42.0"
+          "strict_min_version": "103.0"
         }
       }
     }
@@ -51,7 +51,7 @@
         "default_popup": "popup/popup.html"
       },
       "options_ui": {
-        "page": "options/index.html",
+        "page": "pages/index.html",
         "open_in_tab": true
       }
     },

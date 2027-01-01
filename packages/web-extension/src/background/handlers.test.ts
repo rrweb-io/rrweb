@@ -68,7 +68,10 @@ const SHARED: ShareResult = { name: 'shared', recordingId: 'rec_1' };
 
 function fakeServices() {
   return {
-    recorder: { start: vi.fn(async () => undefined) },
+    recorder: {
+      start: vi.fn(async () => undefined),
+      clearUploadError: vi.fn(async () => undefined),
+    },
     sharing: {
       share: vi.fn(async () => SHARED),
       deleteSessions: vi.fn(async () => undefined),
@@ -163,5 +166,24 @@ describe('registerHandlers', () => {
     await expect(
       request(ServiceName.DeleteSessions, { sessionIds: 'a' }),
     ).rejects.toThrow();
+  });
+
+  it('clears the session’s upload error once a session is shared, not when Share fails', async () => {
+    const { channel, request } = fakeChannel();
+    const services = fakeServices();
+    registerHandlers(channel, Promise.resolve(services as never), {
+      shareEnabled: true,
+      keepAliveWhile: passThrough,
+    });
+    services.sharing.share.mockResolvedValueOnce({
+      name: 'share-failed',
+      errorMessage: 'offline',
+    });
+    await request(ServiceName.ShareSession, { sessionId: 's1', orgId: 'o1' });
+    expect(services.recorder.clearUploadError).not.toHaveBeenCalled();
+    await request(ServiceName.ShareSession, { sessionId: 's1', orgId: 'o1' });
+    expect(services.recorder.clearUploadError).toHaveBeenLastCalledWith(['s1']);
+    await request(ServiceName.DeleteSessions, { sessionIds: ['a'] });
+    expect(services.recorder.clearUploadError).toHaveBeenLastCalledWith(['a']);
   });
 });

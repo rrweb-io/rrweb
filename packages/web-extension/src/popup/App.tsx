@@ -4,11 +4,11 @@ import Channel from '~/utils/channel';
 import { config, SESSIONS_PAGE, sessionPage } from '~/config';
 import { LocalDataKey, EventName } from '~/types';
 import type {
-  LastError,
   LocalData,
   RecorderStatus,
   Session,
   SessionsChange,
+  StartMessage,
 } from '~/types';
 import type { RecorderControls } from './PopupParts';
 import { NotConnectedView } from './NotConnectedView';
@@ -39,29 +39,18 @@ function useRecorder(): PopupRecorder {
     state: 'idle',
     lastError: { name: 'none' },
   });
-  const [error, setError] = useState<LastError>({ name: 'none' });
   const [newSession, setNewSession] = useState<Session | null>(null);
 
   useEffect(() => {
-    void Browser.storage.local.get(LocalDataKey.recorderStatus).then((data) => {
-      setStatus(
-        parseRecorderStatus((data as LocalData)[LocalDataKey.recorderStatus]),
-      );
-    });
+    const show = (stored: unknown) => setStatus(parseRecorderStatus(stored));
+    void Browser.storage.local
+      .get(LocalDataKey.recorderStatus)
+      .then((data) => show((data as LocalData)[LocalDataKey.recorderStatus]));
     const onChanged = (
       changes: Record<string, Browser.Storage.StorageChange>,
     ) => {
-      if (!changes[LocalDataKey.recorderStatus]) return;
-      const next = parseRecorderStatus(
-        changes[LocalDataKey.recorderStatus].newValue,
-      );
-      setStatus(next);
-      // A failure stays shown until the popup closes.
-      if (
-        (next.state === 'idle' || next.state === 'paused') &&
-        next.lastError.name === 'failed'
-      )
-        setError(next.lastError);
+      const change = changes[LocalDataKey.recorderStatus];
+      if (change) show(change.newValue);
     };
     Browser.storage.local.onChanged.addListener(onChanged);
     channel.on(EventName.SessionUpdated, (data) => {
@@ -74,17 +63,25 @@ function useRecorder(): PopupRecorder {
   const controls = useMemo<RecorderControls>(
     () => ({
       status,
-      error,
+      // Shown until a new attempt replaces it, also when the popup reopens.
+      error: 'lastError' in status ? status.lastError : { name: 'none' },
       toggle: (startAs) => {
         if (status.state === 'starting') return;
         if (status.state === 'idle')
-          void channel.emit(EventName.StartButtonClicked, startAs);
+          // The tab under the popup now, even if another is in front by the
+          // time the background gets this.
+          void channel.getCurrentTabId().then((tabId) =>
+            channel.emit(EventName.StartButtonClicked, {
+              ...startAs,
+              tabId,
+            } satisfies StartMessage),
+          );
         else void channel.emit(EventName.StopButtonClicked, {});
       },
       pause: () => void channel.emit(EventName.PauseButtonClicked, {}),
       resume: () => void channel.emit(EventName.ResumeButtonClicked, {}),
     }),
-    [status, error],
+    [status],
   );
   return { controls, newSession };
 }

@@ -4,9 +4,8 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ChakraProvider } from '@chakra-ui/react';
 import { LocalDataKey, ServiceName } from '~/types';
-import type { RecordingKind } from '~/types';
-import { config } from '~/config';
-import { ACCOUNT_HREF } from '~/components/PageChrome';
+import type { SessionSource } from '~/types';
+import { config, connectUrl } from '~/config';
 import { ShareSession } from './ShareSession';
 
 const fake = vi.hoisted(() => ({
@@ -38,13 +37,17 @@ vi.mock('webextension-polyfill', () => ({
   },
 }));
 
+// happy-dom reports a canceled animation as an unhandled error, where browsers
+// mark it handled. Without `animate`, framer-motion animates in JS instead.
+delete (Element.prototype as Partial<Element>).animate;
+
 const ACCOUNT = {
   orgId: 'org_1',
   orgName: 'Acme',
   publicKey: 'pk_acme',
 };
 const WARNING =
-  "This uploads the recording to Acme in rrweb. Offline recordings don't mask form fields, so anything typed into forms on this page will be uploaded. Password fields stay masked.";
+  "This uploads the recording to Acme in rrweb. Offline recordings don't mask form fields, so everything in the forms on every recorded page will be uploaded, including fields that were already filled in. Password fields stay masked.";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -75,6 +78,7 @@ async function render() {
         null,
         createElement(ShareSession, {
           sessionId: 'session-1',
+          look: 'primary',
           recordedAs: 'offline',
         }),
       ),
@@ -100,14 +104,14 @@ async function click(el: HTMLElement) {
 
 async function renderFor(
   sessionId: string,
-  recordedAs: RecordingKind = 'offline',
+  recordedAs: SessionSource = 'offline',
 ) {
   await act(async () => {
     root.render(
       createElement(
         ChakraProvider,
         null,
-        createElement(ShareSession, { sessionId, recordedAs }),
+        createElement(ShareSession, { look: 'primary', sessionId, recordedAs }),
       ),
     );
   });
@@ -124,6 +128,10 @@ describe('ShareSession', () => {
     await click(control('Share'));
     expect(dialog()?.textContent).toContain('Typed form input was masked');
     expect(dialog()?.textContent).not.toContain("don't mask");
+
+    await renderFor('session-3', 'unknown');
+    await click(control('Share'));
+    expect(dialog()?.textContent).toContain('other tabs you had open');
   });
 
   it("does not carry one session's shared result over to another session", async () => {
@@ -168,16 +176,34 @@ describe('ShareSession', () => {
       },
     };
     await render();
+    // Beta is connected, which cannot finish it.
+    expect(control('Connect Acme to finish sharing').getAttribute('href')).toBe(
+      connectUrl(),
+    );
+    expect(() => control('Share')).toThrow();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    fake.store[LocalDataKey.cloudAccount] = ACCOUNT;
+    await render();
+    expect(container.textContent).toContain('Not fully uploaded to Acme');
     await click(control('Share'));
+    expect(dialog()?.textContent).toContain(
+      'Part of the recording may already be there.',
+    );
     expect(dialog()?.textContent).toContain(
       'Finish uploading this recording to Acme?',
     );
-    expect(dialog()?.textContent).not.toContain('Beta');
+    await click(control('Upload and share'));
+    expect(JSON.parse(sendMessage.mock.calls[0][0])).toMatchObject({
+      params: { sessionId: 'session-1', orgId: 'org_1' },
+    });
   });
 
   it('warns before uploading, and Cancel sends nothing', async () => {
     fake.store[LocalDataKey.cloudAccount] = ACCOUNT;
     await render();
+    expect(container.textContent).not.toContain('Not fully uploaded');
 
     await click(control('Share'));
     expect(dialog()?.textContent).toContain('Share this recording?');
@@ -210,6 +236,38 @@ describe('ShareSession', () => {
     );
   });
 
+  it('uploads only to the organization the open dialog named', async () => {
+    fake.store[LocalDataKey.cloudAccount] = ACCOUNT;
+    await render();
+    await click(control('Share'));
+    const beta = { ...ACCOUNT, orgId: 'org_2', orgName: 'Beta' };
+    await act(async () =>
+      fake.listeners.forEach((l) =>
+        l({ [LocalDataKey.cloudAccount]: { newValue: beta } }),
+      ),
+    );
+    expect(dialog()?.textContent).toContain(WARNING);
+    await click(control('Upload and share'));
+    // The background refuses this, since Acme is no longer connected.
+    expect(JSON.parse(sendMessage.mock.calls[0][0])).toMatchObject({
+      params: { orgId: 'org_1' },
+    });
+  });
+
+  it('keeps the link once the uploaded local copy is deleted', async () => {
+    fake.store[LocalDataKey.cloudAccount] = ACCOUNT;
+    await render();
+    const store = (newValue: object) =>
+      act(async () =>
+        fake.listeners.forEach((l) =>
+          l({ [LocalDataKey.sharedSessions]: { newValue } }),
+        ),
+      );
+    await store({ 'session-1': { state: 'shared', recordingId: 'rec-1' } });
+    await store({});
+    expect(control('Open in rrweb').getAttribute('href')).toContain('rec-1');
+  });
+
   it('shows the failure and lets Share be pressed again', async () => {
     fake.store[LocalDataKey.cloudAccount] = ACCOUNT;
     fake.sendMessage = () =>
@@ -224,10 +282,9 @@ describe('ShareSession', () => {
 
   it('asks to connect without an account, and links a shared session', async () => {
     await render();
-    // The Account page links to the dashboard, which connects the organization.
     const signIn = control('Connect to share');
-    expect(signIn.getAttribute('href')).toBe(ACCOUNT_HREF);
-    expect(signIn.getAttribute('target')).toBeNull();
+    expect(signIn.getAttribute('href')).toBe(connectUrl());
+    expect(signIn.getAttribute('target')).toBe('_blank');
     expect(container.textContent).not.toContain('Open in rrweb');
 
     act(() => root.unmount());
@@ -235,7 +292,12 @@ describe('ShareSession', () => {
     // A share still pending offers Share again, which resumes it.
     fake.store[LocalDataKey.cloudAccount] = ACCOUNT;
     fake.store[LocalDataKey.sharedSessions] = {
-      'session-1': { state: 'pending', recordingId: 'rec-1' },
+      'session-1': {
+        state: 'pending',
+        recordingId: 'rec-1',
+        orgId: 'org_1',
+        orgName: 'Acme',
+      },
     };
     await render();
     expect(control('Share')).toBeTruthy();
@@ -254,7 +316,7 @@ describe('ShareSession', () => {
     expect(container.textContent).not.toContain('Connect to share');
   });
 
-  it('offers Share as soon as the Account page connects an organization', async () => {
+  it('offers Share as soon as the dashboard connects an organization', async () => {
     await render();
     expect(control('Connect to share')).toBeTruthy();
 

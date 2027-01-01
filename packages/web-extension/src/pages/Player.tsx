@@ -92,19 +92,22 @@ export default function Player() {
         </Heading>
         {sessionId && recordedAs && (
           <Box flexShrink={0}>
-            <ShareAction sessionId={sessionId} recordedAs={recordedAs} />
+            <ShareAction
+              look="primary"
+              sessionId={sessionId}
+              recordedAs={recordedAs}
+            />
           </Box>
         )}
       </Flex>
-      <Box
-        bg="brand.surface"
-        border="1px solid"
-        borderColor="brand.rule"
-        borderRadius="12px"
-        p="16px"
-        overflowX="auto"
-      >
-        <Box ref={playerElRef} w="fit-content" mx="auto"></Box>
+      {/* The outline shows where a recording of a white page ends. */}
+      <Box overflowX="auto">
+        <Box
+          ref={playerElRef}
+          w="fit-content"
+          border="1px solid"
+          borderColor="page.rule"
+        ></Box>
       </Box>
     </>
   );

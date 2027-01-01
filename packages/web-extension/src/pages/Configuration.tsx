@@ -4,19 +4,20 @@ import { disconnect, useConnection } from '~/utils/useConnection';
 import { saveSettings, useSettings } from '~/utils/useSettings';
 import {
   AccountLoading,
-  AccountPage,
+  ConfigurationSection,
   ConnectedAccount,
   NotConnectedAccount,
   SiteMarkersSetting,
-} from './AccountViews';
+} from './ConfigurationViews';
 
-export default function App() {
+/** The connected organization, and how recordings are made. */
+export function Configuration() {
   if (!config.cloudEnabled)
     return (
-      <AccountPage>
+      <ConfigurationSection>
         <NotConnectedAccount offer={{ name: 'unavailable' }} />
         <RecordingSettings />
-      </AccountPage>
+      </ConfigurationSection>
     );
   return <CloudAccount />;
 }
@@ -24,7 +25,7 @@ export default function App() {
 function CloudAccount() {
   const connection = useConnection();
   return (
-    <AccountPage>
+    <ConfigurationSection>
       {connection.name === 'loading' ? (
         <AccountLoading label="Loading" />
       ) : connection.name === 'connected' ? (
@@ -47,7 +48,7 @@ function CloudAccount() {
         />
       )}
       <RecordingSettings />
-    </AccountPage>
+    </ConfigurationSection>
   );
 }
 

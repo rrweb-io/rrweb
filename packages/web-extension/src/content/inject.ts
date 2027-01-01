@@ -19,6 +19,9 @@ const LISTENING = Symbol.for('rrweb-extension-recorder');
 type MarkedWindow = Window & { [LISTENING]?: true };
 
 let stopFn: (() => void) | null = null;
+// The run that may send events. rrweb keeps listening to same-origin iframes
+// after it stops, and a stopped run must not add to the recording.
+let liveRun: object | null = null;
 
 function stopRecording() {
   if (stopFn) {
@@ -29,6 +32,7 @@ function stopRecording() {
     }
   }
   stopFn = null;
+  liveRun = null;
 }
 
 /**
@@ -37,9 +41,12 @@ function stopRecording() {
  */
 function startRecord(config: recordOptions<eventWithTime>, token: string) {
   stopRecording();
+  const run = {};
+  liveRun = run;
   stopFn =
     record({
       emit: (event) => {
+        if (liveRun !== run) return;
         postMessage({
           message: MessageName.EmitEvent,
           event,
@@ -48,6 +55,8 @@ function startRecord(config: recordOptions<eventWithTime>, token: string) {
       },
       ...config,
     }) || null;
+  // rrweb could not start, and logged why: the start runs out unconfirmed.
+  if (!stopFn) return;
   postMessage({
     message: MessageName.RecordStarted,
     startTimestamp: Date.now(),
@@ -65,7 +74,9 @@ const messageHandler = (
   const data = event.data;
   const eventHandler = {
     [MessageName.StartRecord]: () => {
-      startRecord(data.config || {}, data.token ?? 'no-token');
+      // Only this version's content script sends a token. One left in the page
+      // by 2.4.2 also answers, with its own config that masks nothing.
+      if (data.token) startRecord(data.config || {}, data.token);
     },
     [MessageName.StopRecord]: () => {
       stopRecording();

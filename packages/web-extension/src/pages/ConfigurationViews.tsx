@@ -13,24 +13,29 @@ import {
   Switch,
   Text,
 } from '@chakra-ui/react';
-import PageChrome from '~/components/PageChrome';
-import { SESSIONS_PAGE } from '~/config';
 import type { CloudAccount, SiteMarkers } from '~/types';
+import { Panel } from './Panel';
 
 /** Firefox has no Cloud, so only the offline lines are shown there. */
 export type AccountOffer =
   | { name: 'unavailable' }
   | { name: 'available'; connectUrl: string; signUpUrl: string };
 
-/** The Account page in the page chrome. */
-export function AccountPage({ children }: { children: ReactNode }) {
+/** The settings below the session list. */
+export function ConfigurationSection({ children }: { children: ReactNode }) {
   return (
-    <PageChrome current="account">
-      <Heading as="h1" fontSize="24px" fontWeight={600} mb="24px">
-        Account
+    <Box as="section" aria-labelledby="configuration" mt="56px">
+      <Heading
+        as="h2"
+        id="configuration"
+        fontSize="24px"
+        fontWeight={600}
+        mb="16px"
+      >
+        Configuration
       </Heading>
-      {children}
-    </PageChrome>
+      <Panel p="24px">{children}</Panel>
+    </Box>
   );
 }
 
@@ -39,14 +44,6 @@ function Column({ children }: { children: ReactNode }) {
     <Stack spacing="16px" maxW="420px" align="flex-start">
       {children}
     </Stack>
-  );
-}
-
-export function SessionListLink() {
-  return (
-    <Link href={SESSIONS_PAGE} fontSize="14px">
-      Open Offline Stored Sessions
-    </Link>
   );
 }
 
@@ -60,8 +57,7 @@ export function NotConnectedAccount({ offer }: { offer: AccountOffer }) {
             href={offer.connectUrl}
             target="_blank"
             rel="noopener noreferrer"
-            variant="signup"
-            px="32px"
+            variant="primary"
           >
             Connect your rrweb account
           </Button>
@@ -74,10 +70,9 @@ export function NotConnectedAccount({ offer }: { offer: AccountOffer }) {
           </Link>
         </>
       )}
-      <Text fontSize="13px" color="brand.muted">
+      <Text fontSize="13px" color="page.muted">
         Offline recordings are kept in this browser.
       </Text>
-      <SessionListLink />
     </Column>
   );
 }
@@ -94,7 +89,7 @@ export function ConnectedAccount({
   return (
     <Column>
       <Box>
-        <Text fontSize="12px" color="brand.muted" mb="6px">
+        <Text fontSize="12px" color="page.muted" mb="6px">
           Organization
         </Text>
         <Text fontSize="16px" fontWeight={600}>
@@ -104,17 +99,16 @@ export function ConnectedAccount({
       <Link href={connectUrl} target="_blank" rel="noopener noreferrer">
         Change organization
       </Link>
-      <Button variant="quiet" onClick={onDisconnect}>
+      <Button variant="secondary" onClick={onDisconnect}>
         Disconnect
       </Button>
-      <SessionListLink />
     </Column>
   );
 }
 
 export function AccountLoading({ label }: { label: string }) {
   return (
-    <Flex align="center" gap="12px" color="brand.muted">
+    <Flex align="center" gap="12px" color="page.muted">
       <Spinner size="sm" label={label} />
       <Text fontSize="14px">{label}</Text>
     </Flex>
@@ -143,11 +137,8 @@ export function SiteMarkersSetting({
   onChange: (value: SiteMarkers) => void;
 }) {
   return (
-    <Box mt="40px" maxW="480px">
-      <Heading as="h2" fontSize="18px" fontWeight={600} mb="16px">
-        Recording
-      </Heading>
-      <FormControl display="flex" flexDirection="column" gap="8px">
+    <Box mt="24px" pt="24px" borderTop="1px solid" borderColor="page.rule">
+      <FormControl maxW="560px" display="flex" flexDirection="column" gap="8px">
         <Flex align="center" gap="12px">
           <Switch
             id="record-marked-content"
@@ -163,7 +154,7 @@ export function SiteMarkersSetting({
         <FormHelperText
           id="record-marked-content-help"
           fontSize="13px"
-          color="brand.muted"
+          color="page.muted"
           mt={0}
         >
           Sites can mark parts of a page as private with rrweb's classes:
@@ -179,7 +170,7 @@ export function SiteMarkersSetting({
           {value === 'loading'
             ? 'Reading the saved choice.'
             : value === 'unavailable'
-            ? 'This setting could not be read, so recordings honour the markers.'
+            ? 'This setting could not be read. Reload the page to see whether it is on.'
             : save === 'failed'
             ? 'The change could not be saved. Try again.'
             : ''}

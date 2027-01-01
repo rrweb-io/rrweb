@@ -59,6 +59,16 @@ function parseLastError(value: unknown): LastError | 'invalid' {
   if (v.name === 'none') return { name: 'none' };
   if (v.name === 'failed' && typeof v.message === 'string')
     return { name: 'failed', message: v.message };
+  if (
+    v.name === 'upload-failed' &&
+    typeof v.message === 'string' &&
+    typeof v.sessionId === 'string'
+  )
+    return {
+      name: 'upload-failed',
+      message: v.message,
+      sessionId: v.sessionId,
+    };
   return 'invalid';
 }
 

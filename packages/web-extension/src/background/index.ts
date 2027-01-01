@@ -5,6 +5,7 @@ import type { CloudAccount, LocalData, SyncData } from '~/types';
 import { readSiteMarkers } from '~/utils/settings';
 import { config, uninstallSurveyUrl } from '~/config';
 import { parseConnection } from '~/utils/connection';
+import { parseRecorderStatus } from '~/popup/account';
 import {
   addSession,
   deleteSessions,
@@ -18,7 +19,11 @@ import { createExternalListener } from './external';
 import { registerHandlers, type BackgroundServices } from './handlers';
 import { watchRecordedPages } from './pageWatch';
 import { createBadge } from './badge';
-import { KEEPALIVE_INTERVAL_MS, createRecorder } from './recorder';
+import {
+  KEEPALIVE_INTERVAL_MS,
+  createRecorder,
+  errorAfterRestart,
+} from './recorder';
 import { createSessionSharing } from './shareSession';
 import { createSink } from './sinks';
 import { uploadEvents } from './upload';
@@ -143,8 +148,8 @@ async function start(): Promise<BackgroundServices> {
 
   const sinkDeps = {
     addSession,
-    uploadSession: (id: string, account: CloudAccount) =>
-      sharing.uploadStopped(id, account),
+    uploadSession: (id: string, account: CloudAccount, onPending: () => void) =>
+      sharing.uploadStopped(id, account, onPending),
     deleteSession: (id: string) => sharing.deleteSessions([id]),
     randomId: () => crypto.randomUUID(),
     getURL: (path: string) => Browser.runtime.getURL(path),
@@ -160,41 +165,50 @@ async function start(): Promise<BackgroundServices> {
     },
     clearBadge: (tabId) => toolbar.setBadgeText({ tabId, text: '' }),
   });
-  const recorder = createRecorder({
-    onStatus: badge.sync,
-    getConnection,
-    // Read at every start, so a change on the Options page applies to the
-    // next recording.
-    getSiteMarkers: () =>
-      readSiteMarkers(
-        async () =>
-          ((await Browser.storage.sync.get(SyncDataKey.settings)) as SyncData)
-            .settings,
-      ),
-    getTabUrl: async (tabId) => (await Browser.tabs.get(tabId)).url,
-    getTabTitle: async (tabId) => (await Browser.tabs.get(tabId)).title,
-    // A tab's status needs no `tabs` permission, unlike its URL or title.
-    getTabStatus: async (tabId) => (await Browser.tabs.get(tabId)).status,
-    getCurrentTabId: () => channel.getCurrentTabId(),
-    injectRecorder,
-    requestToTab: (tabId, service, params) =>
-      channel.requestToTab(tabId, service, params),
-    saveStatus: (status) =>
-      Browser.storage.local.set({ [LocalDataKey.recorderStatus]: status }),
-    openTab: (url) => Browser.tabs.create({ url }),
-    onSessionsChanged: (change) =>
-      channel.emit(EventName.SessionUpdated, change),
-    createSink: (target) => createSink(target, sinkDeps),
-    pingBrowser: () => Browser.runtime.getPlatformInfo(),
-    after: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    every: (ms, tick) => {
-      const interval = setInterval(tick, ms);
-      return () => clearInterval(interval);
+  const stored = (await Browser.storage.local.get([
+    LocalDataKey.recorderStatus,
+    LocalDataKey.sharedSessions,
+  ])) as LocalData;
+  const recorder = createRecorder(
+    {
+      onStatus: badge.sync,
+      getConnection,
+      // Read at every start, so a change on the Options page applies to the
+      // next recording.
+      getSiteMarkers: () =>
+        readSiteMarkers(
+          async () =>
+            ((await Browser.storage.sync.get(SyncDataKey.settings)) as SyncData)
+              .settings,
+        ),
+      getTabUrl: async (tabId) => (await Browser.tabs.get(tabId)).url,
+      getTabTitle: async (tabId) => (await Browser.tabs.get(tabId)).title,
+      // A tab's status needs no `tabs` permission, unlike its URL or title.
+      getTabStatus: async (tabId) => (await Browser.tabs.get(tabId)).status,
+      injectRecorder,
+      requestToTab: (tabId, service, params) =>
+        channel.requestToTab(tabId, service, params),
+      saveStatus: (status) =>
+        Browser.storage.local.set({ [LocalDataKey.recorderStatus]: status }),
+      openTab: (url, { active }) => Browser.tabs.create({ url, active }),
+      onSessionsChanged: (change) =>
+        channel.emit(EventName.SessionUpdated, change),
+      createSink: (target) => createSink(target, sinkDeps),
+      pingBrowser: () => Browser.runtime.getPlatformInfo(),
+      after: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      every: (ms, tick) => {
+        const interval = setInterval(tick, ms);
+        return () => clearInterval(interval);
+      },
+      now: () => Date.now(),
+      newToken: () => crypto.randomUUID(),
     },
-    now: () => Date.now(),
-    newToken: () => crypto.randomUUID(),
-  });
-  // Reset recorder status when the extension is reloaded.
+    errorAfterRestart(
+      parseRecorderStatus(stored[LocalDataKey.recorderStatus]),
+      stored[LocalDataKey.sharedSessions] ?? {},
+    ),
+  );
+  // Nothing is recording in a new worker.
   await Browser.storage.local.set({
     [LocalDataKey.recorderStatus]: recorder.getStatus(),
   });
