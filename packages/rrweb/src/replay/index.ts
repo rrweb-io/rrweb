@@ -411,8 +411,10 @@ export class Replayer {
       (e) => e.type === EventType.FullSnapshot,
     );
     if (firstMeta) {
-      const { width, height } = firstMeta.data as metaEvent['data'];
+      const metaData = firstMeta.data as metaEvent['data'];
+      const { width, height } = metaData;
       setTimeout(() => {
+        this.applyRecordedColorScheme(metaData);
         this.emitter.emit(ReplayerEvents.Resize, {
           width,
           height,
@@ -789,6 +791,13 @@ export class Replayer {
     }
   };
 
+  private applyRecordedColorScheme(metaData: metaEvent['data']) {
+    this.iframe.style.setProperty(
+      'color-scheme',
+      metaData.mediaFeatures?.['prefers-color-scheme'] ?? 'light',
+    );
+  }
+
   private applyEventsSynchronously = (events: Array<eventWithTime>) => {
     for (const event of events) {
       switch (event.type) {
@@ -828,11 +837,13 @@ export class Replayer {
         };
         break;
       case EventType.Meta:
-        castFn = () =>
+        castFn = () => {
+          this.applyRecordedColorScheme(event.data);
           this.emitter.emit(ReplayerEvents.Resize, {
             width: event.data.width,
             height: event.data.height,
           });
+        };
         break;
       case EventType.FullSnapshot:
         castFn = () => {

@@ -208,6 +208,26 @@ describe('@rrweb/browser-client load diagnostics', () => {
     );
   });
 
+  it.each([
+    { includePii: true, mediaFeatures: undefined, expected: 'all' },
+    { includePii: false, mediaFeatures: undefined, expected: undefined },
+    { includePii: true, mediaFeatures: 'basic' as const, expected: 'basic' },
+    { includePii: true, mediaFeatures: false as const, expected: false },
+  ])(
+    'records media features as $expected with includePii $includePii and mediaFeatures $mediaFeatures',
+    async ({ includePii, mediaFeatures, expected }) => {
+      const client = await importFreshClient();
+      client.start({
+        serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+        publicApiKey: 'public_key_rr_test',
+        includePii,
+        mediaFeatures,
+      });
+      expect(mockState.lastRecordOptions?.mediaFeatures).toBe(expected);
+      client.stop(false);
+    },
+  );
+
   it.each(['function', 'global'])(
     'delivers queued custom events and annotations once through %s emit',
     async (callbackType) => {

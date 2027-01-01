@@ -28,6 +28,7 @@ import {
   type scrollCallback,
   type canvasMutationParam,
   type adoptedStyleSheetParam,
+  type mediaFeatures,
 } from '@rrweb/types';
 import type { CrossOriginIframeMessageEventContent } from '../types';
 import { IframeManager } from './iframe-manager';
@@ -35,6 +36,11 @@ import { ShadowDomManager } from './shadow-dom-manager';
 import { CanvasManager } from './observers/canvas/canvas-manager';
 import { StylesheetManager } from './stylesheet-manager';
 import ProcessedNodeManager from './processed-node-manager';
+import {
+  getMediaFeatures,
+  haveObservedFeaturesChanged,
+  observeMediaFeatures,
+} from './media-features';
 import {
   callbackWrapper,
   registerErrorHandler,
@@ -95,6 +101,7 @@ function record<T = eventWithTime>(
       : 'load',
     userTriggeredOnInput = false,
     collectFonts = false,
+    mediaFeatures: mediaFeaturesLevel = 'basic',
     inlineImages = false,
     plugins,
     keepIframeSrcFn = () => false,
@@ -341,10 +348,13 @@ function record<T = eventWithTime>(
     mirror,
   });
 
+  let recordedMediaFeatures: mediaFeatures | undefined;
+
   takeFullSnapshot = (isCheckout = false) => {
     if (!recordDOM) {
       return;
     }
+    recordedMediaFeatures = getMediaFeatures(window, mediaFeaturesLevel);
     wrappedEmit(
       {
         type: EventType.Meta,
@@ -352,6 +362,9 @@ function record<T = eventWithTime>(
           href: window.location.href,
           width: getWindowWidth(),
           height: getWindowHeight(),
+          ...(recordedMediaFeatures && {
+            mediaFeatures: recordedMediaFeatures,
+          }),
         },
       },
       isCheckout,
@@ -588,6 +601,28 @@ function record<T = eventWithTime>(
     const init = () => {
       takeFullSnapshot();
       handlers.push(observe(document));
+      if (recordDOM) {
+        handlers.push(
+          observeMediaFeatures(
+            window,
+            mediaFeaturesLevel,
+            callbackWrapper(() => {
+              const currentMediaFeatures = getMediaFeatures(
+                window,
+                mediaFeaturesLevel,
+              );
+              if (
+                haveObservedFeaturesChanged(
+                  recordedMediaFeatures,
+                  currentMediaFeatures,
+                )
+              ) {
+                takeFullSnapshot();
+              }
+            }),
+          ),
+        );
+      }
       recording = true;
     };
     if (['interactive', 'complete'].includes(document.readyState)) {

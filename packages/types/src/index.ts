@@ -36,12 +36,35 @@ export type incrementalSnapshotEvent = {
   data: incrementalData;
 };
 
+type pointerAccuracy = 'none' | 'coarse' | 'fine';
+type hoverCapability = 'none' | 'hover';
+
+export type mediaFeatures = {
+  'prefers-color-scheme'?: 'light' | 'dark';
+  pointer?: pointerAccuracy;
+  hover?: hoverCapability;
+  'any-pointer'?: pointerAccuracy[];
+  'any-hover'?: hoverCapability;
+  'display-mode'?:
+    | 'picture-in-picture'
+    | 'fullscreen'
+    | 'window-controls-overlay'
+    | 'standalone'
+    | 'minimal-ui'
+    | 'browser';
+  'prefers-reduced-motion'?: 'no-preference' | 'reduce';
+  'prefers-reduced-transparency'?: 'no-preference' | 'reduce';
+  'prefers-contrast'?: 'no-preference' | 'more' | 'less' | 'custom';
+  'forced-colors'?: 'none' | 'active';
+};
+
 export type metaEvent = {
   type: EventType.Meta;
   data: {
     href: string;
     width: number;
     height: number;
+    mediaFeatures?: mediaFeatures;
   };
 };
 

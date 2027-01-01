@@ -20,7 +20,7 @@ exports[`replayer > can fast forward past StyleSheetRule changes on virtual elem
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
-        style=\\"display: inherit; pointer-events: none\\"
+        style=\\"display: inherit; pointer-events: none; color-scheme: light\\"
       ></iframe>
     </div>
   </body>
@@ -102,7 +102,7 @@ exports[`replayer > can fast forward past StyleSheetRule deletion on virtual ele
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
-        style=\\"display: inherit; pointer-events: none\\"
+        style=\\"display: inherit; pointer-events: none; color-scheme: light\\"
       ></iframe>
     </div>
   </body>
@@ -182,7 +182,7 @@ exports[`replayer > can handle remote stylesheets 1`] = `
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
-        style=\\"display: inherit; pointer-events: none\\"
+        style=\\"display: inherit; pointer-events: none; color-scheme: light\\"
       ></iframe>
     </div>
   </body>
@@ -251,7 +251,7 @@ exports[`replayer > can handle removing style elements 1`] = `
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
-        style=\\"display: inherit; pointer-events: none\\"
+        style=\\"display: inherit; pointer-events: none; color-scheme: light\\"
       ></iframe>
     </div>
   </body>
@@ -301,7 +301,7 @@ exports[`replayer > replays same timestamp events in correct order (with addActi
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
-        style=\\"display: inherit; pointer-events: none\\"
+        style=\\"display: inherit; pointer-events: none; color-scheme: light\\"
       ></iframe>
     </div>
   </body>
@@ -354,7 +354,7 @@ exports[`replayer > replays same timestamp events in correct order 1`] = `
         scrolling=\\"no\\"
         width=\\"1000\\"
         height=\\"800\\"
-        style=\\"display: inherit; pointer-events: none\\"
+        style=\\"display: inherit; pointer-events: none; color-scheme: light\\"
       ></iframe>
     </div>
   </body>
