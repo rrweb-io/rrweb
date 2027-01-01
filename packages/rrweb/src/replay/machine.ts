@@ -26,6 +26,7 @@ export type PlayerEvent =
       type: 'PLAY';
       payload: {
         timeOffset: number;
+        pausedByHandler?: boolean;
       };
     }
   | {
@@ -243,7 +244,7 @@ export function createPlayerService(
             baselineTime: ctx.events[0].timestamp + timeOffset,
           };
         }),
-        play(ctx) {
+        play(ctx, action) {
           // We do not have the ability to undo events i.e. apply backwards.
           // To play at a given target timeOffset (baselineTime) we
           // gather all events from most recent prior fullFullSnapshot forwards,
@@ -271,6 +272,11 @@ export function createPlayerService(
             emitter.emit(ReplayerEvents.PlayBack);
           }
 
+          // a handler may have paused between events of the same millisecond
+          const resumeIndex =
+            action.type === 'PLAY' && action.payload?.pausedByHandler
+              ? neededEvents.indexOf(lastPlayedEvent!)
+              : Infinity;
           const syncEvents = new Array<eventWithTime>();
           let scheduleStart = neededEvents.length;
           for (let i = 0; i < neededEvents.length; i++) {
@@ -279,7 +285,8 @@ export function createPlayerService(
               lastPlayedTimestamp &&
               lastPlayedTimestamp < baselineTime &&
               (event.timestamp <= lastPlayedTimestamp ||
-                event === lastPlayedEvent)
+                event === lastPlayedEvent) &&
+              !(i > resumeIndex && event.delay === lastPlayedEvent?.delay)
             ) {
               // don't reapply already played
               continue;
