@@ -40,7 +40,7 @@
     tick,
   } from 'svelte';
   import { formatTime, highlightShortcut } from './utils';
-  import SeekPreview, { type PreviewTitle } from './components/SeekPreview.svelte';
+  import SeekPreview from './components/SeekPreview.svelte';
   import Switch from './components/Switch.svelte';
   import { pauseBars, pauseCutouts } from './components/pause-icon';
   import { markerAt, markersHandle } from './timeline-hit';
@@ -56,7 +56,7 @@
     markersOption,
     seekPreviewOption,
   } from './timeline-options';
-  import { activeSince, createTimelineIndex } from './timeline-index';
+  import { createTimelineIndex } from './timeline-index';
 
   import {
     downloadFileName,
@@ -259,17 +259,6 @@
   const hostKind = (name: string) => `host:${name}`;
   $: kinds = (markerSetting.kind === 'on' ? markerSetting.option.kinds : undefined) ?? {};
   $: markerPlacement = markerSetting.kind === 'on' ? markerSetting.option.placement : undefined;
-  /** Unknown and omitted kinds both use Notes. */
-  type MarkerClass =
-    | { kind: 'unclassified' }
-    | { kind: 'unknown-kind'; name: string }
-    | { kind: 'declared'; name: string; declared: (typeof kinds)[string] };
-  const classify = (marker: TimelineMarker, known: typeof kinds): MarkerClass =>
-    marker.kind === undefined
-      ? { kind: 'unclassified' }
-      : Object.prototype.hasOwnProperty.call(known, marker.kind)
-        ? { kind: 'declared', name: marker.kind, declared: known[marker.kind] }
-        : { kind: 'unknown-kind', name: marker.kind };
   // Use the host's initial visibility until the viewer changes that kind.
   type KindVisibility = { kind: 'initial' | 'viewer'; shown: boolean };
   let kindVisibility = new Map<string, KindVisibility>();
@@ -301,11 +290,11 @@
       } as DisplayTimelineMarker,
     }] : []),
     ...timelineMarkers.map((marker) => {
-      const found = classify(marker, kinds);
-      const kind = found.kind === 'declared' ? hostKind(found.name) : NOTES;
-      const declared = found.kind === 'declared' ? found.declared : undefined;
+      // Unknown and omitted kinds both use Notes.
+      const known = marker.kind !== undefined && Object.prototype.hasOwnProperty.call(kinds, marker.kind);
+      const declared = known ? kinds[marker.kind!] : undefined;
       return {
-        kind,
+        kind: known ? hostKind(marker.kind!) : NOTES,
         marker: {
           ...marker,
           source: 'external',
@@ -336,39 +325,16 @@
   $: hasMarkerRows = hasMarkerLayer && displayMarkers.some((marker) => shapeOf(marker) !== 'chapter');
   $: displayMarkers = allMarkers.filter((entry) => kindShown(entry.kind)).map((entry) => entry.marker);
   /** The chapter at a moment, among chapters sorted by start: the latest to
-   * start at or before it that has not ended. Found by bisection, so
-   * playback frames stay cheap with many chapters; a walk back to an earlier
-   * chapter happens only while one of them still reaches past the moment. */
+   * start at or before it that has not ended. */
   const chapterAt = (time: number, chapters: readonly DisplayTimelineMarker[]) => {
-    let low = 0;
-    let high = chapters.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (chapters[mid].timeOffset <= time) low = mid + 1;
-      else high = mid;
-    }
-    for (let index = low - 1; index >= 0 && time < reach(chapters)[index]; index -= 1)
-      if (time < chapters[index].endOffset!) return chapters[index];
+    for (let index = chapters.length - 1; index >= 0; index -= 1)
+      if (chapters[index].timeOffset <= time && time < chapters[index].endOffset!) return chapters[index];
     return undefined;
   };
-  // How far the chapters up to each one reach, the furthest end so far.
-  const reaches = new WeakMap<readonly DisplayTimelineMarker[], number[]>();
-  function reach(chapters: readonly DisplayTimelineMarker[]) {
-    let ends = reaches.get(chapters);
-    if (!ends) {
-      ends = [];
-      for (const chapter of chapters) ends.push(Math.max(ends[ends.length - 1] ?? -Infinity, chapter.endOffset!));
-      reaches.set(chapters, ends);
-    }
-    return ends;
-  }
   $: shownChapters = displayMarkers
     .filter((marker) => shapeOf(marker) === 'chapter')
     .sort((a, b) => a.timeOffset - b.timeOffset);
-  $: chapterList = chapterTitleSettings?.toolbar === false
-    ? ({ kind: 'off' } as const)
-    : ({ kind: 'listed', chapters: shownChapters } as const);
-  $: toolbarChapters = (chapterList.kind === 'off' ? [] : chapterList.chapters).map((marker) => ({
+  $: toolbarChapters = (chapterTitleSettings?.toolbar === false ? [] : shownChapters).map((marker) => ({
     key: markerKey(marker),
     text: marker.text,
     timeOffset: marker.timeOffset,
@@ -384,10 +350,6 @@
   }
   $: followChapter(chapterAt(currentTime, shownChapters));
   type ChapterAt = { kind: 'between-chapters' } | { kind: 'in-chapter'; key: string };
-  const titleAt = (time: number, shown: readonly DisplayTimelineMarker[]): PreviewTitle => {
-    const chapter = chapterAt(time, shown);
-    return chapter ? { kind: 'chapter', text: chapter.text } : { kind: 'none' };
-  };
   const chapterByKey = (key: string) => shownChapters.find((marker) => markerKey(marker) === key);
   export let inactiveColor: string;
 
@@ -481,26 +443,18 @@
   function linearMarkerPosition(duration: number) {
     return (time: number) => duration > 0 ? time / duration * 100 : 0;
   }
-  $: markerDuration = meta.totalTime;
-  $: linearPosition = linearMarkerPosition(markerDuration);
+  $: linearPosition = linearMarkerPosition(duration);
   // Markers regroup when the mapping changes, so they get a new one only
   // when its inputs do. Bound values from the marker layer and a host's $set
   // re-run this with equal inputs.
-  let compressedMapping: { inputs: readonly unknown[]; position: (time: number) => number } | undefined;
-  function compressedPosition(inputs: readonly unknown[], current: typeof scale) {
-    if (!compressedMapping || inputs.some((input, index) => input !== compressedMapping!.inputs[index]))
-      compressedMapping = { inputs, position: (time: number) => current.timeToPosition(time) * 100 };
-    return compressedMapping.position;
+  let compressedMapping: { key: string; position: (time: number) => number } | undefined;
+  function compressedPosition(current: typeof scale) {
+    const key = JSON.stringify(current.spans);
+    if (compressedMapping?.key !== key)
+      compressedMapping = { key, position: (time: number) => current.timeToPosition(time) * 100 };
+    return compressedMapping!.position;
   }
-  $: markerPosition = compressing
-    ? compressedPosition([
-        // What the scale reads from the index, which grows in place as events
-        // arrive.
-        timeline, timeline.start, timeline.end, timeline.periods.length, timeline.periods[timeline.periods.length - 1]?.[1],
-        activeSince(timeline),
-        inactiveThreshold, compression.kind === 'on' && compression.maxIdleShare,
-      ], scale)
-    : linearPosition;
+  $: markerPosition = compressing ? compressedPosition(scale) : linearPosition;
   $: customEvents = timeline.markers.flatMap((marker): CustomEvent[] => marker.kind !== 'custom-event' ? [] : [{
     name: marker.tag,
     background: tags[marker.tag] || 'rgb(73, 80, 246)',
@@ -916,7 +870,6 @@
     | { kind: 'on-marker'; x: number; y: number }
     | { kind: 'on-track'; position: number; x: number; y: number };
   let pointer: TrackPointer = { kind: 'outside' };
-  type PointerTime = { kind: 'away' } | { kind: 'over-track'; time: number };
   // Chapters thicken under the pointer whether or not the seek preview is
   // drawn, so the pointer is followed for either.
   $: tracksPointer = seekPreview || shownChapters.length > 0;
@@ -937,10 +890,8 @@
   const mappingChanged = (_: typeof compression) => void tick().then(lookAgain);
   $: mappingChanged(compression);
   $: preview = tracksPointer && pointer.kind === 'on-track' ? pointer : undefined;
-  $: pointerTime = ((): PointerTime =>
-    preview
-      ? { kind: 'over-track', time: scale.positionToTime(preview.position) }
-      : { kind: 'away' })();
+  $: previewTime = preview && scale.positionToTime(preview.position);
+  $: hoveredChapter = previewTime === undefined ? undefined : chapterAt(previewTime, shownChapters);
   function previewSeek(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
     const { clientX: x, clientY: y } = event;
@@ -1387,12 +1338,12 @@
           class="rr-progress__step"
           style="width: {percentage}"
         />
-        {#if seekPreview && preview}
+        {#if seekPreview && preview && previewTime !== undefined}
           <SeekPreview
-            time={scale.positionToTime(preview.position)}
+            time={previewTime}
             position={preview.position}
             showTime={seekPreviewMode === 'line-and-time'}
-            title={titleAt(scale.positionToTime(preview.position), shownChapters)}
+            title={hoveredChapter?.text}
           />
         {/if}
         {#if compressing}
@@ -1447,7 +1398,7 @@
             positionOf={markerPosition}
             active={activeTimelineMarker}
             defaultColor={timelineMarkerColor}
-            hoverTime={pointerTime}
+            {hoveredChapter}
             on:select={({ detail }) => selectTimelineMarker(detail)}
             on:focus-timeline={() => progressSlider.focus()}
           />

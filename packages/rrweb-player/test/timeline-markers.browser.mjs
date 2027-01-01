@@ -828,7 +828,6 @@ async function previews(browser, path) {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}${path}`);
   await page.locator('.rr-timeline-markers').waitFor();
-  if (process.env.DEBUG) console.log(await page.evaluate(() => [...document.querySelectorAll('.rr-timeline-markers [aria-label]')].map((e) => e.getAttribute('aria-label'))));
   const panel = page.locator('.rr-custom-event__timeline-marker-panel');
   const panelWidth = () => panel.evaluate((element) => element.getBoundingClientRect().width);
   const singleLayouts = [];
@@ -986,6 +985,16 @@ async function manyChapters(browser) {
   assert.deepEqual(shown.map(({ text }) => text), ['Checkout, payment, shipping details and the confirmation email']);
   assert.ok(shown[0].cut, 'the long title is not cut short');
   for (const [a, b] of shown.slice(1).map((title, i) => [shown[i], title])) assert.ok(a.right <= b.left, `${a.text} overlaps ${b.text}`);
+  // The seek preview cuts it short too, within the track and with its time.
+  const track = await page.locator('.rr-progress').boundingBox();
+  const preview = page.locator('.rr-progress > .rr-seek-preview .rr-seek-preview__box');
+  for (const at of [0.35, 0.6, 0.99]) {
+    await page.mouse.move(track.x + track.width * at, track.y + track.height / 2);
+    const box = await preview.boundingBox();
+    assert.ok(box.x >= track.x - 0.5 && box.x + box.width <= track.x + track.width + 0.5, `the long title leaves the track at ${at}`);
+    const time = await preview.locator('.rr-seek-preview__time').boundingBox();
+    assert.ok(time.width > 20 && time.x + time.width <= box.x + box.width, `the time is cut off at ${at}`);
+  }
   await page.close();
 }
 async function chapters(browser) {

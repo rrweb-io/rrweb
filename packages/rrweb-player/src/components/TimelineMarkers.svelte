@@ -1,8 +1,3 @@
-<script context="module" lang="ts">
-  // A popup can cross other tracks or reveal a marker beneath it when dismissed.
-  const blocksHover = new WeakMap<Element, (event: MouseEvent) => boolean>();
-</script>
-
 <script lang="ts">
   import { onMount, onDestroy, beforeUpdate, afterUpdate, createEventDispatcher, tick } from 'svelte';
   import PointMarker from './PointMarker.svelte';
@@ -25,7 +20,8 @@
   export let above = 0;
   export let chapterTitles = true;
   export let currentChapter: { kind: 'between-chapters' } | { kind: 'in-chapter'; key: string } = { kind: 'between-chapters' };
-  export let hoverTime: { kind: 'away' } | { kind: 'over-track'; time: number } = { kind: 'away' };
+  /** The chapter the pointer is over. */
+  export let hoveredChapter: DisplayTimelineMarker | undefined = undefined;
 
   const dispatch = createEventDispatcher<{
     select: DisplayTimelineMarker;
@@ -68,14 +64,6 @@
     }));
   }
   $: stretches = stretchesOf(chapters, positionOf);
-  // The chapter the pointer is over: the latest to start, as in the toolbar.
-  $: hoveredChapter = hoverTime.kind === 'over-track' ? chapterOver(hoverTime.time, chapters) : undefined;
-  function chapterOver(time: number, list: readonly DisplayTimelineMarker[]) {
-    let found: DisplayTimelineMarker | undefined;
-    for (const chapter of list)
-      if (chapter.timeOffset <= time && time < chapter.endOffset! && (!found || chapter.timeOffset >= found.timeOffset)) found = chapter;
-    return found;
-  }
   // Hide titles until the track is measured and each title fits its stretch.
   const titleFits = (stretch: Stretch | undefined, at: TrackWidth) =>
     !!stretch && at.kind === 'measured' && ((stretch.end - stretch.start) * at.pixels) / 100 >= MIN_TITLE_PX;
@@ -176,8 +164,8 @@
     | { kind: 'away' }
     | { kind: 'trigger' | 'dismissed'; key: string }
     | { kind: 'panel'; key: string; at: MousePosition }
-    | { kind: 'crossing-gap'; key: string; trigger: HTMLElement; owner: Element }
-    | { kind: 'dismissed-panel'; key: string; at: MousePosition; owner: Element };
+    | { kind: 'crossing-gap'; key: string; trigger: HTMLElement }
+    | { kind: 'dismissed-panel'; key: string; at: MousePosition };
   type MousePosition = { clientX: number; clientY: number };
   let pointer: Pointer = { kind: 'away' };
   let focus: { kind: 'none' } | { kind: 'marker' | 'dismissed'; key: string } = { kind: 'none' };
@@ -185,7 +173,6 @@
     at.kind !== 'away' && at.kind !== 'dismissed' && at.kind !== 'dismissed-panel';
   // Which of the two moved last, and so shows when both are on a marker.
   let lead: 'pointer' | 'focus' = 'pointer';
-  const playerOfLayer = () => layer.closest('.rr-player') ?? layer;
   function keepHover(event: MouseEvent) {
     if (pointer.kind === 'dismissed-panel')
       return pointer.at.clientX === event.clientX && pointer.at.clientY === event.clientY;
@@ -195,17 +182,12 @@
   function followPointer(event: MouseEvent) {
     if (!keepHover(event)) point({ kind: 'away' });
   }
+  let hoverDocument: Document | undefined;
   function point(next: Pointer) {
-    if ('owner' in pointer) {
-      const { owner } = pointer;
-      owner.ownerDocument.removeEventListener('mousemove', followPointer);
-      if (blocksHover.get(owner) === keepHover) blocksHover.delete(owner);
-    }
+    hoverDocument?.removeEventListener('mousemove', followPointer);
     pointer = next;
-    if ('owner' in next) {
-      blocksHover.set(next.owner, keepHover);
-      next.owner.ownerDocument.addEventListener('mousemove', followPointer);
-    }
+    hoverDocument = next.kind === 'crossing-gap' || next.kind === 'dismissed-panel' ? layer.ownerDocument : undefined;
+    hoverDocument?.addEventListener('mousemove', followPointer);
   }
   onDestroy(() => point({ kind: 'away' }));
 
@@ -241,9 +223,7 @@
   $: hoverList = hovered && !!target && target.markers.length > 1;
 
   function enter(key: string, event: MouseEvent) {
-    if (pointer.kind !== 'crossing-gap' || pointer.key !== key) {
-      if (blocksHover.get(playerOfLayer())?.(event)) return;
-    }
+    if (!(pointer.kind === 'crossing-gap' && pointer.key === key) && keepHover(event)) return;
     point({ kind: 'trigger', key });
     lead = 'pointer';
   }
@@ -252,7 +232,7 @@
     if (hovered && panelElement) {
       const trigger = triggerOf(key);
       if (trigger && overHoverPanel(trigger, panelElement, event)) {
-        point({ kind: 'crossing-gap', key, trigger, owner: playerOfLayer() });
+        point({ kind: 'crossing-gap', key, trigger });
         return;
       }
     }
@@ -270,7 +250,7 @@
   }
   function clearPreviews() {
     if (pointer.kind === 'panel')
-      point({ kind: 'dismissed-panel', key: pointer.key, at: pointer.at, owner: playerOfLayer() });
+      point({ kind: 'dismissed-panel', key: pointer.key, at: pointer.at });
     else if (pointer.kind !== 'away' && pointing(pointer))
       point({ kind: 'dismissed', key: pointer.key });
     if (focus.kind === 'marker') focus = { kind: 'dismissed', key: focus.key };
@@ -313,7 +293,7 @@
     if (!hadFocus) return;
     if (trigger?.dataset.markerKey) focus = { kind: 'dismissed', key: trigger.dataset.markerKey };
     if (trigger) trigger.focus();
-    else focusTrackOrTimeline();
+    else dispatch('focus-timeline');
   }
   // The list closes before the host hears of the pick, so whatever the host
   // does next sees a closed panel.
@@ -428,11 +408,7 @@
     if (now && now !== layer.ownerDocument.body) return;
     const next = layer.contains(was.element) ? was.element : triggerOf(was.key);
     if (next) next.focus();
-    else focusTrackOrTimeline();
-  }
-
-  function focusTrackOrTimeline() {
-    dispatch('focus-timeline');
+    else dispatch('focus-timeline');
   }
 
   let restoreTabStops = () => {};

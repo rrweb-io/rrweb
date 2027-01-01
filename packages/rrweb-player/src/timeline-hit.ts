@@ -1,9 +1,3 @@
-export function pathMatches(event: Event, selector: string) {
-  return event
-    .composedPath()
-    .some((node) => node instanceof Element && node.matches(selector));
-}
-
 const MARKERS = '.rr-timeline-markers, .rr-custom-event-container';
 /**
  * Whether the markers handle this pointer event, so the track leaves it
@@ -18,7 +12,9 @@ export function markersHandle(event: Event): boolean {
     target.matches('.rr-timeline-markers__rows-content')
   )
     return false;
-  return pathMatches(event, MARKERS);
+  return event
+    .composedPath()
+    .some((node) => node instanceof Element && node.matches(MARKERS));
 }
 export function markerAt(element: Element): boolean {
   return element.closest(MARKERS) !== null;

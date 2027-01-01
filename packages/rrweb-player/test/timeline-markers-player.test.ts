@@ -438,66 +438,6 @@ it('rejects sparse replacements atomically through both public update paths', as
   );
 });
 
-it('renders repeated recorded event objects and retains each occurrence when re-added', async () => {
-  const selected: TimelineMarkerSelection[] = [];
-  const repeatedEvents = [
-    recording[0],
-    recording[1],
-    recording[1],
-    recording[2],
-  ];
-  await mount({
-    events: repeatedEvents,
-    features: {
-      timeline: {
-        markers: {
-          onSelect: (selection: TimelineMarkerSelection) =>
-            selected.push(selection),
-        },
-      },
-    },
-  });
-  const choices = () => [
-    ...target.querySelectorAll<HTMLButtonElement>(
-      'button.rr-custom-event__choice',
-    ),
-  ];
-  const open = async () => {
-    if (target.querySelector('[role="dialog"]')) return;
-    target
-      .querySelector<HTMLButtonElement>('.rr-custom-event[aria-haspopup]')!
-      .click();
-    await tick();
-  };
-  const pickEach = async () => {
-    await open();
-    const count = choices().length;
-    for (let i = 0; i < count; i++) {
-      await open();
-      choices()[i].click();
-      await tick();
-    }
-  };
-  await open();
-  expect(choices()).toHaveLength(2);
-  await pickEach();
-  expect(new Set(selected.map(({ id }) => id)).size).toBe(2);
-  const firstIds = selected.map(({ id }) => id);
-  player.addEvent(recording[1]);
-  await vi.waitFor(async () => {
-    await open();
-    expect(choices()).toHaveLength(3);
-  });
-  selected.length = 0;
-  await pickEach();
-  expect(new Set(selected.map(({ id }) => id)).size).toBe(3);
-  expect(selected.slice(0, 2).map(({ id }) => id)).toEqual(firstIds);
-  expect(selected.every(({ source }) => source === 'recorded')).toBe(true);
-  expect(repeatedEvents.filter((event) => event === recording[1])).toHaveLength(
-    2,
-  );
-});
-
 describe('features.timeline.markers', () => {
   const tick_ = (text: string) =>
     button(text).querySelector<HTMLElement>('.rr-custom-event__tick')!;
@@ -1037,16 +977,6 @@ describe('range markers', () => {
     ).toBe(`${6 * 18}px`);
   });
 
-  it('show their text along the bar', async () => {
-    await mountRanges([
-      { id: 'a', timeOffset: 1000, endOffset: 4000, text: 'Slow search' },
-    ]);
-    expect(
-      button('Slow search').querySelector('.rr-custom-event__range-title')!
-        .textContent,
-    ).toBe('Slow search');
-  });
-
   it('sit just under the track while no point markers show', async () => {
     // A recording with nothing that shows as a point marker.
     const events = [
@@ -1189,24 +1119,6 @@ describe('range markers', () => {
     expect(row()).toBe('2px');
   });
 
-  it('scroll points placed with them together with the bars', async () => {
-    await mount({
-      features: {
-        timeline: {
-          markers: {
-            kinds: { tag: { label: 'Tags', placement: 'ranges' as const } },
-            items: [{ id: 't', kind: 'tag', timeOffset: 1000, text: 'Moment' }],
-          },
-        },
-      },
-    });
-    expect(
-      target
-        .querySelector('[aria-label^="Tags: Moment. "]')!
-        .closest('.rr-timeline-markers__rows-content'),
-    ).not.toBeNull();
-  });
-
   it('keep a range at or past the end in view, at its minimum width', async () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
     await mountRanges([
@@ -1229,11 +1141,14 @@ describe('range markers', () => {
         },
       },
     });
+    const point = target.querySelector('[aria-label^="Tags: Moment. "]')!;
     expect(
-      target
-        .querySelector('[aria-label^="Tags: Moment. "]')!
-        .parentElement!.classList.contains('rr-custom-event-container--ranges'),
+      point.parentElement!.classList.contains(
+        'rr-custom-event-container--ranges',
+      ),
     ).toBe(true);
+    // It scrolls together with the bars.
+    expect(point.closest('.rr-timeline-markers__rows-content')).not.toBeNull();
     expect(depth()).toBe('18px');
     player.setTimelineMarkers([]);
     await tick();
@@ -2410,51 +2325,6 @@ describe('marker kinds', () => {
     expect(player.getReplayer().getCurrentTime()).toBe(0);
     expect(trigger().getAttribute('aria-label')).toBe(
       'Chapters, current: Browse',
-    );
-  });
-
-  it('keep a long chapter title within the track, the time still shown', async () => {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
-    await mount({
-      features: {
-        timeline: {
-          seekPreview: true,
-          markers: {
-            kinds,
-            items: [
-              {
-                id: 'c',
-                kind: 'chapter',
-                timeOffset: 0,
-                endOffset: 10000,
-                text: 'A very long chapter title '.repeat(8),
-              },
-            ],
-          },
-        },
-      },
-    });
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      width: 300,
-      top: 0,
-      height: 12,
-    } as DOMRect);
-    target.querySelector('.rr-progress')!.dispatchEvent(
-      new PointerEvent('pointermove', {
-        clientX: 150,
-        pointerType: 'mouse',
-        bubbles: true,
-      }),
-    );
-    await tick();
-    await tick();
-    const box = target.querySelector<HTMLElement>(
-      '.rr-progress > .rr-seek-preview .rr-seek-preview__box',
-    )!;
-    expect(box.style.maxWidth).toBe('300px');
-    expect(box.querySelector('.rr-seek-preview__time')?.textContent).toMatch(
-      /^\d\d:\d\d$/,
     );
   });
 

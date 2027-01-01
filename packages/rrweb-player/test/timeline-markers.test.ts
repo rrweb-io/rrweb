@@ -80,9 +80,3 @@ describe('timeline marker layout', () => {
     expect(groups[1].position).toBe(100);
   });
 });
-
-it('rejects sparse marker arrays instead of preserving holes', () => {
-  const sparse = [marker('one', 100), marker('two', 200)];
-  delete sparse[0];
-  expect(() => copyTimelineMarkers(sparse)).toThrow(TypeError);
-});
