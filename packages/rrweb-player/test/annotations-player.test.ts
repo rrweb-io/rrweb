@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL as NodeURL } from 'node:url';
 import { pack } from '@rrweb/packer';
 import { tick } from 'svelte';
-import { retargetClosedRoot } from './closed-root';
+import { hideClosedRoot, retargetClosedRoot } from './closed-root';
 import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 import Player from '../src/Player.svelte';
@@ -104,6 +104,16 @@ function addPlayerStyles() {
   return sheet;
 }
 
+const keydown = (key: string, init: KeyboardEventInit = {}) =>
+  new KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+const arrow = (element: Element, key = 'ArrowRight') =>
+  element.dispatchEvent(keydown(key));
+
 function onScreenPlayer() {
   return vi
     .spyOn(
@@ -114,21 +124,9 @@ function onScreenPlayer() {
 }
 
 describe('player customization', () => {
-  const arrow = (element: Element, key = 'ArrowRight') =>
-    element.dispatchEvent(
-      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
-    );
-  const onScreen = () =>
-    vi
-      .spyOn(
-        target.querySelector<HTMLElement>('.rr-player')!,
-        'getBoundingClientRect',
-      )
-      .mockReturnValue(new DOMRect(0, 0, 400, 360));
-
   it('adds no jump buttons, shortcuts or click surface unless the host opts in', async () => {
     const player = await mount();
-    onScreen();
+    onScreenPlayer();
     player.goto(0, false);
 
     expect(
@@ -168,6 +166,49 @@ describe('player customization', () => {
       /00:00\s*\/\s*00:10/,
     );
     expect(target.querySelector('[aria-label="Back 10 seconds"]')).toBeNull();
+  });
+
+  it('jumps half the interval with comma and period, leaving typed commas alone', async () => {
+    const player = await mount({
+      features: { jump: { seconds: 2, keyboard: 'player' } },
+    });
+    const onJump = vi.fn();
+    player.addEventListener('ui-jump', onJump);
+    const root = target.querySelector<HTMLElement>('.rr-player')!;
+    const input = document.createElement('input');
+    root.append(input);
+
+    player.goto(4000, false);
+    expect(arrow(root, '.')).toBe(false);
+    expect(arrow(root, ',')).toBe(false);
+    expect(arrow(root, ',')).toBe(false);
+    expect(arrow(input, ',')).toBe(true);
+
+    expect(onJump.mock.calls.flat()).toEqual([
+      { fromMs: 4000, toMs: 5000, source: 'keyboard' },
+      { fromMs: 5000, toMs: 4000, source: 'keyboard' },
+      { fromMs: 4000, toMs: 3000, source: 'keyboard' },
+    ]);
+    expect(player.getReplayer().getCurrentTime()).toBe(3000);
+  });
+
+  it('takes comma and period from the page and on the timeline', async () => {
+    const player = await mount({
+      features: { jump: { seconds: 2, keyboard: 'page' } },
+    });
+    onScreenPlayer();
+    player.goto(4000, false);
+    expect(arrow(document.body, '.')).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(5000);
+    const slider = target.querySelector<HTMLElement>(
+      '[role="slider"].rr-progress__slider',
+    )!;
+    expect(arrow(slider, ',')).toBe(false);
+    expect(player.getReplayer().getCurrentTime()).toBe(4000);
+    expect(document.body.dispatchEvent(keydown('.', { ctrlKey: true }))).toBe(
+      true,
+    );
+    expect(player.getReplayer().getCurrentTime()).toBe(4000);
   });
 
   it('describes configured jumps with their source and supports unsubscribing', async () => {
@@ -261,7 +302,7 @@ describe('player customization', () => {
 
   it('does not jump during live replay', async () => {
     const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    onScreen();
+    onScreenPlayer();
     const replayer = player.getReplayer();
     const onJump = vi.fn();
     player.addEventListener('ui-jump', onJump);
@@ -312,7 +353,7 @@ describe('player customization', () => {
 
   it('leaves arrows pressed in another player or a dialog to them', async () => {
     const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    onScreen();
+    onScreenPlayer();
     player.goto(0, false);
     const otherTarget = document.createElement('div');
     document.body.append(otherTarget);
@@ -348,7 +389,7 @@ describe('player customization', () => {
 
   it('ignores hidden modals and keeps arrows in dialogs around web components', async () => {
     const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    onScreen();
+    onScreenPlayer();
     player.goto(0, false);
     const modal = document.createElement('div');
     modal.setAttribute('role', 'dialog');
@@ -366,14 +407,7 @@ describe('player customization', () => {
       expect(arrow(document.body)).toBe(false);
       expect(player.getReplayer().getCurrentTime()).toBe(10000);
 
-      button.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'ArrowLeft',
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-        }),
-      );
+      button.dispatchEvent(keydown('ArrowLeft', { composed: true }));
       expect(player.getReplayer().getCurrentTime()).toBe(10000);
 
       modal.style.display = '';
@@ -417,19 +451,14 @@ describe('player customization', () => {
     await tick();
     player.$set({ showController: true });
     await tick();
-    onScreen();
+    onScreenPlayer();
     player.goto(0, false);
     try {
       // Browsers hide a closed root's elements from listeners outside it;
       // happy-dom does not, so listeners outside the root see the retargeted
       // path here.
       const press = (element: Element) => {
-        const event = new KeyboardEvent('keydown', {
-          key: 'ArrowRight',
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-        });
+        const event = keydown('ArrowRight', { composed: true });
         retargetClosedRoot(event, host);
         element.dispatchEvent(event);
       };
@@ -454,7 +483,7 @@ describe('player customization', () => {
       const pagePlayer = await mount({
         features: { jump: { keyboard: 'page' } },
       });
-      onScreen();
+      onScreenPlayer();
       pagePlayer.goto(0, false);
       const host = document.createElement('div');
       document.body.append(host);
@@ -467,12 +496,7 @@ describe('player customization', () => {
       });
       await tick();
       try {
-        const event = new KeyboardEvent('keydown', {
-          key: 'ArrowRight',
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-        });
+        const event = keydown('ArrowRight', { composed: true });
         retargetClosedRoot(event, host);
         root.querySelector('.rr-player')!.dispatchEvent(event);
         expect(pagePlayer.getReplayer().getCurrentTime()).toBe(0);
@@ -514,26 +538,8 @@ describe('player customization', () => {
     await tick();
     outer.goto(0, false);
     const press = (element: Element) => {
-      const event = new KeyboardEvent('keydown', {
-        key: 'ArrowRight',
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      });
-      const path = event.composedPath.bind(event);
-      let routed = false;
-      event.composedPath = () => {
-        if (!routed) {
-          routed = true;
-          return path();
-        }
-        if (event.currentTarget === innerRoot) return path();
-        return path().filter(
-          (node) =>
-            node !== innerRoot &&
-            !(node instanceof Node && node.getRootNode() === innerRoot),
-        );
-      };
+      const event = keydown('ArrowRight', { composed: true });
+      hideClosedRoot(event, innerRoot);
       element.dispatchEvent(event);
     };
     try {
@@ -554,7 +560,7 @@ describe('player customization', () => {
 
   it('leaves keys alone for a control focused inside a closed shadow root with no player', async () => {
     const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    onScreen();
+    onScreenPlayer();
     player.goto(0, false);
     const host = document.createElement('div');
     document.body.append(host);
@@ -565,27 +571,8 @@ describe('player customization', () => {
     // hide the key's path, so the test hides the button by hand.
     button.focus();
     const press = (key: string) => {
-      const event = new KeyboardEvent('keydown', {
-        key,
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      });
-      const path = event.composedPath.bind(event);
-      let routed = false;
-      event.composedPath = () => {
-        if (!routed) {
-          routed = true;
-          return path();
-        }
-        return [
-          host,
-          document.body,
-          document.documentElement,
-          document,
-          window,
-        ];
-      };
+      const event = keydown(key, { composed: true });
+      retargetClosedRoot(event, host);
       return button.dispatchEvent(event);
     };
     try {
@@ -601,40 +588,30 @@ describe('player customization', () => {
     expect(player.getReplayer().getCurrentTime()).toBe(10000);
   });
 
-  it('leaves keys alone for an input in the closed root of a tabbable custom element', async () => {
-    const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    onScreen();
-    player.goto(0, false);
-    const host = document.createElement('x-editor');
-    host.setAttribute('tabindex', '0');
-    document.body.append(host);
-    const root = host.attachShadow({ mode: 'closed' });
-    const input = document.createElement('input');
-    root.append(input);
-    input.focus();
-    const event = new KeyboardEvent('keydown', {
-      key: 'ArrowRight',
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-    });
-    const path = event.composedPath.bind(event);
-    let routed = false;
-    event.composedPath = () => {
-      if (!routed) {
-        routed = true;
-        return path();
+  it.each(['x-editor', 'div'])(
+    'leaves keys alone for an input in the closed root of a tabbable %s',
+    async (tag) => {
+      const player = await mount({ features: { jump: { keyboard: 'page' } } });
+      onScreenPlayer();
+      player.goto(0, false);
+      const host = document.createElement(tag);
+      host.setAttribute('tabindex', '0');
+      document.body.append(host);
+      const root = host.attachShadow({ mode: 'closed' });
+      const input = document.createElement('input');
+      root.append(input);
+      input.focus();
+      const event = keydown('ArrowRight', { composed: true });
+      retargetClosedRoot(event, host);
+      try {
+        expect(input.dispatchEvent(event)).toBe(true);
+        expect(player.getReplayer().getCurrentTime()).toBe(0);
+      } finally {
+        input.blur();
+        host.remove();
       }
-      return [host, document.body, document.documentElement, document, window];
-    };
-    try {
-      expect(input.dispatchEvent(event)).toBe(true);
-      expect(player.getReplayer().getCurrentTime()).toBe(0);
-    } finally {
-      input.blur();
-      host.remove();
-    }
-  });
+    },
+  );
 
   it("closes marker panels on Escape from an input in another player's shadow root", async () => {
     await mount();
@@ -706,25 +683,8 @@ describe('player customization', () => {
       get: () => (componentRoot.activeElement ? componentHost : null),
     });
     const press = (key: string) => {
-      const event = new KeyboardEvent('keydown', {
-        key,
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      });
-      const path = event.composedPath.bind(event);
-      let routed = false;
-      event.composedPath = () => {
-        if (!routed) {
-          routed = true;
-          return path();
-        }
-        return path().filter(
-          (node) =>
-            node !== componentRoot &&
-            !(node instanceof Node && node.getRootNode() === componentRoot),
-        );
-      };
+      const event = keydown(key, { composed: true });
+      hideClosedRoot(event, componentRoot);
       return button.dispatchEvent(event);
     };
     try {
@@ -733,15 +693,7 @@ describe('player customization', () => {
       expect(press('ArrowRight')).toBe(true);
       expect(app.getReplayer().getCurrentTime()).toBe(0);
       button.blur();
-      expect(
-        document.body.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key: 'ArrowRight',
-            bubbles: true,
-            cancelable: true,
-          }),
-        ),
-      ).toBe(false);
+      expect(document.body.dispatchEvent(keydown('ArrowRight'))).toBe(false);
       expect(app.getReplayer().getCurrentTime()).toBe(10000);
     } finally {
       app.$destroy();
@@ -751,7 +703,7 @@ describe('player customization', () => {
 
   it('gives keys pressed in a nested player to that player only', async () => {
     const outer = await mount({ features: { jump: { keyboard: 'player' } } });
-    onScreen();
+    onScreenPlayer();
     outer.goto(0, false);
     const innerTarget = document.createElement('div');
     target.querySelector('.rr-player')!.append(innerTarget);
@@ -778,7 +730,7 @@ describe('player customization', () => {
 
   it('leaves page arrows alone while an ancestor hides the player', async () => {
     const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    onScreen();
+    onScreenPlayer();
     player.goto(0, false);
     target.style.opacity = '0';
     expect(arrow(document.body)).toBe(true);
@@ -790,7 +742,7 @@ describe('player customization', () => {
 
   it('takes page arrows only while a single page-shortcut player is visible', async () => {
     const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    onScreen();
+    onScreenPlayer();
     player.goto(0, false);
     const otherTarget = document.createElement('div');
     document.body.append(otherTarget);
@@ -841,11 +793,11 @@ describe('player customization', () => {
     expect(replayer.getCurrentTime()).toBeLessThan(1000);
   });
 
-  it.each(['toolbar', 'combobox', 'treegrid'])(
+  it.each(['toolbar', 'combobox', 'treegrid', 'alertdialog'])(
     'leaves arrows to a %s',
     async (role) => {
       const player = await mount({ features: { jump: { keyboard: 'page' } } });
-      onScreen();
+      onScreenPlayer();
       player.goto(0, false);
       const widget = document.createElement('div');
       widget.setAttribute('role', role);
@@ -860,23 +812,6 @@ describe('player customization', () => {
       }
     },
   );
-
-  it('leaves arrows to alert dialogs', async () => {
-    const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    onScreen();
-    player.goto(0, false);
-    const dialog = document.createElement('div');
-    dialog.setAttribute('role', 'alertdialog');
-    const confirm = document.createElement('button');
-    dialog.append(confirm);
-    document.body.append(dialog);
-    try {
-      expect(arrow(confirm)).toBe(true);
-      expect(player.getReplayer().getCurrentTime()).toBe(0);
-    } finally {
-      dialog.remove();
-    }
-  });
 
   it('jumps within events appended in the same frame', async () => {
     const player = await mount({ features: { jump: {} } });
@@ -903,7 +838,7 @@ describe('player customization', () => {
 
     player.$set({ features: { jump: { keyboard: 'page' } } });
     await tick();
-    onScreen();
+    onScreenPlayer();
     expect(arrow(outside, 'ArrowLeft')).toBe(false);
     expect(player.getReplayer().getCurrentTime()).toBe(0);
   });
@@ -912,14 +847,7 @@ describe('player customization', () => {
 describe('player transport', () => {
   it('jumps without player focus and leaves inputs and the timeline in control', async () => {
     const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    const playerElement = target.querySelector<HTMLElement>('.rr-player')!;
-    vi.spyOn(playerElement, 'getBoundingClientRect').mockReturnValue(
-      new DOMRect(0, 0, 400, 360),
-    );
-    const arrow = (el: Element, key: string) =>
-      el.dispatchEvent(
-        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
-      );
+    onScreenPlayer();
     arrow(document.body, 'ArrowRight');
     expect(player.getReplayer().getCurrentTime()).toBe(10000);
     expect(player.getReplayer().service.state.value).toBe('paused');
@@ -937,14 +865,7 @@ describe('player transport', () => {
 
   it('plays and pauses on Space in the player and timeline, leaving buttons their own Space', async () => {
     const press = (el: Element, repeat = false) =>
-      el.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: ' ',
-          bubbles: true,
-          cancelable: true,
-          repeat,
-        }),
-      );
+      el.dispatchEvent(keydown(' ', { repeat }));
     const state = () => player.getReplayer().service.state.value;
 
     let player = await mount({ features: { jump: {} } });
@@ -974,18 +895,8 @@ describe('player transport', () => {
 
   it('plays and pauses on Space anywhere on the page in page scope', async () => {
     const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    vi.spyOn(
-      target.querySelector<HTMLElement>('.rr-player')!,
-      'getBoundingClientRect',
-    ).mockReturnValue(new DOMRect(0, 0, 400, 360));
-    const press = (el: Element) =>
-      el.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: ' ',
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
+    onScreenPlayer();
+    const press = (el: Element) => el.dispatchEvent(keydown(' '));
     expect(press(document.body)).toBe(false);
     expect(player.getReplayer().service.state.value).toBe('playing');
     const button = document.createElement('button');
@@ -1004,14 +915,7 @@ describe('player transport', () => {
     vi.spyOn(playerElement, 'getBoundingClientRect').mockReturnValue(
       new DOMRect(0, 0, 400, 360),
     );
-    const forward = () =>
-      document.body.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'ArrowRight',
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
+    const forward = () => document.body.dispatchEvent(keydown('ArrowRight'));
 
     playerElement.style.visibility = 'hidden';
     expect(forward()).toBe(true);
@@ -1176,15 +1080,7 @@ describe('player transport', () => {
     player.goto(0, false);
     player.getReplayer().setConfig({ liveMode: true });
 
-    expect(
-      document.body.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'ArrowRight',
-          bubbles: true,
-          cancelable: true,
-        }),
-      ),
-    ).toBe(true);
+    expect(document.body.dispatchEvent(keydown('ArrowRight'))).toBe(true);
     player.jump('forward');
     expect(onJump).not.toHaveBeenCalled();
     expect(player.getReplayer().getCurrentTime()).toBe(0);
@@ -1200,7 +1096,9 @@ describe('player transport', () => {
 
     expect(surface.getAttribute('aria-label')).toBe('Live replay');
     expect(surface.disabled).toBe(true);
+    const play = vi.spyOn(player.getReplayer(), 'play');
     surface.click();
+    expect(play).not.toHaveBeenCalled();
     expect(player.getReplayer().service.state.matches('live')).toBe(true);
   });
 
@@ -1242,14 +1140,7 @@ describe('player transport', () => {
     card.focus();
     try {
       expect(
-        card.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key: 'ArrowRight',
-            bubbles: true,
-            cancelable: true,
-            composed: true,
-          }),
-        ),
+        card.dispatchEvent(keydown('ArrowRight', { composed: true })),
       ).toBe(false);
       expect(player.getReplayer().getCurrentTime()).toBe(10000);
     } finally {
@@ -1268,12 +1159,7 @@ describe('player transport', () => {
     const playerRoot = target.querySelector<HTMLElement>('.rr-player')!;
     root.append(playerRoot);
     playerRoot.focus();
-    const event = new KeyboardEvent('keydown', {
-      key: 'ArrowRight',
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-    });
+    const event = keydown('ArrowRight', { composed: true });
     retargetClosedRoot(event, host);
     try {
       playerRoot.dispatchEvent(event);
@@ -1286,12 +1172,18 @@ describe('player transport', () => {
 
   it('clears every feature when the host sets features to undefined', async () => {
     const player = await mount({
-      features: { jump: { keyboard: 'player' }, toolbar: true, download: true },
+      features: {
+        jump: { keyboard: 'player' },
+        toolbar: true,
+        download: true,
+        zoom: {},
+      },
     });
     expect(
       target.querySelector('[aria-label="Forward 10 seconds"]'),
     ).not.toBeNull();
     expect(target.querySelector('[aria-label="Download"]')).not.toBeNull();
+    expect(target.querySelector('[aria-label="Zoom"]')).not.toBeNull();
     player.$set({ features: undefined });
     await tick();
     expect(
@@ -1300,41 +1192,7 @@ describe('player transport', () => {
     expect(target.querySelector<HTMLElement>('.rr-player')!.tabIndex).toBe(-1);
     expect(target.querySelector('.rr-player--toolbar')).toBeNull();
     expect(target.querySelector('[aria-label="Download"]')).toBeNull();
-  });
-
-  it('leaves keys alone for an input in the closed root of a tabbable div', async () => {
-    const player = await mount({ features: { jump: { keyboard: 'page' } } });
-    onScreenPlayer();
-    player.goto(0, false);
-    const host = document.createElement('div');
-    host.setAttribute('tabindex', '0');
-    document.body.append(host);
-    const root = host.attachShadow({ mode: 'closed' });
-    const input = document.createElement('input');
-    root.append(input);
-    input.focus();
-    const event = new KeyboardEvent('keydown', {
-      key: 'ArrowRight',
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-    });
-    const path = event.composedPath.bind(event);
-    let routed = false;
-    event.composedPath = () => {
-      if (!routed) {
-        routed = true;
-        return path();
-      }
-      return [host, document.body, document.documentElement, document, window];
-    };
-    try {
-      expect(input.dispatchEvent(event)).toBe(true);
-      expect(player.getReplayer().getCurrentTime()).toBe(0);
-    } finally {
-      input.blur();
-      host.remove();
-    }
+    expect(target.querySelector('[aria-label="Zoom"]')).toBeNull();
   });
 
   it('takes the first arrow after moving into a closed root that has focus', async () => {
@@ -1348,12 +1206,7 @@ describe('player transport', () => {
     root.append(button);
     button.focus();
     root.append(target.querySelector('.rr-player')!);
-    const event = new KeyboardEvent('keydown', {
-      key: 'ArrowRight',
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-    });
+    const event = keydown('ArrowRight', { composed: true });
     retargetClosedRoot(event, host);
     try {
       button.dispatchEvent(event);
@@ -1362,33 +1215,6 @@ describe('player transport', () => {
       button.blur();
       host.remove();
     }
-  });
-
-  it('disables the jump buttons once a playing replay switches to liveMode', async () => {
-    vi.useFakeTimers({
-      toFake: [
-        'setTimeout',
-        'clearTimeout',
-        'requestAnimationFrame',
-        'cancelAnimationFrame',
-        'Date',
-        'performance',
-      ],
-    });
-    const player = await mount({ features: { jump: {} }, skipInactive: true });
-    const back = () =>
-      target.querySelector<HTMLButtonElement>(
-        '[aria-label="Back 10 seconds"]',
-      )!;
-    player.play();
-    // Past the casts at the start, no event plays until 2 s.
-    await vi.advanceTimersByTimeAsync(500);
-    await tick();
-    expect(back().disabled).toBe(false);
-    player.getReplayer().setConfig({ liveMode: true });
-    await vi.advanceTimersByTimeAsync(50);
-    await tick();
-    expect(back().disabled).toBe(true);
   });
 
   it.each([true, false])(
@@ -1428,7 +1254,7 @@ describe('player transport', () => {
     }
   });
 
-  it('follows liveMode set while paused in the jump buttons', async () => {
+  it('follows liveMode set while paused or playing in the jump buttons', async () => {
     const player = await mount({ features: { jump: {} }, skipInactive: true });
     const back = () =>
       target.querySelector<HTMLButtonElement>(
@@ -1440,6 +1266,14 @@ describe('player transport', () => {
     player.getReplayer().setConfig({ liveMode: false });
     await tick();
     expect(back().disabled).toBe(false);
+
+    player.play();
+    await tick();
+    expect(player.getReplayer().service.state.value).toBe('playing');
+    expect(back().disabled).toBe(false);
+    player.getReplayer().setConfig({ liveMode: true });
+    await tick();
+    expect(back().disabled).toBe(true);
   });
 
   it('routes a key event again when the page dispatches it again', async () => {
@@ -1448,11 +1282,7 @@ describe('player transport', () => {
     player.goto(0, false);
     const input = document.createElement('input');
     document.body.append(input);
-    const event = new KeyboardEvent('keydown', {
-      key: 'ArrowRight',
-      bubbles: true,
-      cancelable: true,
-    });
+    const event = keydown('ArrowRight');
     try {
       input.dispatchEvent(event);
       expect(player.getReplayer().getCurrentTime()).toBe(0);
@@ -2151,7 +1981,11 @@ describe('player annotations', () => {
 
     // The tap fires no focus event, then a pointerleave right after it.
     time.dispatchEvent(
-      new PointerEvent('pointerdown', { pointerType: 'touch' }),
+      new PointerEvent('pointerdown', {
+        pointerType: 'touch',
+        bubbles: true,
+        composed: true,
+      }),
     );
     time.dispatchEvent(
       new PointerEvent('pointerleave', {
@@ -2406,6 +2240,57 @@ describe('player annotations', () => {
     expect(await slideTo([0.996, 1, 3], 'min')).toBe(0.996);
   });
 
+  it('marks the speed button while the speed is not 1×', async () => {
+    const player = await mountToolbar({ speedOption: [0.5, 0.996, 1, 2] });
+    const button = () =>
+      target.querySelector<HTMLElement>(
+        '.rr-toolbar__control[data-rr-panel="speed"]',
+      )!;
+    const description = () => {
+      const id = button().getAttribute('aria-describedby');
+      return id ? target.querySelector(`#${id}`)?.textContent : null;
+    };
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    expect(description()).toBeNull();
+    player.setSpeed(2);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(true);
+    expect(description()).toBe('2×');
+    player.setSpeed(0.5);
+    await tick();
+    expect(description()).toBe('0.5×');
+    // A preset that rounds to 1× still reads as changed.
+    player.setSpeed(0.996);
+    await tick();
+    expect(description()).toBe('0.996×');
+    player.setSpeed(1);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    expect(description()).toBeNull();
+  });
+
+  it('leaves the speed button unmarked at the speed the host set', async () => {
+    const player = await mountToolbar({ speed: 2, speedOption: [1, 2, 2.004] });
+    const button = () =>
+      target.querySelector<HTMLElement>(
+        '.rr-toolbar__control[data-rr-panel="speed"]',
+      )!;
+    const description = () => {
+      const id = button().getAttribute('aria-describedby');
+      return id ? target.querySelector(`#${id}`)?.textContent : null;
+    };
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+    player.setSpeed(1);
+    await tick();
+    expect(description()).toBe('1×');
+    player.setSpeed(2.004);
+    await tick();
+    expect(description()).toBe('2.004×');
+    player.setSpeed(2);
+    await tick();
+    expect(button().hasAttribute('data-rr-changed')).toBe(false);
+  });
+
   it('changes the replay speed and skip setting from the toolbar panels', async () => {
     const player = await mountToolbar({ speedOption: [0.25, 1, 4] });
     const replayer = player.getReplayer();
@@ -2516,6 +2401,17 @@ describe('player annotations', () => {
       shadowPlayer.$destroy();
       host.remove();
     }
+  });
+
+  it('shows every control again once the host clears its choice', async () => {
+    const player = await mountToolbar({
+      controls: { play: false, zoom: false },
+      features: { toolbar: true, zoom: {} },
+    });
+    expect(target.querySelector('[data-rr-panel="zoom"]')).toBeNull();
+    player.$set({ controls: undefined });
+    await tick();
+    expect(target.querySelector('[data-rr-panel="zoom"]')).not.toBeNull();
   });
 
   it('ignores the result of a prefixed fullscreen request', async () => {
@@ -2678,7 +2574,7 @@ describe('player annotations', () => {
     speedService.send({ type: 'FAST_FORWARD', payload: { speed: 5 } });
     await tick();
     dialog
-      .querySelector<HTMLButtonElement>('button[aria-label="1× speed"]')!
+      .querySelector<HTMLButtonElement>('button[aria-label="1× normal speed"]')!
       .click();
     await tick();
     expect(replayer.service.state.value).toBe('playing');
@@ -2700,11 +2596,7 @@ describe('player annotations', () => {
     expect(timeline?.contains(marker)).toBe(false);
 
     const press = async (key: string, handled: boolean) => {
-      const event = new KeyboardEvent('keydown', {
-        key,
-        bubbles: true,
-        cancelable: true,
-      });
+      const event = keydown(key);
       timeline?.dispatchEvent(event);
       await tick();
       expect(event.defaultPrevented).toBe(handled);
@@ -2728,11 +2620,7 @@ describe('player annotations', () => {
 
     await press('x', false);
     expect(player.getReplayer().getCurrentTime()).toBe(10000);
-    const descendantKey = new KeyboardEvent('keydown', {
-      key: 'ArrowLeft',
-      bubbles: true,
-      cancelable: true,
-    });
+    const descendantKey = keydown('ArrowLeft');
     marker?.dispatchEvent(descendantKey);
     await tick();
     expect(descendantKey.defaultPrevented).toBe(false);
@@ -2749,13 +2637,7 @@ describe('player annotations', () => {
     const timeline = target.querySelector<HTMLElement>('[role="slider"]');
     expect(timeline?.getAttribute('aria-valuemax')).toBe('10000');
 
-    timeline?.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'End',
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    timeline?.dispatchEvent(keydown('End'));
     await tick();
 
     expect(player.getReplayer().getCurrentTime()).toBe(10543);
@@ -2782,13 +2664,7 @@ describe('player annotations', () => {
     expect(player.getReplayer().getCurrentTime()).toBe(2000);
     expect(document.activeElement).toBe(timeline);
 
-    timeline.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'ArrowRight',
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    timeline.dispatchEvent(keydown('ArrowRight'));
     await tick();
     expect(player.getReplayer().getCurrentTime()).toBe(7000);
   });

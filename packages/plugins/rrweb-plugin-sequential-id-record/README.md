@@ -22,10 +22,24 @@ record({
   plugins: [
     getRecordSequentialIdPlugin({
       key: '_sid', // default value
+      start: 1, // default value: the id of the first event
     }),
   ],
 });
 ```
+
+### Options
+
+| Option       | Default | Description                                                                                                                                                           |
+| ------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`        | `_sid`  | The event property that holds the id.                                                                                                                                 |
+| `start`      | `1`     | The id of the first event.                                                                                                                                            |
+| `storageKey` | unset   | Keeps the next id in `sessionStorage` under this name, so the count carries on after a page load in the same tab. Remove the item to start again. Unset: memory only. |
+| `skip`       | unset   | A function that takes an event. Events it returns true for pass through without an id and do not use one up.                                                          |
+
+If `sessionStorage` cannot be read or written, the count goes on in memory for the current page. The next page load then counts again from `start`, or from the last id that was stored, and repeats ids the earlier page already used. Do not treat an id as unique on its own if you set `storageKey`.
+
+Each option is independent. With none set, the plugin behaves as it always has.
 
 ## Sponsors
 

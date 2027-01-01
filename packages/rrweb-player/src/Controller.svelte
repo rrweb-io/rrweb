@@ -25,6 +25,18 @@
     }
     return route;
   }
+
+  /** The innermost player the key was pressed in. */
+  export function keyOwner(event: Event): HTMLElement | undefined {
+    const owner = routes.get(event)?.owner;
+    if (owner?.kind === 'player') return owner.element;
+    return event
+      .composedPath()
+      .find(
+        (node): node is HTMLElement =>
+          node instanceof HTMLElement && players.has(node),
+      );
+  }
 </script>
 
 <script lang="ts">
@@ -66,7 +78,7 @@
   $: downloads = downloadSettings(features?.download);
   export let playerElement: HTMLElement;
   $: jumpOptions = jumpSettings(features?.jump);
-  $: seconds = jumpOptions.interval.seconds;
+  $: seconds = jumpOptions.seconds;
 
   const takesPageKeys = () =>
     showController && jumpSettings(features?.jump).keyboard === 'page';
@@ -95,9 +107,8 @@
    * loaded, as a JSON file.
    */
   function downloadRecording() {
-    if (downloads.kind !== 'enabled' || downloads.json.kind !== 'on') return;
     const fileName = downloadFileName(
-      downloads.json.fileName,
+      downloads.fileName,
       replayer.getMetaData().startTime,
     );
     const doc = playerElement?.ownerDocument ?? document;
@@ -117,6 +128,13 @@
   const dispatch = createEventDispatcher();
 
   export let replayer: Replayer;
+  export let maxZoom = 1;
+  export let zoom = 1;
+  export let trueZoom = 1;
+  export let trueSize = false;
+  export let zoomAtStart = true;
+  export let trueSizeMark = true;
+  export let followCursor = true;
   export let showCaptions = true;
   const updateTimeline = createTimelineIndex();
   let timeline = updateTimeline(replayer.events, replayer.config.inactivePeriodThreshold);
@@ -178,6 +196,8 @@
   export let speedOption: number[];
   // Classic controls show the last speed chosen there. The toolbar follows the Replayer.
   export let speed = speedOption.length ? speedOption[0] : 1;
+  /** The speed the host set, which the toolbar treats as unchanged. */
+  export let defaultSpeed = 1;
   let replaySpeed = replayer.config.speed;
   export let fullscreen = false;
   export let tags: Record<string, string> = {};
@@ -427,7 +447,7 @@
   export function jump(
     direction: -1 | 1,
     source: JumpEvent['source'] = 'button',
-    seconds = jumpSettings(features?.jump).interval.seconds,
+    seconds = jumpSettings(features?.jump).seconds,
   ) {
     live = isLive();
     if (live) return;
@@ -488,41 +508,16 @@
   }
 
   // Root capture sees keys that a closed shadow root hides from the window. Rebind before the next key enters the new root.
-  type RootBinding =
-    | { kind: 'unbound' }
-    | { kind: 'document'; root: Document }
-    | { kind: 'shadow'; root: ShadowRoot };
-  let rootBinding: RootBinding = { kind: 'unbound' };
+  let boundRoot: ShadowRoot | undefined;
   const self = {};
 
   function bindRoot(node: HTMLElement | undefined) {
     const root = node?.getRootNode();
-    const next: RootBinding = !root
-      ? { kind: 'unbound' }
-      : 'host' in root
-        ? { kind: 'shadow', root: root as ShadowRoot }
-        : root.nodeType === Node.DOCUMENT_NODE
-          ? { kind: 'document', root: root as Document }
-          : { kind: 'unbound' };
-    if (
-      next.kind === rootBinding.kind &&
-      (next.kind === 'unbound' ||
-        next.root === (rootBinding as typeof next).root)
-    )
-      return;
-    unbindRoot();
-    if (next.kind === 'shadow')
-      next.root.addEventListener('keydown', handleRootKeydown as EventListener);
-    rootBinding = next;
-  }
-
-  function unbindRoot() {
-    if (rootBinding.kind === 'shadow')
-      rootBinding.root.removeEventListener(
-        'keydown',
-        handleRootKeydown as EventListener,
-      );
-    rootBinding = { kind: 'unbound' };
+    const next = root && 'host' in root ? (root as ShadowRoot) : undefined;
+    if (next === boundRoot) return;
+    boundRoot?.removeEventListener('keydown', handleRootKeydown as EventListener);
+    next?.addEventListener('keydown', handleRootKeydown as EventListener);
+    boundRoot = next;
   }
 
   function handleRootKeydown(event: KeyboardEvent) {
@@ -565,11 +560,7 @@
       dismissTimelineMarkersOnEscape(event);
       return;
     }
-    if (
-      rootBinding.kind === 'shadow' &&
-      event.composedPath().includes(rootBinding.root.host)
-    )
-      return;
+    if (boundRoot && event.composedPath().includes(boundRoot.host)) return;
     handlePageKeydown(event);
   }
 
@@ -605,11 +596,33 @@
     );
   }
 
-  function toggleWithSpace(event: KeyboardEvent) {
+  // Comma and period jump half the interval, for finer steps.
+  const isHalfJumpKey = (key: string) => key === ',' || key === '.';
+
+  const takesShortcut = (event: KeyboardEvent) =>
+    jumpOptions.keyboard !== 'off' &&
+    !isLive() &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey;
+
+  function runShortcut(event: KeyboardEvent) {
+    const { key } = event;
     event.preventDefault();
-    if (event.repeat) return;
-    toggle();
-    highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
+    if (key === ' ') {
+      if (event.repeat) return;
+      toggle();
+      highlightShortcut(controls?.querySelector<HTMLElement>('[data-rr-play]'));
+      return;
+    }
+    const direction = key === 'ArrowLeft' || key === ',' ? -1 : 1;
+    jump(direction, 'keyboard', isHalfJumpKey(key) ? seconds / 2 : seconds);
+    highlightShortcut(
+      controls?.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`),
+    );
   }
 
   function handlePageKeydown(event: KeyboardEvent) {
@@ -619,17 +632,11 @@
       focusOf(event) !== 'visible' ||
       !showController ||
       !controls ||
-      isLive() ||
-      jumpOptions.keyboard === 'off' ||
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
+      !takesShortcut(event) ||
       (event.key !== 'ArrowLeft' &&
         event.key !== 'ArrowRight' &&
-        event.key !== ' ')
+        event.key !== ' ' &&
+        !isHalfJumpKey(event.key))
     ) {
       return;
     }
@@ -680,14 +687,7 @@
         }
       }
     }
-    if (event.key === ' ') {
-      toggleWithSpace(event);
-      return;
-    }
-    event.preventDefault();
-    const direction = event.key === 'ArrowLeft' ? -1 : 1;
-    jump(direction, 'keyboard');
-    highlightShortcut(controls.querySelector<HTMLElement>(`[data-rr-jump="${direction}"]`));
+    runShortcut(event);
   }
 
   const handleProgressClick = (event: MouseEvent) => {
@@ -710,10 +710,8 @@
   const handleProgressKeydown = (event: KeyboardEvent) => { 
     // Ignore marker keys and the slider event bubbling to the progress wrapper.
     if (event.target !== event.currentTarget) return;
-    if (event.key === ' ') {
-      if (jumpOptions.keyboard !== 'off' && !isLive() && !event.defaultPrevented &&
-        !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
-        toggleWithSpace(event);
+    if (event.key === ' ' || isHalfJumpKey(event.key)) {
+      if (takesShortcut(event)) runShortcut(event);
       return;
     }
     if (speedState === 'skipping') {
@@ -764,7 +762,7 @@
   // Listens on the player's root even while the controls are hidden, so a
   // player inside a closed root still claims the keys pressed in it.
   $: bindRoot(playerElement);
-  onDestroy(unbindRoot);
+  onDestroy(() => bindRoot(undefined));
 
   // A liveMode-only update can leave the machine state unchanged. Refresh jump availability after the update.
   const setConfig = replayer.setConfig;
@@ -1073,6 +1071,7 @@
     {#if toolbar.kind === 'compact' && modules.toolbar}
       <svelte:component this={modules.toolbar}
         bind:visible={toolbarVisible}
+        zoomControl={modules.zoom?.Control}
         recordingStartTime={toolbar.recordingStartTime}
         jumpButtons={jumpOptions.buttons}
         jumpShortcuts={jumpOptions.keyboard !== 'off' && !live}
@@ -1090,7 +1089,16 @@
         canJump={!live}
         {hasAnnotations}
         speed={replaySpeed}
+        {defaultSpeed}
         {speedOption}
+        {maxZoom}
+        {trueZoom}
+        {zoom}
+        {trueSize}
+        {zoomAtStart}
+        {trueSizeMark}
+        on:zoom
+        bind:followCursor
         annotations={toolbarShowsAnnotations}
         bind:skipInactive
         on:toggle={toggle}

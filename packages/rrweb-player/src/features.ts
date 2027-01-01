@@ -8,7 +8,7 @@ export type PlayerFeatures = {
   jump?: { seconds?: number; keyboard?: 'player' | 'page' };
   /**
    * Off unless set. Replaces the classic button row with a compact toolbar:
-   * play, jumps (when `jump` is set), the time, a speed panel, a settings
+   * play, jumps (when `jump` is set), a speed panel, the time, a settings
    * panel and fullscreen. Hovering or focusing the time shows when the
    * recording started; `recordingStartTime: false` leaves that popup out and
    * keeps the time a plain readout. `true` uses the defaults.
@@ -24,6 +24,22 @@ export type PlayerFeatures = {
   download?:
     | boolean
     | { fileName?: string; json?: boolean; links?: DownloadLink[] };
+  /**
+   * Off unless set. Lets the replay be zoomed up to `max` times its fitted
+   * size (default 4) and panned by dragging or with the arrow keys. While
+   * zoomed, the view follows the recorded cursor; `follow: false` starts
+   * with that off. With the toolbar, a Zoom panel holds these controls,
+   * with a True size mark where the replay shows at its recorded size;
+   * `trueSize: false` leaves that out. `start` sets the zoom the replay
+   * opens at: `'fit'` (the default), `'true-size'`, or a magnification such
+   * as `2`. The toolbar marks the Zoom button while the zoom differs from it.
+   */
+  zoom?: {
+    max?: number;
+    follow?: boolean;
+    trueSize?: boolean;
+    start?: 'fit' | 'true-size' | number;
+  };
 };
 
 /** A download the host provides, opened from the toolbar's Download menu. */
@@ -37,7 +53,14 @@ export type DownloadLink = {
 /** Toolbar controls a host can hide with the `controls` prop. */
 export type PlayerControls = Partial<
   Record<
-    'play' | 'jump' | 'time' | 'speed' | 'settings' | 'download' | 'fullscreen',
+    | 'play'
+    | 'jump'
+    | 'time'
+    | 'speed'
+    | 'zoom'
+    | 'settings'
+    | 'download'
+    | 'fullscreen',
     boolean
   >
 >;
@@ -47,6 +70,7 @@ export type PlayerIconName =
   | 'play'
   | 'pause'
   | 'speed'
+  | 'zoom'
   | 'settings'
   | 'download'
   | 'enter-fullscreen'
@@ -78,33 +102,20 @@ export function toolbarSettings(
   };
 }
 
-export type JsonFileName =
-  | { kind: 'custom'; name: string }
-  | { kind: 'timestamped' };
-
-export type DownloadSettings =
-  | { kind: 'disabled' }
-  | {
-      kind: 'enabled';
-      json: { kind: 'off' } | { kind: 'on'; fileName: JsonFileName };
-      links: DownloadLink[];
-    };
+export type DownloadSettings = {
+  json: boolean;
+  /** Unset, the file is named after the recording's start. */
+  fileName?: string;
+  links: DownloadLink[];
+};
 
 export function downloadSettings(
   download: PlayerFeatures['download'],
 ): DownloadSettings {
-  if (!download) return { kind: 'disabled' };
-  const options = typeof download === 'object' ? download : {};
-  const name = options.fileName?.trim();
+  const options = download && typeof download === 'object' ? download : {};
   return {
-    kind: 'enabled',
-    json:
-      options.json === false
-        ? { kind: 'off' }
-        : {
-            kind: 'on',
-            fileName: name ? { kind: 'custom', name } : { kind: 'timestamped' },
-          },
+    json: Boolean(download) && options.json !== false,
+    fileName: options.fileName?.trim(),
     // Restrict link protocols because the host supplies the URL.
     links: (options.links ?? []).filter((link) =>
       /^(https?|blob):/i.test(link.href.trim()),
@@ -112,12 +123,48 @@ export function downloadSettings(
   };
 }
 
-export function downloadFileName(fileName: JsonFileName, startTime: number) {
-  if (fileName.kind === 'custom') return fileName.name;
+export function downloadFileName(
+  fileName: string | undefined,
+  startTime: number,
+) {
+  if (fileName) return fileName;
   const started = new Date(startTime);
   return Number.isNaN(started.getTime())
     ? 'rrweb-recording.json'
     : `rrweb-${started.toISOString().replace(/[:.]/g, '-')}.json`;
+}
+
+// An omitted or non-numeric maximum falls back to 4. A maximum at or
+// below 1 leaves zoom enabled with nowhere to zoom.
+export type ZoomSettings =
+  | { kind: 'disabled' }
+  | {
+      kind: 'enabled';
+      max: number;
+      initialFollow: boolean;
+      trueSizeMark: boolean;
+      start: ZoomSelection;
+    };
+
+export function zoomSettings(zoom: PlayerFeatures['zoom']): ZoomSettings {
+  if (!zoom) return { kind: 'disabled' };
+  return {
+    kind: 'enabled',
+    max: Number.isFinite(zoom.max) ? Math.max(1, zoom.max!) : 4,
+    initialFollow: zoom.follow !== false,
+    trueSizeMark: zoom.trueSize !== false,
+    // Anything but True size or a number opens at Fit.
+    start:
+      zoom.start === 'true-size'
+        ? { kind: 'true-size' }
+        : typeof zoom.start === 'number' && Number.isFinite(zoom.start)
+        ? magnify(zoom.start)
+        : { kind: 'fit' },
+  };
+}
+
+export function zoomLimit(zoom: ZoomSettings) {
+  return zoom.kind === 'enabled' ? zoom.max : 1;
 }
 
 export type JumpEvent = {
@@ -126,16 +173,11 @@ export type JumpEvent = {
   source: 'button' | 'keyboard' | 'api';
 };
 
-export type JumpInterval =
-  | { kind: 'default'; seconds: 10 }
-  | { kind: 'invalid'; seconds: 10; value: unknown }
-  | { kind: 'configured'; seconds: number };
-
 export type JumpSettings = {
   // The API jumps whether or not the buttons show.
   buttons: 'off' | 'on';
   keyboard: 'off' | 'player' | 'page';
-  interval: JumpInterval;
+  seconds: number;
 };
 
 export function jumpSettings(jump: PlayerFeatures['jump']): JumpSettings {
@@ -145,17 +187,58 @@ export function jumpSettings(jump: PlayerFeatures['jump']): JumpSettings {
       jump?.keyboard === 'player' || jump?.keyboard === 'page'
         ? jump.keyboard
         : 'off',
-    interval: jumpInterval(jump?.seconds),
+    seconds: jumpSeconds(jump?.seconds),
   };
 }
 
-function jumpInterval(value: unknown): JumpInterval {
-  if (value === undefined) return { kind: 'default', seconds: 10 };
+function jumpSeconds(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? { kind: 'configured', seconds: value }
-    : { kind: 'invalid', seconds: 10, value };
+    ? value
+    : 10;
 }
 
-export function jumpSeconds(jump: PlayerFeatures['jump']) {
-  return jumpInterval(jump?.seconds).seconds;
+export type ZoomSelection =
+  | { kind: 'fit' }
+  | { kind: 'magnification'; value: number }
+  | { kind: 'true-size' };
+
+// Zoom steps are even on a log scale, four to each doubling: 100%, 119%, 141%,
+// 168%, 200% and on. Each step scales the view by the same ratio, and a step
+// from between two marks lands on the next mark in that direction.
+const zoomStepsPerDoubling = 4;
+const zoomMark = (n: number) =>
+  Math.round(2 ** (n / zoomStepsPerDoubling) * 100) / 100;
+export function stepZoom(zoom: number, direction: -1 | 1, limit: number) {
+  // Start at the nearest mark and move on until one lies beyond the zoom.
+  let n = Math.round(Math.log2(zoom) * zoomStepsPerDoubling);
+  while (direction > 0 ? zoomMark(n) <= zoom : zoomMark(n) >= zoom)
+    n += direction;
+  return Math.max(1, Math.min(limit, zoomMark(n)));
+}
+
+export function magnify(value: number): ZoomSelection {
+  return value > 1 ? { kind: 'magnification', value } : { kind: 'fit' };
+}
+
+/** Whether two zoom choices show the same zoom under the current limit. */
+export function sameZoom(a: ZoomSelection, b: ZoomSelection, limit: number) {
+  if (a.kind === 'magnification' && b.kind === 'magnification')
+    return Math.min(a.value, limit) === Math.min(b.value, limit);
+  return a.kind === b.kind;
+}
+
+/**
+ * How the zoom reads while it is away from where it started, or undefined
+ * there. True size stays named with the zoom it shows, even when a limit or
+ * a large player holds that zoom away from the recorded size.
+ */
+export function zoomChange(
+  zoom: number,
+  trueSize: boolean,
+  atStart: boolean,
+): string | undefined {
+  if (atStart) return undefined;
+  const percent = `${Math.round(zoom * 100)}%`;
+  if (trueSize) return `True size · ${percent}`;
+  return zoom === 1 ? 'Fit' : percent;
 }
