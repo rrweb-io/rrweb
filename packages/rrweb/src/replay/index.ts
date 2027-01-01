@@ -354,7 +354,10 @@ export class Replayer {
     const timer = new Timer([], {
       speed: this.config.speed,
       onExhausted: this.onTimerExhausted,
+      onTick: () => this.smoothScroll.tick(),
     });
+    const isStallMarker = (event: eventWithTime) =>
+      this.stallControllers.some((sc) => sc.isStallMarker(event));
     const unpackFn = config && config.unpackFn;
     const initialEvents = (
       unpackFn
@@ -373,8 +376,7 @@ export class Replayer {
         getCastFn: this.getCastFn,
         applyEventsSynchronously: this.applyEventsSynchronously,
         emitter: this.emitter,
-        isStallMarker: (event) =>
-          this.stallControllers.some((sc) => sc.isStallMarker(event)),
+        isStallMarker,
       },
     );
     this.service.start();
@@ -400,7 +402,7 @@ export class Replayer {
       emitter: this.emitter,
       getCurrentTime: this.getCurrentTime.bind(this),
     });
-    this.smoothScroll = new SmoothScroll(this);
+    this.smoothScroll = new SmoothScroll(this, isStallMarker);
 
     for (const event of initialEvents) {
       this.registerEvent(event);
@@ -458,6 +460,9 @@ export class Replayer {
         key as keyof playerConfig
       ] = config[key as keyof playerConfig];
     });
+    if (!this.config.smoothScroll) {
+      this.smoothScroll.clear();
+    }
     if (!this.config.skipInactive) {
       this.backToNormal();
     }
@@ -737,6 +742,8 @@ export class Replayer {
   public disableInteract() {
     this.iframe.setAttribute('scrolling', 'no');
     this.iframe.style.pointerEvents = 'none';
+    // not there yet while the replayer is constructed
+    this.smoothScroll?.scheduleCheck();
   }
 
   /**
@@ -903,6 +910,7 @@ export class Replayer {
       default:
     }
     const wrappedCastFn = () => {
+      this.smoothScroll.cast(event);
       if (castFn) {
         castFn();
       }
