@@ -13,6 +13,7 @@ function createBuffer(
 ): MutationBuffer {
   const buffer = new MutationBuffer();
   const noopManager = {
+    hasShadowRoots: false,
     addShadowRoot: vi.fn(),
     removeShadowRootsIn: vi.fn(),
     reset: vi.fn(),
@@ -102,6 +103,73 @@ function createDropdown(doc: Document): {
   shadowRoot.appendChild(slot);
   return { host, header, slot };
 }
+
+describe('MutationBuffer child list removals', () => {
+  it('checks shared ancestors once and removes siblings in order on unfreeze', () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.body.innerHTML = '<ul><li></li><li></li><li></li></ul>';
+    const parent = doc.body.firstElementChild!;
+    const children = Array.from(parent.children);
+    const mirror = new Mirror();
+    snapshot(doc, { mirror });
+    const parentId = mirror.getId(parent);
+    const bodyId = mirror.getId(doc.body);
+    const ids = children.map((child) => mirror.getId(child));
+    const mutationCb = vi.fn();
+    const buffer = createBuffer(doc, mirror, mutationCb);
+    const has = vi.spyOn(mirror, 'has');
+
+    buffer.freeze();
+    parent.replaceChildren();
+    buffer.processMutations([childListMutation(parent, [], children)]);
+
+    // Each walk up from the list checks whether the body is in the mirror.
+    expect(has.mock.calls.filter(([id]) => id === bodyId)).toHaveLength(1);
+    expect(mutationCb).not.toHaveBeenCalled();
+    expect(ids.map((id) => mirror.getNode(id))).toEqual(children);
+
+    buffer.unfreeze();
+    expect(mutationCb).toHaveBeenCalledWith(
+      expect.objectContaining({ removes: ids.map((id) => ({ parentId, id })) }),
+    );
+    for (const id of ids) expect(mirror.getNode(id)).toBeNull();
+  });
+
+  it.each(['throws', 're-enters emit'])(
+    'processes each queued node once when mirror cleanup %s',
+    (scenario) => {
+      const doc = document.implementation.createHTMLDocument();
+      doc.body.innerHTML = '<div></div><p></p><span></span>';
+      const children = Array.from(doc.body.children);
+      const mirror = new Mirror();
+      snapshot(doc, { mirror });
+      const buffer = createBuffer(doc, mirror);
+      const remove = mirror.removeNodeFromMap.bind(mirror);
+      const cleanup = vi
+        .spyOn(mirror, 'removeNodeFromMap')
+        .mockImplementationOnce(remove)
+        .mockImplementationOnce((node) => {
+          remove(node);
+          if (scenario === 'throws') throw new Error('failed removal');
+          buffer.emit();
+        });
+
+      doc.body.replaceChildren();
+      const flush = () =>
+        buffer.processMutations([childListMutation(doc.body, [], children)]);
+      if (scenario === 'throws') {
+        expect(flush).toThrow('failed removal');
+        buffer.emit();
+      } else {
+        flush();
+      }
+
+      expect(cleanup.mock.calls.map(([node]) => node)).toEqual(children);
+      for (const child of children)
+        expect(mirror.getNode(mirror.getId(child))).toBeNull();
+    },
+  );
+});
 
 describe('MutationBuffer shadow DOM mirror cleanup (regression)', () => {
   let doc: Document;

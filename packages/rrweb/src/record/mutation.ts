@@ -46,7 +46,7 @@ export default class MutationBuffer {
   private attributes: attributeCursor[] = [];
   private attributeMap = new WeakMap<Node, attributeCursor>();
   private removes: removedNodeMutation[] = [];
-  private mapRemoves: Node[] = [];
+  private mapRemoves: (Node | null)[] = [];
 
   private movedMap: Record<string, true> = {};
 
@@ -163,9 +163,14 @@ export default class MutationBuffer {
     const adds: addedNodeMutation[] = [];
     const addedIds = new Set<number>();
 
-    while (this.mapRemoves.length) {
-      this.mirror.removeNodeFromMap(this.mapRemoves.shift()!);
+    for (let i = 0; i < this.mapRemoves.length; i++) {
+      const node = this.mapRemoves[i];
+      if (!node) continue;
+      // A DOM getter can throw or trigger another emit() during cleanup.
+      this.mapRemoves[i] = null;
+      this.mirror.removeNodeFromMap(node);
     }
+    this.mapRemoves.length = 0;
 
     for (const n of this.movedSet) {
       const parentNode = dom.parentNode(n);
@@ -624,14 +629,22 @@ export default class MutationBuffer {
         }
 
         m.addedNodes.forEach((n) => this.genAdds(n, m.target));
+        if (!m.removedNodes.length) return;
+
+        // Siblings share a target and the mirror stays unchanged until emit().
+        const shadowRoot = isShadowRoot(m.target) ? m.target : null;
+        const parentId = this.mirror.getId(
+          shadowRoot ? dom.host(shadowRoot) : m.target,
+        );
+        const isShadow =
+          shadowRoot && isNativeShadowDom(shadowRoot) ? true : undefined;
+        let ancestorRemoved: boolean | undefined;
+
         m.removedNodes.forEach((n) => {
-          if (!inDom(n)) {
+          if (this.shadowDomManager.hasShadowRoots && !inDom(n)) {
             this.shadowDomManager.removeShadowRootsIn(n);
           }
           const nodeId = this.mirror.getId(n);
-          const parentId = isShadowRoot(m.target)
-            ? this.mirror.getId(dom.host(m.target))
-            : this.mirror.getId(m.target);
           if (
             isBlocked(m.target, this.blockClass, this.blockSelector, false) ||
             isIgnored(n, this.mirror, this.slimDOMOptions) ||
@@ -651,7 +664,9 @@ export default class MutationBuffer {
              * newly added node will be serialized without child nodes.
              * TODO: verify this
              */
-          } else if (isAncestorRemoved(m.target, this.mirror)) {
+          } else if (
+            (ancestorRemoved ??= isAncestorRemoved(m.target, this.mirror))
+          ) {
             /**
              * If parent id was not in the mirror map any more, it
              * means the parent node has already been removed. So
@@ -667,10 +682,7 @@ export default class MutationBuffer {
             this.removes.push({
               parentId,
               id: nodeId,
-              isShadow:
-                isShadowRoot(m.target) && isNativeShadowDom(m.target)
-                  ? true
-                  : undefined,
+              isShadow,
             });
             processRemoves(n, this.removesSubTreeCache);
           }
@@ -744,7 +756,13 @@ function processRemoves(n: Node, cache: Set<Node>) {
     const next = queue.pop()!;
     if (cache.has(next)) continue;
     cache.add(next);
-    dom.childNodes(next).forEach((n) => queue.push(n));
+    for (
+      let child = dom.firstChild(next);
+      child;
+      child = dom.nextSibling(child)
+    ) {
+      queue.push(child);
+    }
   }
 
   return;
