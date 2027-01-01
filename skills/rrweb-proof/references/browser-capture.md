@@ -46,7 +46,8 @@ type RrwebBrowserClient = {
   stop(resetSession: boolean): void;
 };
 
-// Supply agentSlug from the test runner as described above.
+// Replace 'unknown' with the running agent's slug when known, e.g. 'codex'.
+const agentSlug = 'unknown';
 const context = await browser.newContext();
 const page = await context.newPage();
 let started = false;
