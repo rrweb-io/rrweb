@@ -78,33 +78,20 @@ export function toolbarSettings(
   };
 }
 
-export type JsonFileName =
-  | { kind: 'custom'; name: string }
-  | { kind: 'timestamped' };
-
-export type DownloadSettings =
-  | { kind: 'disabled' }
-  | {
-      kind: 'enabled';
-      json: { kind: 'off' } | { kind: 'on'; fileName: JsonFileName };
-      links: DownloadLink[];
-    };
+export type DownloadSettings = {
+  json: boolean;
+  /** Unset, the file is named after the recording's start. */
+  fileName?: string;
+  links: DownloadLink[];
+};
 
 export function downloadSettings(
   download: PlayerFeatures['download'],
 ): DownloadSettings {
-  if (!download) return { kind: 'disabled' };
-  const options = typeof download === 'object' ? download : {};
-  const name = options.fileName?.trim();
+  const options = download && typeof download === 'object' ? download : {};
   return {
-    kind: 'enabled',
-    json:
-      options.json === false
-        ? { kind: 'off' }
-        : {
-            kind: 'on',
-            fileName: name ? { kind: 'custom', name } : { kind: 'timestamped' },
-          },
+    json: Boolean(download) && options.json !== false,
+    fileName: options.fileName?.trim(),
     // Restrict link protocols because the host supplies the URL.
     links: (options.links ?? []).filter((link) =>
       /^(https?|blob):/i.test(link.href.trim()),
@@ -112,8 +99,11 @@ export function downloadSettings(
   };
 }
 
-export function downloadFileName(fileName: JsonFileName, startTime: number) {
-  if (fileName.kind === 'custom') return fileName.name;
+export function downloadFileName(
+  fileName: string | undefined,
+  startTime: number,
+) {
+  if (fileName) return fileName;
   const started = new Date(startTime);
   return Number.isNaN(started.getTime())
     ? 'rrweb-recording.json'

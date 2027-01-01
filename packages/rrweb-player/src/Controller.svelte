@@ -95,9 +95,8 @@
    * loaded, as a JSON file.
    */
   function downloadRecording() {
-    if (downloads.kind !== 'enabled' || downloads.json.kind !== 'on') return;
     const fileName = downloadFileName(
-      downloads.json.fileName,
+      downloads.fileName,
       replayer.getMetaData().startTime,
     );
     const doc = playerElement?.ownerDocument ?? document;
