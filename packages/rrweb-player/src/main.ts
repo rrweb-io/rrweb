@@ -1,12 +1,23 @@
 import _Player from './Player.svelte';
 import { createClassComponent } from 'svelte/legacy';
-import type { Component, SvelteComponent } from 'svelte';
-import type { RRwebPlayerOptions, RRwebPlayerExpose } from './types';
+import type { Component, SvelteComponentTyped } from 'svelte';
+import type { RRwebPlayerExpose, RRwebPlayerOptions } from './types';
 
 // Keeps the published type a Svelte component. The constructor adds the methods.
-const ComponentType = class {} as unknown as new (
-  options: RRwebPlayerOptions,
-) => SvelteComponent<RRwebPlayerOptions['props']> & RRwebPlayerExpose;
+const ComponentType = class {} as unknown as typeof SvelteComponentTyped;
+
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-declaration-merging */
+export interface Player extends Omit<RRwebPlayerExpose, '$set'> {
+  $set(
+    props: Partial<RRwebPlayerOptions['props']> & { [prop: string]: any },
+  ): void;
+  $on(
+    type: string,
+    callback: ((event: any) => void) | null | undefined,
+  ): () => void;
+  $destroy(): void;
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export class Player extends ComponentType {
   constructor(
@@ -16,7 +27,7 @@ export class Player extends ComponentType {
     } & RRwebPlayerOptions,
   ) {
     super(options);
-    let component: SvelteComponent | null = createClassComponent({
+    let component: SvelteComponentTyped | null = createClassComponent({
       component: _Player as unknown as Component,
       target: options.target,
       props: options.data || options.props,
