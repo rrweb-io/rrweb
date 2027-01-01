@@ -74,7 +74,6 @@ function running(
 function controls(status: RecorderStatus = IDLE): RecorderControls {
   return {
     status,
-    error: { name: 'none' },
     toggle: vi.fn(),
     pause: () => undefined,
     resume: () => undefined,
@@ -287,7 +286,7 @@ describe('the popup recording mode switch', () => {
     expect(controlsNamed('Create a free account')).toHaveLength(1);
     expect(controlsNamed('Record offline')).toHaveLength(0);
     expect(container.textContent).not.toContain('Saved in this browser only.');
-    expect(controlsNamed('Cloud dashboard')).toHaveLength(0);
+    expect(controlsNamed('Dashboard')).toHaveLength(0);
     expect(recorder.toggle).not.toHaveBeenCalled();
   });
 
@@ -320,14 +319,32 @@ describe('the popup recording mode switch', () => {
   });
 
   it('not connected, a failed upload is shown with either choice', async () => {
-    await open(notConnected, {
-      ...controls(),
-      error: { name: 'failed', message: 'It did not upload.' },
-    });
+    await open(
+      notConnected,
+      controls({
+        state: 'idle',
+        lastError: { name: 'failed', message: 'It did not upload.' },
+      }),
+    );
     expect(container.textContent).toContain('It did not upload.');
     act(() => radio('Cloud').click());
     expect(container.textContent).toContain('Save recordings to rrweb Cloud');
     expect(container.textContent).toContain('It did not upload.');
+  });
+
+  it('a paused recording that could not resume says why', async () => {
+    await open(
+      notConnected,
+      controls({
+        state: 'paused',
+        tabId: 1,
+        startTimestamp: 1,
+        pausedTimestamp: 2,
+        destination: { name: 'stored-only' },
+        lastError: { name: 'failed', message: 'It did not resume.' },
+      }),
+    );
+    expect(container.textContent).toContain('It did not resume.');
   });
 
   it('a choice made before connecting is remembered, and Cloud carries over', async () => {
@@ -402,7 +419,7 @@ describe('the popup recording mode switch', () => {
 
   it("each segment's link opens its place, and there is one of each", async () => {
     const { links } = await open(ready);
-    const dashboard = controlsNamed('Cloud dashboard');
+    const dashboard = controlsNamed('Dashboard');
     expect(dashboard).toHaveLength(1);
     expect(dashboard[0].getAttribute('href')).toBe(config.dashboardUrl);
     expect(dashboard[0].getAttribute('target')).toBe('_blank');

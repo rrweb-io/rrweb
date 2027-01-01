@@ -36,18 +36,10 @@ export function useSettings(): SettingsView {
       if (change)
         setView({ name: 'loaded', settings: parseSettings(change.newValue) });
     };
-    // storage.onChanged with the area, since storage.sync.onChanged is
-    // missing in Firefox before 101.
-    const onAnyChanged = (
-      changes: Record<string, Browser.Storage.StorageChange>,
-      area: string,
-    ) => {
-      if (area === 'sync') onChanged(changes);
-    };
-    Browser.storage.onChanged.addListener(onAnyChanged);
+    Browser.storage.sync.onChanged.addListener(onChanged);
     return () => {
       current = false;
-      Browser.storage.onChanged.removeListener(onAnyChanged);
+      Browser.storage.sync.onChanged.removeListener(onChanged);
     };
   }, []);
   return view;

@@ -3,7 +3,6 @@ import { Box, Flex, Grid, Link } from '@chakra-ui/react';
 import type { IconType } from 'react-icons';
 import { FiArrowUpRight, FiCloud, FiCloudOff } from 'react-icons/fi';
 import type { RecordingKind } from '~/types';
-import type { RecorderControls } from './PopupParts';
 
 /**
  * The Cloud half of the switch.
@@ -125,7 +124,7 @@ export function ModeSwitch({
               isExternal
               opacity={shown === 'cloud' ? 1 : DIMMED}
             >
-              Cloud dashboard{' '}
+              Dashboard{' '}
               <FiArrowUpRight
                 aria-hidden="true"
                 style={{ display: 'inline' }}
@@ -144,28 +143,5 @@ export function ModeSwitch({
         </Box>
       </Grid>
     </Box>
-  );
-}
-
-/** The switch with nothing connected: Cloud can be picked and then pitches. */
-export function NotConnectedSwitch({
-  recorder,
-  shown,
-  onChoose,
-  onOpenSessions,
-}: {
-  recorder: RecorderControls;
-  shown: RecordingKind;
-  onChoose: (mode: RecordingKind) => void;
-  onOpenSessions: () => void;
-}) {
-  return (
-    <ModeSwitch
-      shown={shown}
-      cloud={{ name: 'connect-first' }}
-      disabled={recorder.status.state !== 'idle'}
-      onChoose={onChoose}
-      onOpenSessions={onOpenSessions}
-    />
   );
 }

@@ -10,7 +10,7 @@ import {
 /**
  * This script runs rrweb in the page world of the recorded tab's top frame.
  * Chrome injects it with chrome.scripting; on Firefox the content script adds
- * it as a <script> tag. A fresh copy runs for every start and resume, and
+ * it as a <script> tag. A fresh copy runs for every start, resume and next page, and
  * stops listening once it stops recording.
  */
 
@@ -36,7 +36,7 @@ function stopRecording() {
 }
 
 /**
- * `token` names the recording; every event carries it back. A newer start
+ * `token` names this request to record; every event carries it back. A newer start
  * replaces a recording still running here, so the page records one at most.
  */
 function startRecord(config: recordOptions<eventWithTime>, token: string) {
@@ -59,6 +59,7 @@ function startRecord(config: recordOptions<eventWithTime>, token: string) {
   if (!stopFn) return;
   postMessage({
     message: MessageName.RecordStarted,
+    token,
     startTimestamp: Date.now(),
   } as RecordStartedMessage);
 }
@@ -75,7 +76,7 @@ const messageHandler = (
   const eventHandler = {
     [MessageName.StartRecord]: () => {
       // Only this version's content script sends a token. One left in the page
-      // by 2.4.2 also answers, with its own config that masks nothing.
+      // by 2.4.2 also answers, with its own config that masks only password fields.
       if (data.token) startRecord(data.config || {}, data.token);
     },
     [MessageName.StopRecord]: () => {

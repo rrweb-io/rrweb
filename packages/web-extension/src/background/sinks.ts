@@ -9,6 +9,7 @@ import type {
   Session,
   ShareResult,
   SiteMarkers,
+  StartMessage,
   StartRequest,
 } from '~/types';
 import { NO_MARKER_CLASS } from '~/utils/settings';
@@ -63,10 +64,8 @@ type SinkDeps = {
   recorderVersion: string;
 };
 
-export { NO_MARKER_CLASS };
-
 /**
- * Cloud recordings mask everything; offline keeps the rrweb defaults.
+ * Cloud recordings mask typed input; offline keeps the rrweb defaults.
  * The recorder runs in the top frame only (it is injected through activeTab,
  * which covers the tab's own origin), so cross-origin iframes are not recorded.
  * Ignoring site markers turns off only the site's own rr-block, rr-mask and
@@ -101,12 +100,6 @@ export function recordConfigFor(
         ...markers,
       }
     : { recordCrossOriginIframes: false, ...markers };
-}
-
-/** The tab the popup's start message names, if it names one. */
-export function tabIdOf(request: unknown): number | undefined {
-  const tabId = (request as { tabId?: unknown } | null | undefined)?.tabId;
-  return typeof tabId === 'number' && tabId >= 0 ? tabId : undefined;
 }
 
 /** What startRecording decided to record into. */
@@ -196,7 +189,7 @@ export type StartRecordingResult =
 export const NO_HOSTNAME_ERROR =
   'This page has no web address to file the recording under.';
 export const INVALID_START_ERROR =
-  'The record button sent a request this version cannot read. Reopen the popup and try again.';
+  'Recording could not start. Close this popup, open it again and try again.';
 export const ACCOUNT_CHANGED_ERROR =
   'The connected rrweb organization changed since this popup opened. Check the organization and press record again.';
 
@@ -217,12 +210,13 @@ export function checkStoredAccount(
 }
 
 /** The start message as it arrives from the popup, if it is well formed. */
-export function parseStartRequest(value: unknown): StartRequest | 'invalid' {
+export function parseStartMessage(value: unknown): StartMessage | 'invalid' {
   if (typeof value !== 'object' || value === null) return 'invalid';
-  const { mode, orgId } = value as Record<string, unknown>;
-  if (mode === 'offline') return { mode };
+  const { mode, orgId, tabId } = value as Record<string, unknown>;
+  if (typeof tabId !== 'number' || tabId < 0) return 'invalid';
+  if (mode === 'offline') return { mode, tabId };
   if (mode === 'cloud' && typeof orgId === 'string' && orgId !== '')
-    return { mode, orgId };
+    return { mode, orgId, tabId };
   return 'invalid';
 }
 
@@ -234,8 +228,7 @@ export function parseStartRequest(value: unknown): StartRequest | 'invalid' {
  * to be filed under, so a tab without one is refused before anything starts.
  */
 export async function startRecording(deps: {
-  /** Untrusted: it comes from a runtime message. */
-  request: unknown;
+  request: StartRequest;
   getConnection: () => Promise<Connection>;
   getTabUrl: () => Promise<string | undefined>;
   getSiteMarkers: () => Promise<SiteMarkers>;
@@ -244,9 +237,7 @@ export async function startRecording(deps: {
   ) => Promise<{ startTimestamp: number }>;
   createSink: (target: SinkTarget) => RecordingSink;
 }): Promise<StartRecordingResult> {
-  const request = parseStartRequest(deps.request);
-  if (request === 'invalid')
-    return { state: 'refused', errorMessage: INVALID_START_ERROR };
+  const { request } = deps;
   const siteMarkers = await deps.getSiteMarkers();
   let target: SinkTarget = { kind: 'offline', siteMarkers };
   if (request.mode === 'cloud') {

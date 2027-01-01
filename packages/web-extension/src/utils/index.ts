@@ -12,6 +12,10 @@ export const recordingKindOf = (
   session: Pick<Session, 'recordedAs'>,
 ): SessionSource => session.recordedAs ?? 'unknown';
 
+/** 2.4.2 could store a blank name, and the name is the link to the session. */
+export const sessionTitle = (session: Pick<Session, 'name'>): string =>
+  session.name.trim() || 'Untitled session';
+
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;

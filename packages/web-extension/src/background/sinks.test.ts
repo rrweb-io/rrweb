@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { eventWithTime } from '@rrweb/types';
 import {
-  INVALID_START_ERROR,
+  parseStartMessage,
   ACCOUNT_CHANGED_ERROR,
   createSink,
   NO_HOSTNAME_ERROR,
@@ -364,36 +364,33 @@ describe('startRecording', () => {
       expect.any(Function),
     );
   });
+});
 
-  it('refuses a start request that names no valid destination, without throwing', async () => {
-    const invalid: unknown[] = [
+describe('parseStartMessage', () => {
+  it('reads both kinds of start, each with its tab', () => {
+    expect(parseStartMessage({ mode: 'offline', tabId: 0 })).toEqual({
+      mode: 'offline',
+      tabId: 0,
+    });
+    expect(
+      parseStartMessage({ mode: 'cloud', orgId: 'org_1', tabId: 3 }),
+    ).toEqual({ mode: 'cloud', orgId: 'org_1', tabId: 3 });
+  });
+
+  it('refuses a message without a valid destination or tab', () => {
+    for (const message of [
       undefined,
       null,
-      {},
       'offline',
-      { mode: 'upload' },
-      { mode: 'cloud' },
-      { mode: 'cloud', orgId: 7 },
-      { mode: 'cloud', orgId: '' },
-    ];
-    for (const request of invalid) {
-      const deps = makeDeps();
-      const getConnection = vi.fn(() => Promise.resolve(connected));
-      const requestStart = vi.fn(() => Promise.resolve({ startTimestamp: 1 }));
-      const result = await startRecording({
-        request,
-        getConnection,
-        getTabUrl: () => Promise.resolve('https://example.com/a'),
-        getSiteMarkers: () => Promise.resolve('respect'),
-        requestStart,
-        createSink: (target) => createSink(target, deps),
-      });
-      expect(result).toEqual({
-        state: 'refused',
-        errorMessage: INVALID_START_ERROR,
-      });
-      expect(getConnection).not.toHaveBeenCalled();
-      expect(requestStart).not.toHaveBeenCalled();
-    }
+      { tabId: 1 },
+      { mode: 'upload', tabId: 1 },
+      { mode: 'cloud', tabId: 1 },
+      { mode: 'cloud', orgId: 7, tabId: 1 },
+      { mode: 'cloud', orgId: '', tabId: 1 },
+      { mode: 'offline' },
+      { mode: 'offline', tabId: '1' },
+      { mode: 'offline', tabId: -1 },
+    ])
+      expect(parseStartMessage(message)).toBe('invalid');
   });
 });

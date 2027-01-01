@@ -70,42 +70,44 @@ export async function updateSession(
   await store.put(SessionStoreName, session);
 }
 
+/** 2.4.2 imported any file, so a stored name may be missing or not text. */
+const withName = (session: Session): Session =>
+  typeof session.name === 'string' ? session : { ...session, name: '' };
+
 export async function getSession(id: string) {
   const store = await getSessionStore();
-  return store.get(SessionStoreName, id) as Promise<Session>;
+  const session = (await store.get(SessionStoreName, id)) as
+    | Session
+    | undefined;
+  return session && withName(session);
 }
 
 export async function getAllSessions() {
   const store = await getSessionStore();
   const sessions = (await store.getAll(SessionStoreName)) as Session[];
-  return sessions.sort((a, b) => b.createTimestamp - a.createTimestamp);
+  return sessions
+    .map(withName)
+    .sort((a, b) => b.createTimestamp - a.createTimestamp);
 }
 
-export async function deleteSession(id: string) {
-  const eventStore = await getEventStore();
-  const sessionStore = await getSessionStore();
-  await Promise.all([
-    eventStore.delete(EventStoreName, id),
-    sessionStore.delete(SessionStoreName, id),
-  ]);
-}
-
+/**
+ * The events first: the session is the only way to find them, so it stays
+ * when they could not be deleted.
+ */
 export async function deleteSessions(ids: string[]) {
-  const eventStore = await getEventStore();
-  const sessionStore = await getSessionStore();
-  const eventTransition = eventStore.transaction(EventStoreName, 'readwrite');
-  const sessionTransition = sessionStore.transaction(
+  const events = (await getEventStore()).transaction(
+    EventStoreName,
+    'readwrite',
+  );
+  await Promise.all([...ids.map((id) => events.store.delete(id)), events.done]);
+  const sessions = (await getSessionStore()).transaction(
     SessionStoreName,
     'readwrite',
   );
-  const promises = [];
-  for (const id of ids) {
-    promises.push(eventTransition.store.delete(id));
-    promises.push(sessionTransition.store.delete(id));
-  }
-  await Promise.all(promises).then(() => {
-    return Promise.all([eventTransition.done, sessionTransition.done]);
-  });
+  await Promise.all([
+    ...ids.map((id) => sessions.store.delete(id)),
+    sessions.done,
+  ]);
 }
 
 /** Chrome drops downloads past ten a second from one page. */
@@ -115,7 +117,7 @@ export const DOWNLOAD_INTERVAL_MS = 150;
 export async function downloadSessions(ids: string[]) {
   for (const sessionId of ids) {
     const events = await getEvents(sessionId);
-    const session = (await getSession(sessionId)) as Session | undefined;
+    const session = await getSession(sessionId);
     // Gone since it was selected, as when an upload finished meanwhile.
     if (!events || !session) continue;
     const blob = new Blob([JSON.stringify({ session, events }, null, 2)], {

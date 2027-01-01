@@ -4,7 +4,7 @@ import type { PopupLinks, PopupRecorder } from './App';
 import { LoadingView } from './PopupParts';
 import { ConnectedView } from './ConnectedView';
 import { NotConnectedView } from './NotConnectedView';
-import { NotConnectedSwitch } from './ModeSwitch';
+import { ModeSwitch } from './ModeSwitch';
 import { activeRecording, notConnectedPanel } from './account';
 import { useRecordingMode } from './useRecordingMode';
 
@@ -45,9 +45,10 @@ export default function CloudApp({ recorder, links }: Props) {
       cloud={{
         name: 'available',
         modeSwitch: (
-          <NotConnectedSwitch
-            recorder={recorder.controls}
+          <ModeSwitch
             shown={shown}
+            cloud={{ name: 'connect-first' }}
+            disabled={recorder.controls.status.state !== 'idle'}
             onChoose={mode.choose}
             onOpenSessions={links.openSessions}
           />

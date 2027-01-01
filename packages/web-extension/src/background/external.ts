@@ -1,5 +1,5 @@
 import type { CloudAccount, Connection } from '~/types';
-import { filled } from '~/utils';
+import { parseConnection } from '~/utils/connection';
 
 /**
  * The dashboard's messages to the extension, sent with
@@ -59,10 +59,10 @@ export async function answerExternalMessage(
         };
       }
       case 'rrweb-extension-connect': {
-        const { orgId, orgName, publicKey } = fields;
-        if (!filled(orgId) || !filled(orgName) || !filled(publicKey))
+        const connection = parseConnection(fields);
+        if (connection.name === 'not-connected')
           return { ok: false, error: MALFORMED_MESSAGE_ERROR };
-        await deps.storeAccount({ orgId, orgName, publicKey });
+        await deps.storeAccount(connection.account);
         return { ok: true };
       }
       default:

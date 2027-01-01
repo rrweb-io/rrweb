@@ -50,6 +50,7 @@ function setup(events: eventWithTime[] = [META, SNAPSHOT, CLICK]) {
     sessions: new Map([['session-1', { events, recorderVersion: '2.2.2' }]]),
     unsent: new Map<string, StoredUnsentEvents>(),
     failNextDeleteUnsent: false,
+    failNextDeleteStored: false,
   };
   const opened: string[] = [];
   const postEvents = vi.fn(
@@ -71,7 +72,12 @@ function setup(events: eventWithTime[] = [META, SNAPSHOT, CLICK]) {
             : { name: 'not-connected' },
         ),
       loadSession: (id) => Promise.resolve(store.sessions.get(id)),
+      hasSession: (id) => Promise.resolve(store.sessions.has(id)),
       deleteStored: (ids) => {
+        if (store.failNextDeleteStored) {
+          store.failNextDeleteStored = false;
+          return Promise.reject(new Error('IndexedDB is busy'));
+        }
         ids.forEach((id) => store.sessions.delete(id));
         return Promise.resolve();
       },
@@ -234,6 +240,26 @@ describe('sharing an offline session', () => {
     expect(store.shared).toEqual({
       'session-1': { state: 'shared', recordingId: 'rec-1' },
     });
+  });
+
+  it('does not answer a Share for another organization with the upload already running', async () => {
+    const { store, postEvents, sharing, request } = setup();
+    let release: (r: UploadResult) => void = () => undefined;
+    postEvents.mockReturnValueOnce(
+      new Promise((resolve) => (release = resolve)),
+    );
+    const first = sharing.share(request);
+    await vi.waitFor(() => expect(postEvents).toHaveBeenCalledTimes(1));
+    store.account = { ...ACCOUNT, orgId: 'org_2', orgName: 'Other' };
+    await expect(
+      sharing.share({ ...request, orgId: 'org_2' }),
+    ).resolves.toEqual({
+      name: 'share-failed',
+      errorMessage: SHARE_ACCOUNT_CHANGED_ERROR,
+    });
+    release({ state: 'delivered' });
+    await expect(first).resolves.toMatchObject({ name: 'shared' });
+    expect(postEvents).toHaveBeenCalledTimes(1);
   });
 
   it('refuses to share when the connected organization changed', async () => {
@@ -712,6 +738,57 @@ describe('deleting offline sessions that were shared', () => {
     expect(s.store.sessions.has('session-1')).toBe(false);
   });
 
+  it('deletes every session it was asked to, and no other', async () => {
+    const s = setup();
+    const stored = s.store.sessions.get('session-1')!;
+    s.store.sessions.set('session-2', stored).set('other', stored);
+    await s.sharing.deleteSessions(['session-1', 'session-2']);
+    expect(Array.from(s.store.sessions.keys())).toEqual(['other']);
+  });
+
+  it('after a restart, drops every share whose session is gone and keeps the rest', async () => {
+    const s = setup();
+    const share = (recordingId: string) =>
+      ({ state: 'shared', recordingId } as const);
+    s.store.shared = {
+      gone: share('rec-a'),
+      'session-1': share('rec-b'),
+      'also-gone': share('rec-c'),
+    };
+    await s.sharing.dropOrphans();
+    expect(s.store.shared).toEqual({ 'session-1': share('rec-b') });
+  });
+
+  it('keeps the link of a shared session that could not be deleted', async () => {
+    const s = setup();
+    await s.sharing.share(s.request);
+    s.store.failNextDeleteStored = true;
+    await expect(s.sharing.deleteSessions(['session-1'])).rejects.toThrow(
+      'IndexedDB is busy',
+    );
+    // Share answers with the recording it has, and uploads no second one.
+    await expect(s.sharing.share(s.request)).resolves.toEqual({
+      name: 'shared',
+      recordingId: 'rec-1',
+    });
+    expect(s.postEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a restart, drops what a pending share kept for a session that is gone', async () => {
+    const s = setup();
+    failFirstPost(s);
+    await s.sharing.share(s.request);
+    await s.restart().dropOrphans();
+    // The session is still here, so Share can finish.
+    expect(s.store.unsent.size).toBe(1);
+    expect(s.store.shared).toMatchObject({ 'session-1': { state: 'pending' } });
+
+    s.store.sessions.delete('session-1'); // as 2.4.2 deletes it
+    await s.restart().dropOrphans();
+    expect(s.store.unsent.size).toBe(0);
+    expect(s.store.shared).toEqual({});
+  });
+
   it('removes the shared-map entry of a shared session and keeps other sessions', async () => {
     const s = setup();
     await s.sharing.share(s.request);
@@ -763,6 +840,38 @@ describe('deleting offline sessions that were shared', () => {
 
     expect(s.store.shared).toEqual({});
     expect(s.store.unsent.size).toBe(0);
+  });
+
+  it('remembers an upload that arrived during a delete that then failed', async () => {
+    const s = setup();
+    let release: (r: UploadResult) => void = () => undefined;
+    s.postEvents.mockReturnValueOnce(
+      new Promise((resolve) => (release = resolve)),
+    );
+    const sharing = s.sharing.share(s.request);
+    await vi.waitFor(() => expect(s.postEvents).toHaveBeenCalledTimes(1));
+    s.store.failNextDeleteStored = true;
+    const deleting = s.sharing.deleteSessions(['session-1']);
+    release({ state: 'delivered' });
+    await sharing;
+    await expect(deleting).rejects.toThrow('IndexedDB is busy');
+    // Pressed again, Share sends nothing twice.
+    await expect(s.sharing.share(s.request)).resolves.toEqual({
+      name: 'shared',
+      recordingId: 'rec-1',
+    });
+    expect(s.postEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a restart, drops events left behind by a finished share', async () => {
+    const s = setup();
+    s.store.failNextDeleteUnsent = true;
+    await s.sharing.share(s.request);
+    expect(s.store.unsent.size).toBe(1);
+    s.store.sessions.delete('session-1'); // as 2.4.2 deletes it
+    await s.restart().dropOrphans();
+    expect(s.store.unsent.size).toBe(0);
+    expect(s.store.shared).toEqual({});
   });
 
   it('stores nothing when the in-flight upload of a deleted session fails', async () => {

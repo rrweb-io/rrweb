@@ -1,10 +1,21 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Session } from '~/types';
-import { addSession, downloadSessions } from './storage';
+import {
+  addSession,
+  deleteSessions,
+  downloadSessions,
+  getAllSessions,
+  getSession,
+} from './storage';
 
 const fake = vi.hoisted(() => ({
   missing: '',
+  /** Stores whose deletion fails, and the ones a deletion reached. */
+  failing: '',
+  deleted: [] as string[],
+  /** The deletions are accepted, and then the transaction is aborted. */
+  aborts: false,
   events: new Set<string>(),
 }));
 
@@ -17,8 +28,29 @@ vi.mock('idb', () => ({
             ? undefined
             : store === 'events'
             ? { id, events: [] }
+            : id === 'nameless'
+            ? { id }
             : { id, name: id },
         ),
+      transaction: () => {
+        const run = (id: string) => {
+          if (store === fake.failing)
+            return Promise.reject(new Error('disk full'));
+          fake.deleted.push(`${store}:${id}`);
+          return Promise.resolve();
+        };
+        return {
+          store: { delete: run },
+          done: fake.aborts
+            ? Promise.reject(new Error('aborted'))
+            : Promise.resolve(),
+        };
+      },
+      getAll: () =>
+        Promise.resolve([
+          { id: 'a', name: 7, createTimestamp: 1 },
+          { id: 'b', name: 'B', createTimestamp: 2 },
+        ]),
       put: (_name: string, { id }: { id: string }) =>
         Promise.resolve(void fake.events.add(id)),
       add: () => Promise.reject(new Error('quota exceeded')),
@@ -70,4 +102,29 @@ it('keeps no events for a session that could not be stored', async () => {
   const added = addSession({ id: 's1' } as Session, []);
   await expect(added).rejects.toThrow('quota exceeded');
   expect(fake.events).toEqual(new Set());
+});
+
+it('reads a session 2.4.2 imported without a proper name as having a blank one', async () => {
+  const names = (await getAllSessions()).map((session) => session.name);
+  expect(names).toEqual(['B', '']);
+  await expect(getSession('nameless')).resolves.toMatchObject({ name: '' });
+});
+
+it('deletes sessions, and keeps them while their events could not be deleted', async () => {
+  fake.failing = 'events';
+  await expect(deleteSessions(['a', 'b'])).rejects.toThrow('disk full');
+  expect(fake.deleted).toEqual([]);
+  fake.failing = '';
+  fake.aborts = true;
+  await expect(deleteSessions(['a', 'b'])).rejects.toThrow('aborted');
+  expect(fake.deleted).toEqual(['events:a', 'events:b']);
+  fake.aborts = false;
+  fake.deleted = [];
+  await deleteSessions(['a', 'b']);
+  expect(fake.deleted).toEqual([
+    'events:a',
+    'events:b',
+    'sessions:a',
+    'sessions:b',
+  ]);
 });

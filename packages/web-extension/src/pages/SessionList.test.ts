@@ -9,6 +9,8 @@ import { SessionList } from './SessionList';
 
 const fake = vi.hoisted(() => ({
   sessions: [] as Session[],
+  /** Sends the page a message from the background. */
+  emit: undefined as unknown as (change: unknown) => void,
   downloadSessions: undefined as unknown as (ids: string[]) => Promise<void>,
   addSession: undefined as unknown as (
     session: Session,
@@ -30,7 +32,8 @@ vi.mock('~/utils/storage', () => ({
 }));
 vi.mock('~/utils/channel', () => ({
   default: class {
-    on() {
+    on(_event: string, listener: (change: unknown) => void) {
+      fake.emit = listener;
       return () => undefined;
     }
     emit() {
@@ -191,6 +194,23 @@ describe('SessionList', () => {
       ...fake.sessions[0],
       name: 'Checkout bug',
     });
+  });
+
+  it('says so when the sessions cannot be read', async () => {
+    const read = Promise.reject(new Error('the database is blocked'));
+    fake.sessions = read as unknown as Session[];
+    await render();
+    expect(container.textContent).toContain('Your sessions could not be read.');
+    expect(container.textContent).not.toContain('No sessions yet');
+  });
+
+  it('keeps the list on screen when reading it again fails', async () => {
+    await render();
+    const read = Promise.reject(new Error('the database is blocked'));
+    fake.sessions = read as unknown as Session[];
+    await act(async () => fake.emit({ name: 'removed' }));
+    expect(container.textContent).toContain('Session 0');
+    expect(container.textContent).not.toContain('could not be read');
   });
 });
 

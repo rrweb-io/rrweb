@@ -10,7 +10,7 @@ export type SyncData = {
 };
 
 /**
- * Whether recordings honour the privacy markers a site puts in its HTML:
+ * Whether recordings follow the privacy markers a site puts in its HTML:
  * rrweb's rr-block, rr-mask and rr-ignore classes. respect: marked parts are
  * left out, masked or not recorded as input. ignore: the person opted in to
  * recording them as they appear.
@@ -50,7 +50,7 @@ export type SessionSource = RecordingKind | 'unknown';
 
 /** Why a page refused a start: it is not on the recording's site. */
 export const OTHER_SITE_ERROR =
-  'This tab is on another site now. Go back to the site you were recording to resume, or stop to save the recording.';
+  'This recording can only resume on the site where it started. Open this popup in the tab you were recording, on that site, and press Resume. Or stop to save the recording.';
 
 /**
  * What the record button the person pressed promised: offline, or an upload
@@ -81,7 +81,7 @@ export type SessionShare =
   | { state: 'shared'; recordingId: string };
 
 /**
- * Offline sessions uploaded with "Share", keyed by session ID. Kept on
+ * Uploads of stored sessions, by Share or by Stop in Cloud mode, keyed by session ID. Kept on
  * disconnect, since it only links to the cloud copy.
  */
 export type SharedSessions = Record<string, SessionShare>;
@@ -104,7 +104,7 @@ export type LocalData = {
   [LocalDataKey.sharedSessions]?: SharedSessions;
   /** The popup switch's last choice; absent until the person picks one. */
   [LocalDataKey.recordingMode]?: RecordingKind;
-  /** A `RecorderStatus`; the popup reads it with `parseRecorderStatus`. */
+  /** A `RecorderStatus`; read it with `parseRecorderStatus`. */
   [LocalDataKey.recorderStatus]?: unknown;
 };
 
@@ -217,8 +217,8 @@ export enum MessageName {
 }
 
 /**
- * `token` identifies the recording. The page script echoes it on every event,
- * so the background can drop events from an earlier recording.
+ * `token` identifies this request to record. The page script echoes it on every
+ * event, so the background can drop events from an earlier one.
  */
 export type StartRecordPayload = {
   config: recordOptions<eventWithTime>;
@@ -229,6 +229,8 @@ export type StartRecordPayload = {
 
 export type RecordStartedMessage = {
   message: MessageName.RecordStarted;
+  /** The start this answers. */
+  token: string;
   startTimestamp: number;
 };
 

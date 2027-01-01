@@ -5,7 +5,7 @@ import type { CloudAccount, LocalData, SyncData } from '~/types';
 import { readSiteMarkers } from '~/utils/settings';
 import { config, uninstallSurveyUrl } from '~/config';
 import { parseConnection } from '~/utils/connection';
-import { parseRecorderStatus } from '~/popup/account';
+import { parseRecorderStatus } from '~/utils/recorderStatus';
 import {
   addSession,
   deleteSessions,
@@ -19,11 +19,8 @@ import { createExternalListener } from './external';
 import { registerHandlers, type BackgroundServices } from './handlers';
 import { watchRecordedPages } from './pageWatch';
 import { createBadge } from './badge';
-import {
-  KEEPALIVE_INTERVAL_MS,
-  createRecorder,
-  errorAfterRestart,
-} from './recorder';
+import { keepAlive } from './keepAlive';
+import { createRecorder, errorAfterRestart } from './recorder';
 import { createSessionSharing } from './shareSession';
 import { createSink } from './sinks';
 import { uploadEvents } from './upload';
@@ -47,6 +44,11 @@ const getConnection = async () => {
   return parseConnection(stored[LocalDataKey.cloudAccount]);
 };
 
+const hasSession = async (id: string) => (await getSession(id)) !== undefined;
+
+const keepWorkerAlive = () =>
+  keepAlive(() => Browser.runtime.getPlatformInfo());
+
 // Register every listener before any await: a message that wakes a suspended
 // worker is dispatched during its first synchronous run.
 const channel = new Channel();
@@ -56,15 +58,11 @@ ready.catch((error) => console.error('Could not start the background:', error));
 registerHandlers(channel, ready, {
   shareEnabled: config.cloudEnabled,
   keepAliveWhile: async (work) => {
-    // A browser call resets the idle timer, as the recorder's keepalive does.
-    const interval = setInterval(
-      () => void Browser.runtime.getPlatformInfo(),
-      KEEPALIVE_INTERVAL_MS,
-    );
+    const stop = keepWorkerAlive();
     try {
       return await work;
     } finally {
-      clearInterval(interval);
+      stop();
     }
   },
 });
@@ -122,6 +120,7 @@ async function start(): Promise<BackgroundServices> {
         ? { events, recorderVersion: session.recorderVersion }
         : undefined;
     },
+    hasSession,
     deleteStored: deleteSessions,
     readShared: async () =>
       (
@@ -165,6 +164,10 @@ async function start(): Promise<BackgroundServices> {
     },
     clearBadge: (tabId) => toolbar.setBadgeText({ tabId, text: '' }),
   });
+  // Cleanup only: recording works without it, and the next start tries again.
+  await sharing
+    .dropOrphans()
+    .catch((e) => console.warn('rrweb: orphaned uploads kept', e));
   const stored = (await Browser.storage.local.get([
     LocalDataKey.recorderStatus,
     LocalDataKey.sharedSessions,
@@ -173,8 +176,8 @@ async function start(): Promise<BackgroundServices> {
     {
       onStatus: badge.sync,
       getConnection,
-      // Read at every start, so a change on the Options page applies to the
-      // next recording.
+      // Read at every start, so a change under Configuration applies to
+      // the next recording.
       getSiteMarkers: () =>
         readSiteMarkers(
           async () =>
@@ -194,18 +197,15 @@ async function start(): Promise<BackgroundServices> {
       onSessionsChanged: (change) =>
         channel.emit(EventName.SessionUpdated, change),
       createSink: (target) => createSink(target, sinkDeps),
-      pingBrowser: () => Browser.runtime.getPlatformInfo(),
+      keepAlive: keepWorkerAlive,
       after: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      every: (ms, tick) => {
-        const interval = setInterval(tick, ms);
-        return () => clearInterval(interval);
-      },
       now: () => Date.now(),
       newToken: () => crypto.randomUUID(),
     },
-    errorAfterRestart(
+    await errorAfterRestart(
       parseRecorderStatus(stored[LocalDataKey.recorderStatus]),
       stored[LocalDataKey.sharedSessions] ?? {},
+      hasSession,
     ),
   );
   // Nothing is recording in a new worker.
@@ -244,7 +244,7 @@ async function injectRecorder(tabId: number) {
     target: { tabId },
     files: ['content/index.js'],
   });
-  // A fresh page-world copy for each start and resume.
+  // A fresh page-world copy for every start, resume and next page.
   await chrome.scripting.executeScript({
     target: { tabId },
     files: ['content/inject.js'],

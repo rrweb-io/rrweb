@@ -10,6 +10,7 @@ import { ShareSession } from './ShareSession';
 
 const fake = vi.hoisted(() => ({
   store: {} as Record<string, unknown>,
+  unreadable: 'nothing',
   listeners: new Set<(changes: Record<string, unknown>) => void>(),
   sendMessage: (() => Promise.resolve(undefined)) as (
     message: string,
@@ -21,7 +22,10 @@ vi.mock('webextension-polyfill', () => ({
   default: {
     storage: {
       local: {
-        get: (key: string) => Promise.resolve({ [key]: fake.store[key] }),
+        get: (key: string) =>
+          key === fake.unreadable
+            ? Promise.reject(new Error('storage unavailable'))
+            : Promise.resolve({ [key]: fake.store[key] }),
         onChanged: {
           addListener: (l: (changes: Record<string, unknown>) => void) =>
             fake.listeners.add(l),
@@ -57,6 +61,7 @@ beforeEach(() => {
     globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
   ).IS_REACT_ACT_ENVIRONMENT = true;
   fake.store = {};
+  fake.unreadable = 'nothing';
   fake.listeners.clear();
   fake.sendMessage = () => Promise.resolve(undefined);
   sendMessage.mockClear();
@@ -159,6 +164,16 @@ describe('ShareSession', () => {
     await act(async () => answer({ name: 'shared', recordingId: 'rec-9' }));
     expect(container.textContent).not.toContain('Open in rrweb');
     expect(control('Share')).toBeTruthy();
+  });
+
+  it('offers no upload when it cannot tell whether the session is shared', async () => {
+    fake.store[LocalDataKey.cloudAccount] = ACCOUNT;
+    fake.unreadable = LocalDataKey.sharedSessions;
+    await render();
+    expect(container.textContent).toContain(
+      'Could not check whether this is shared.',
+    );
+    expect(() => control('Share')).toThrow();
   });
 
   it('finishes a pending share in the organization it started in', async () => {

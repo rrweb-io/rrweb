@@ -116,7 +116,7 @@ export function AccountLoading({ label }: { label: string }) {
 }
 
 /**
- * Whether recordings honour the privacy markers sites put in their pages.
+ * Whether recordings follow the privacy markers sites put in their pages.
  * Off, the default, leaves marked parts out; the person opts in to record
  * them. `cloud` says whether Cloud recordings exist in this browser.
  */
@@ -157,13 +157,12 @@ export function SiteMarkersSetting({
           color="page.muted"
           mt={0}
         >
-          Sites can mark parts of a page as private with rrweb's classes:
-          rr-block leaves an element out, rr-mask hides its text, and rr-ignore
-          stops recording typing in a field, though the field's value can still
-          appear when the page is captured. Recordings honour these unless you
-          turn this on. A change applies to recordings you start after it.
-          {cloud &&
-            ' Typed form input in recordings for your organization stays masked either way.'}
+          Sites can mark parts of a page as private with rrweb's classes.
+          rr-block leaves an element out, rr-mask hides its text and rr-ignore
+          stops recording typing in a field. The field's value can still appear
+          when the page is captured. Recordings follow these unless you turn
+          this on. A change applies to recordings you start after it.
+          {cloud && ' Typed form input in Cloud recordings is always masked.'}
         </FormHelperText>
         {/* Says why the switch is disabled, or that a change failed. */}
         <Text id="record-marked-content-status" role="status" fontSize="13px">

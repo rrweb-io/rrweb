@@ -9,19 +9,11 @@ import {
   Text,
 } from '@chakra-ui/react';
 import { FiPause, FiPlay } from 'react-icons/fi';
-import {
-  isRunning,
-  type LastError,
-  type RecorderStatus,
-  type StartRequest,
-} from '~/types';
+import { isRunning, type RecorderStatus, type StartRequest } from '~/types';
 import { Timer } from './Timer';
-import { recordButtonLook } from './account';
 
 export type RecorderControls = {
   status: RecorderStatus;
-  /** The last failure reported while this popup is open. */
-  error: LastError;
   /** Start recording to `startAs`, or stop the running recording. */
   toggle: (startAs: StartRequest) => void;
   pause: () => void;
@@ -36,7 +28,7 @@ export function PopupFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** Shown while the connected account or the remembered mode is loading. */
+/** Shown while anything the popup depends on is loading. */
 export function LoadingView() {
   return (
     <PopupFrame>
@@ -44,6 +36,19 @@ export function LoadingView() {
         <Logo />
         <Spinner size="sm" color="brand.muted" label="Loading" />
       </Flex>
+    </PopupFrame>
+  );
+}
+
+/** Shown when the recorder's status could not be read. */
+export function UnavailableView() {
+  return (
+    <PopupFrame>
+      <Logo />
+      <Text color="brand.danger" fontSize="13px" mt="12px" role="alert">
+        Could not check whether a recording is running. Close this popup and
+        open it again.
+      </Text>
     </PopupFrame>
   );
 }
@@ -90,16 +95,14 @@ export function RecordButton({
   recorder,
   idleLabel,
   startAs,
-  disabled = false,
-  autoFocus = false,
 }: {
   recorder: RecorderControls;
   idleLabel: string;
   startAs: StartRequest;
-  disabled?: boolean;
-  autoFocus?: boolean;
 }) {
-  const look = recordButtonLook(recorder.status.state, disabled);
+  const { state } = recorder.status;
+  const starting = state === 'starting';
+  const idle = state === 'idle' || starting;
   return (
     <Button
       variant="record"
@@ -111,20 +114,18 @@ export function RecordButton({
           w="14px"
           h="14px"
           bg="white"
-          borderRadius={look.mark === 'dot' ? '50%' : '2px'}
+          borderRadius={idle ? '50%' : '2px'}
           aria-hidden="true"
         />
       }
-      // Busy keeps the idle look under the cursor; `toggle` ignores the click.
+      // A start in flight keeps the idle look: disabling would fade the button
+      // right after the click. `toggle` ignores clicks until it settles.
       // While recording, `toggle` stops and ignores `startAs`.
-      onClick={
-        look.press === 'enabled' ? () => recorder.toggle(startAs) : undefined
-      }
-      aria-busy={look.press === 'busy'}
-      isDisabled={look.press === 'disabled'}
-      autoFocus={autoFocus}
+      onClick={() => recorder.toggle(startAs)}
+      aria-busy={starting}
+      autoFocus
     >
-      {look.label === 'idle' ? idleLabel : 'Stop recording'}
+      {idle ? idleLabel : 'Stop recording'}
     </Button>
   );
 }
@@ -157,10 +158,12 @@ export function RecordingControls({
 }
 
 export function RecorderError({ recorder }: { recorder: RecorderControls }) {
-  if (recorder.error.name === 'none') return null;
+  const { status } = recorder;
+  // Kept until a new attempt replaces it, also when the popup reopens.
+  if (!('lastError' in status) || status.lastError.name === 'none') return null;
   return (
     <Text color="brand.danger" fontSize="13px" mt="12px" role="alert">
-      {recorder.error.message}
+      {status.lastError.message}
     </Text>
   );
 }

@@ -42,7 +42,7 @@ The extension has no content script that runs on every page and no host access t
 - In Chrome, a reload or a new page on the same site continues the recording: the recorder is injected into the next page, which starts with its own full snapshot. Changes that keep the page, such as a hash change or `history.pushState`, are recorded as usual.
 - The recording stops as if you pressed Stop when the tab closes, or when the browser no longer gives the extension access to the page: a page on another site in Chrome, or any new page in Firefox. It is saved in full, then the result opens in a new tab.
 - Only the tab's top frame is recorded. Cross-origin iframes are not recorded.
-- Recordings honour the parts a site marks as private with rrweb's classes: `rr-block` leaves an element out, `rr-mask` hides its text, and `rr-ignore` stops recording typing in a field (its value can still appear when the page is captured). The Options page has a setting to record them anyway, from the next recording on; Cloud recordings still mask typed input.
+- Recordings follow the parts a site marks as private with rrweb's classes: `rr-block` leaves an element out, `rr-mask` hides its text, and `rr-ignore` stops recording typing in a field (its value can still appear when the page is captured). Configuration, below the session list, has a setting to record them anyway, from the next recording on; Cloud recordings still mask typed input.
 
 Chrome permissions: `activeTab`, `scripting`, `storage`, `unlimitedStorage`. Firefox permissions: `activeTab`, `storage`, `unlimitedStorage`.
 
@@ -57,7 +57,7 @@ The extension never signs in. The popup's "Connect your rrweb account" opens the
 | `{ type: 'rrweb-extension-status' }`                             | `{ ok: true, version, connected: { orgId, orgName } \| null }` |
 | `{ type: 'rrweb-extension-connect', orgId, orgName, publicKey }` | `{ ok: true }` or `{ ok: false, error }`                       |
 
-Any other message gets `{ ok: false, error }`. Disconnecting is done in the extension's popup.
+Any other message gets `{ ok: false, error }`. Disconnect in the popup or under Configuration.
 
 A Cloud recording is kept in the extension while it runs, like an offline one, with typed form input masked. When it stops, it is stored in the browser and then uploaded with the organization's public key to `POST <api>/recordings/<recordingId>/events` (newline-delimited JSON, at most 1 MiB per request). Once the upload is complete, the stored copy is deleted and the recording opens in the dashboard. If the upload fails, the recording stays in Offline sessions, and Share finishes the upload to the same recording, with the public key of the organization connected at that time.
 

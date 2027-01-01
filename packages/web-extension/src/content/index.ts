@@ -77,8 +77,10 @@ function init() {
     pageScriptReady = false;
   });
 
-  let startResponseCb: ((response: RecordStartedMessage) => void) | undefined =
-    undefined;
+  // The latest start's reply. An earlier start's late answer is not it.
+  let startAnswer:
+    | { token: string; resolve: (response: RecordStartedMessage) => void }
+    | undefined;
   channel.provide(ServiceName.StartRecord, async (params) => {
     const start = params as StartRecordPayload;
     // The tab may have moved to another site since the background checked.
@@ -92,7 +94,7 @@ function init() {
       addPageScriptTag();
     startWhenReady();
     return new Promise((resolve) => {
-      startResponseCb = resolve;
+      startAnswer = { token: start.token, resolve };
     });
   });
   let stopResponseCb: ((response: RecordStoppedMessage) => void) | undefined =
@@ -133,9 +135,12 @@ function init() {
       if (message === MessageName.RecordScriptReady) {
         pageScriptReady = true;
         startWhenReady();
-      } else if (message === MessageName.RecordStarted && startResponseCb)
-        startResponseCb(event.data as RecordStartedMessage);
-      else if (message === MessageName.RecordStopped) {
+      } else if (message === MessageName.RecordStarted) {
+        const started = event.data as RecordStartedMessage;
+        // 2.4.2's page script sends no token, and may be first.
+        if (startAnswer && started.token === startAnswer.token)
+          startAnswer.resolve(started);
+      } else if (message === MessageName.RecordStopped) {
         // the page script stops listening once it stops recording
         pageScriptReady = false;
         // On firefox, the event.data is immutable, so we need to clone it to avoid errors.

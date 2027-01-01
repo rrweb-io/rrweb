@@ -27,9 +27,13 @@ import { useConnection } from '~/utils/useConnection';
 
 const channel = new Channel();
 
-/** Whether this session was uploaded with Share, as stored by the background. */
+/**
+ * Whether this session was uploaded with Share, as stored by the background.
+ * unavailable: storage could not be read, so it may already be in rrweb.
+ */
 type StoredShare =
   | { name: 'loading' }
+  | { name: 'unavailable' }
   | { name: 'not-shared' }
   | { name: 'pending'; orgId: string; orgName: string }
   | { name: 'shared'; recordingId: string };
@@ -63,15 +67,20 @@ function useStoredShare(sessionId: string): StoredShare {
   const [share, setShare] = useState<StoredShare>({ name: 'loading' });
   useEffect(() => {
     let current = true;
-    void Browser.storage.local.get(LocalDataKey.sharedSessions).then((data) => {
-      if (current)
-        setShare(
-          storedShareFrom(
-            (data as LocalData)[LocalDataKey.sharedSessions],
-            sessionId,
-          ),
-        );
-    });
+    Browser.storage.local
+      .get(LocalDataKey.sharedSessions)
+      .then((data) => {
+        if (current)
+          setShare(
+            storedShareFrom(
+              (data as LocalData)[LocalDataKey.sharedSessions],
+              sessionId,
+            ),
+          );
+      })
+      .catch(() => {
+        if (current) setShare({ name: 'unavailable' });
+      });
     const onChanged = (
       changes: Record<string, Browser.Storage.StorageChange>,
     ) => {
@@ -109,49 +118,39 @@ function shareResultFrom(value: unknown): ShareResult {
   return { name: 'share-failed', errorMessage: NO_ANSWER_ERROR };
 }
 
+export type ShareSessionProps = {
+  /** primary where one session is shown, secondary on each row of a list. */
+  look: 'primary' | 'secondary';
+  sessionId: string;
+  recordedAs: SessionSource;
+};
+
 const linkProps = { as: 'a', target: '_blank', rel: 'noreferrer' } as const;
 
 /**
  * "Share" for one offline session: uploads it to the connected
- * organization after the person confirms a warning that form fields are not
- * masked. Once shared it opens the cloud copy instead.
+ * organization after the person confirms a dialog that says what the
+ * recording may show. Once shared it opens the cloud copy instead.
  */
-export function ShareSession({
-  look,
-  sessionId,
-  recordedAs,
-}: {
-  look: 'primary' | 'secondary';
-  sessionId: string;
-  recordedAs: SessionSource;
-}) {
-  // Keyed: a table cell can be reused for another session, and nothing about
+export function ShareSession(props: ShareSessionProps) {
+  // Keyed: the player page can be reused for another session, and nothing about
   // one session's attempt, or its late answer, may reach the next.
-  return (
-    <ShareOneSession
-      key={sessionId}
-      look={look}
-      sessionId={sessionId}
-      recordedAs={recordedAs}
-    />
-  );
+  return <ShareOneSession key={props.sessionId} {...props} />;
 }
 
-function ShareOneSession({
-  look,
-  sessionId,
-  recordedAs,
-}: {
-  look: 'primary' | 'secondary';
-  sessionId: string;
-  recordedAs: SessionSource;
-}) {
+function ShareOneSession({ look, sessionId, recordedAs }: ShareSessionProps) {
   const connection = useConnection();
   const stored = useStoredShare(sessionId);
   const [attempt, setAttempt] = useState<Attempt>({ name: 'not-shared' });
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   if (connection.name === 'loading' || stored.name === 'loading') return null;
+  if (stored.name === 'unavailable')
+    return (
+      <Text fontSize="12px" color="page.danger" role="alert">
+        Could not check whether this is shared. Reload the page.
+      </Text>
+    );
   const shared =
     stored.name === 'shared'
       ? stored
@@ -249,7 +248,7 @@ function ShareOneSession({
                 ? 'Typed form input was masked when this was recorded.'
                 : recordedAs === 'unknown'
                 ? // Version 2.4.2 followed the person to other tabs.
-                  'This session was imported or recorded by an older version, so it may show other tabs you had open and anything typed in them, passwords included. Watch it before you share it.'
+                  'This recording was imported or made with an older version. It may show other tabs you had open and what you typed in them. Watch it before you share it.'
                 : "Offline recordings don't mask form fields, so everything in the forms on every recorded page will be uploaded, including fields that were already filled in. Password fields stay masked."}
               <Text mt="12px">
                 <Link href={config.privacyPolicyUrl} isExternal>

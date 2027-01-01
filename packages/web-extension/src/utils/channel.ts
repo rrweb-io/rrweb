@@ -16,7 +16,7 @@ export type ServiceType = {
 /**
  * Channel for inter-context communication.
  *
- * A chrome extension typically contains 4 types of context: background, popup, options and content scripts.
+ * A chrome extension typically contains 4 types of context: background, popup, extension page and content scripts.
  * Communication between these contexts relies on
  * chrome.runtime.sendMessage and chrome.tabs.sendMessage.
  *

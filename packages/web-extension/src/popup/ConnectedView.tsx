@@ -12,7 +12,7 @@ import {
 import { ModeSwitch } from './ModeSwitch';
 import {
   activeRecording,
-  recordingNote,
+  cloudNote,
   shownMode,
   type StoredMode,
 } from './account';
@@ -76,19 +76,18 @@ export function ConnectedView({
           recorder={recorder}
           idleLabel={mode === 'cloud' ? 'Start recording' : 'Record offline'}
           startAs={mode === 'cloud' ? { mode, orgId: account.orgId } : { mode }}
-          autoFocus
         />
       </Flex>
       <Note>
-        {recordingNote(mode, {
-          name: 'connected',
-          // A running recording uploads where it started, even if the
-          // dashboard has connected another organization since.
-          orgName:
-            isRunning(status) && status.destination.name === 'organization'
-              ? status.destination.orgName
-              : account.orgName,
-        })}
+        {mode === 'offline'
+          ? 'Saved in this browser only. You can share it later.'
+          : // A running recording uploads where it started, even if the
+            // dashboard has connected another organization since.
+            cloudNote(
+              isRunning(status) && status.destination.name === 'organization'
+                ? status.destination.orgName
+                : account.orgName,
+            )}
       </Note>
       <RecorderError recorder={recorder} />
       <Flex

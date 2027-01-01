@@ -31,7 +31,7 @@
     "vite": "^8.4.6",
     "vite-plugin-web-extension": "^4.5.1",
     "vite-plugin-zip-pack": "^1.2.2",
-    "vitest": "^1.6.1",
+    "vitest": "^5.1.0",
     "webextension-polyfill": "^0.10.0"
   },
   "dependencies": {

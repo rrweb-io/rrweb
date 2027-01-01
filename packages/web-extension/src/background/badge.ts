@@ -4,7 +4,8 @@ export const BADGE_COLORS = {
   RECORDING: '#E5484D',
   PAUSED: '#7A3A3D',
 } as const;
-export const BADGE_TEXT = 'REC';
+/** Told apart by text too, for people who do not see the colours differ. */
+export const BADGE_TEXT = { RECORDING: 'REC', PAUSED: '||' } as const;
 
 export type Badge = { text: string; color: string };
 
@@ -43,9 +44,13 @@ export function createBadge(deps: BadgeDeps) {
     const { tabId } = status;
     if (badged.name === 'tab' && badged.tabId !== tabId) clear();
     badged = { name: 'tab', tabId };
-    const color =
-      status.state === 'paused' ? BADGE_COLORS.PAUSED : BADGE_COLORS.RECORDING;
-    guard(() => deps.setBadge(tabId, { text: BADGE_TEXT, color }));
+    const look = status.state === 'paused' ? 'PAUSED' : 'RECORDING';
+    guard(() =>
+      deps.setBadge(tabId, {
+        text: BADGE_TEXT[look],
+        color: BADGE_COLORS[look],
+      }),
+    );
   }
 
   return { sync };

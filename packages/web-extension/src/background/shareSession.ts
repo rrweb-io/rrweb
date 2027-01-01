@@ -21,6 +21,8 @@ export type SessionSharingDeps = {
   ) => Promise<
     { events: eventWithTime[]; recorderVersion: string } | undefined
   >;
+  /** Whether the session is still stored, without reading its events. */
+  hasSession: (sessionId: string) => Promise<boolean>;
   /** Remove the offline sessions' own events and session records. */
   deleteStored: (sessionIds: string[]) => Promise<void>;
   readShared: () => Promise<SharedSessions>;
@@ -42,7 +44,7 @@ export type SessionSharingDeps = {
 };
 
 export const INVALID_SHARE_ERROR =
-  'The Share button sent a request this version cannot read. Reload the page and try again.';
+  'Sharing could not start. Reload the page and try again.';
 export const SHARE_ACCOUNT_CHANGED_ERROR =
   'The connected rrweb organization changed since this page opened. Check the organization and press Share again.';
 export const PENDING_ELSEWHERE_ERROR = (orgName: string) =>
@@ -66,8 +68,12 @@ export function parseShareRequest(value: unknown): ShareRequest | 'invalid' {
  * close included, was delivered. `share` and `uploadStopped` never reject.
  */
 export function createSessionSharing(deps: SessionSharingDeps) {
-  // One upload per session at a time: a second press joins the first.
-  const inFlight = new Map<string, Promise<ShareResult>>();
+  // One upload per session at a time: a second press joins the first, if it
+  // is for the same organization.
+  const inFlight = new Map<
+    string,
+    { orgId: string; result: Promise<ShareResult> }
+  >();
   // Read-modify-write of the shared map, one at a time.
   let updating: Promise<unknown> = Promise.resolve();
   const remember = (sessionId: string, share: SessionShare) => {
@@ -216,48 +222,62 @@ export function createSessionSharing(deps: SessionSharingDeps) {
         unsent.events,
         (events) => deps.putUnsent({ ...unsent, events }),
       );
-      if (deleting.has(sessionId))
-        // Deleted here meanwhile, so nothing is stored; it may be in rrweb.
-        return result.state === 'delivered'
-          ? { name: 'shared', recordingId: unsent.recordingId }
-          : failed(SESSION_MISSING_ERROR);
       if (result.state === 'not-delivered') {
+        if (deleting.has(sessionId)) return failed(SESSION_MISSING_ERROR);
         await deps.putUnsent({ ...pending, events: result.unsent });
         return failed(result.error.message);
       }
     }
+    // Also while the session is being deleted: the delete waits for this and
+    // clears it, and one that fails must not send the recording again.
     await finish(sessionId, pending.recordingId);
     return { name: 'shared', recordingId: pending.recordingId };
   }
 
   /** One upload per session at a time; a second request joins the first. */
   function run(
-    sessionId: string,
+    { sessionId, orgId }: ShareRequest,
     resolveAccount: () => Promise<CloudAccount | ShareResult>,
     onPending?: () => void,
   ): Promise<ShareResult> {
     if (deleting.has(sessionId))
       return Promise.resolve(failed(SESSION_MISSING_ERROR));
     const running = inFlight.get(sessionId);
-    if (running) return running;
-    const attempt = upload(sessionId, resolveAccount, onPending)
+    if (running)
+      return running.orgId === orgId
+        ? running.result
+        : Promise.resolve(failed(SHARE_ACCOUNT_CHANGED_ERROR));
+    const result = upload(sessionId, resolveAccount, onPending)
       .catch(
         (error): ShareResult =>
           failed(error instanceof Error ? error.message : String(error)),
       )
       .finally(() => inFlight.delete(sessionId));
-    inFlight.set(sessionId, attempt);
-    return attempt;
+    inFlight.set(sessionId, { orgId, result });
+    return result;
   }
 
   return {
+    /**
+     * Drop shares whose session is gone, with any events kept for them: a
+     * delete that failed part way, or one made by 2.4.2, which knows nothing
+     * about them. Run before anything else uses the stored shares.
+     */
+    async dropOrphans(): Promise<void> {
+      const shared = await deps.readShared();
+      for (const [sessionId, share] of Object.entries(shared)) {
+        if (await deps.hasSession(sessionId)) continue;
+        await deps.deleteUnsent(share.recordingId);
+        await forget([sessionId]);
+      }
+    },
     /** `value` is untrusted: it comes from a runtime message. */
     async share(value: unknown): Promise<ShareResult> {
       const request = parseShareRequest(value);
       if (request === 'invalid') return failed(INVALID_SHARE_ERROR);
       // An upload already running has a caller that opens the result.
       const joined = inFlight.has(request.sessionId);
-      const result = await run(request.sessionId, async () => {
+      const result = await run(request, async () => {
         const account = checkStoredAccount(await deps.getConnection(), request);
         return account === 'changed'
           ? failed(SHARE_ACCOUNT_CHANGED_ERROR)
@@ -280,27 +300,31 @@ export function createSessionSharing(deps: SessionSharingDeps) {
       account: CloudAccount,
       onPending: () => void,
     ) {
-      return run(sessionId, () => Promise.resolve(account), onPending);
+      return run(
+        { sessionId, orgId: account.orgId },
+        () => Promise.resolve(account),
+        onPending,
+      );
     },
     /**
      * Delete offline sessions with everything a share kept for them: the
      * pending share, its events and the shared-map entry. An upload still
-     * running is waited for, and stores nothing once it ends.
+     * running is waited for, and what it stored is deleted too.
      */
     async deleteSessions(sessionIds: string[]): Promise<void> {
       for (const id of sessionIds) deleting.add(id);
       try {
-        await Promise.all(sessionIds.map((id) => inFlight.get(id)));
-        // Delete the kept events first, while the shared map still points at
-        // them, so a failure part way can be retried without losing track of
-        // unmasked data.
+        await Promise.all(sessionIds.map((id) => inFlight.get(id)?.result));
+        // The shared-map entry goes last. A session that could not be deleted
+        // keeps its link and its organization, and kept events that could not
+        // be deleted are still found through it, by a retry or `dropOrphans`.
+        await deps.deleteStored(sessionIds);
         const shared = await deps.readShared();
         const recordingIds = sessionIds.flatMap((id) =>
           shared[id] ? [shared[id].recordingId] : [],
         );
         await Promise.all(recordingIds.map((id) => deps.deleteUnsent(id)));
         await forget(sessionIds);
-        await deps.deleteStored(sessionIds);
       } finally {
         for (const id of sessionIds) deleting.delete(id);
       }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Browser from 'webextension-polyfill';
 import Channel from '~/utils/channel';
 import { config, SESSIONS_PAGE, sessionPage } from '~/config';
@@ -10,10 +10,14 @@ import type {
   SessionsChange,
   StartMessage,
 } from '~/types';
-import type { RecorderControls } from './PopupParts';
+import {
+  LoadingView,
+  UnavailableView,
+  type RecorderControls,
+} from './PopupParts';
 import { NotConnectedView } from './NotConnectedView';
 import CloudApp from './CloudApp';
-import { parseRecorderStatus } from './account';
+import { parseRecorderStatus } from '~/utils/recorderStatus';
 
 const channel = new Channel();
 
@@ -34,23 +38,35 @@ const links: PopupLinks = {
   sessionUrl: (session) => Browser.runtime.getURL(sessionPage(session.id)),
 };
 
-function useRecorder(): PopupRecorder {
-  const [status, setStatus] = useState<RecorderStatus>({
-    state: 'idle',
-    lastError: { name: 'none' },
-  });
+/** unavailable: the status could not be read, so a recording may be running. */
+type RecorderView =
+  | { name: 'loading' }
+  | { name: 'unavailable' }
+  | { name: 'loaded'; recorder: PopupRecorder };
+
+function useRecorder(): RecorderView {
+  const [status, setStatus] = useState<
+    RecorderStatus | 'loading' | 'unavailable'
+  >('loading');
   const [newSession, setNewSession] = useState<Session | null>(null);
 
   useEffect(() => {
-    const show = (stored: unknown) => setStatus(parseRecorderStatus(stored));
-    void Browser.storage.local
+    // A change heard while the read was in flight is newer than the read.
+    const settle = (read: RecorderStatus | 'unavailable') =>
+      setStatus((now) => (now === 'loading' ? read : now));
+    Browser.storage.local
       .get(LocalDataKey.recorderStatus)
-      .then((data) => show((data as LocalData)[LocalDataKey.recorderStatus]));
+      .then((data) =>
+        settle(
+          parseRecorderStatus((data as LocalData)[LocalDataKey.recorderStatus]),
+        ),
+      )
+      .catch(() => settle('unavailable'));
     const onChanged = (
       changes: Record<string, Browser.Storage.StorageChange>,
     ) => {
       const change = changes[LocalDataKey.recorderStatus];
-      if (change) show(change.newValue);
+      if (change) setStatus(parseRecorderStatus(change.newValue));
     };
     Browser.storage.local.onChanged.addListener(onChanged);
     channel.on(EventName.SessionUpdated, (data) => {
@@ -60,34 +76,34 @@ function useRecorder(): PopupRecorder {
     return () => Browser.storage.local.onChanged.removeListener(onChanged);
   }, []);
 
-  const controls = useMemo<RecorderControls>(
-    () => ({
-      status,
-      // Shown until a new attempt replaces it, also when the popup reopens.
-      error: 'lastError' in status ? status.lastError : { name: 'none' },
-      toggle: (startAs) => {
-        if (status.state === 'starting') return;
-        if (status.state === 'idle')
-          // The tab under the popup now, even if another is in front by the
-          // time the background gets this.
-          void channel.getCurrentTabId().then((tabId) =>
-            channel.emit(EventName.StartButtonClicked, {
-              ...startAs,
-              tabId,
-            } satisfies StartMessage),
-          );
-        else void channel.emit(EventName.StopButtonClicked, {});
-      },
-      pause: () => void channel.emit(EventName.PauseButtonClicked, {}),
-      resume: () => void channel.emit(EventName.ResumeButtonClicked, {}),
-    }),
-    [status],
-  );
-  return { controls, newSession };
+  if (status === 'loading' || status === 'unavailable') return { name: status };
+  const controls: RecorderControls = {
+    status,
+    toggle: (startAs) => {
+      if (status.state === 'starting') return;
+      if (status.state === 'idle')
+        // The tab under the popup now, even if another is in front by the
+        // time the background gets this.
+        void channel.getCurrentTabId().then((tabId) =>
+          channel.emit(EventName.StartButtonClicked, {
+            ...startAs,
+            tabId,
+          } satisfies StartMessage),
+        );
+      else void channel.emit(EventName.StopButtonClicked, {});
+    },
+    pause: () => void channel.emit(EventName.PauseButtonClicked, {}),
+    resume: () => void channel.emit(EventName.ResumeButtonClicked, {}),
+  };
+  return { name: 'loaded', recorder: { controls, newSession } };
 }
 
 export function App() {
-  const recorder = useRecorder();
+  const view = useRecorder();
+  // A recording may be running, so nothing is offered before this is known.
+  if (view.name === 'loading') return <LoadingView />;
+  if (view.name === 'unavailable') return <UnavailableView />;
+  const { recorder } = view;
   if (!config.cloudEnabled) {
     return (
       <NotConnectedView

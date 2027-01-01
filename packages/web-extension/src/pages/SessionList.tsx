@@ -22,7 +22,7 @@ import {
   ServiceName,
 } from '~/types';
 import Channel from '~/utils/channel';
-import { recordingKindOf } from '~/utils';
+import { recordingKindOf, sessionTitle } from '~/utils';
 import {
   getAllSessions,
   downloadSessions,
@@ -39,6 +39,7 @@ const SHOWN_AT_ONCE = 50;
 
 type StoredSessions =
   | { name: 'loading' }
+  | { name: 'unavailable' }
   | { name: 'loaded'; sessions: Session[] };
 
 /** The sessions stored in this browser, newest first. */
@@ -51,7 +52,15 @@ export function SessionList() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
   const updateSessions = async () => {
-    setStored({ name: 'loaded', sessions: await getAllSessions() });
+    try {
+      setStored({ name: 'loaded', sessions: await getAllSessions() });
+    } catch (error) {
+      console.error('Could not read the sessions:', error);
+      // A list already on screen stays.
+      setStored((now) =>
+        now.name === 'loaded' ? now : { name: 'unavailable' },
+      );
+    }
   };
 
   useEffect(() => {
@@ -113,7 +122,6 @@ export function SessionList() {
         );
         toast({
           title: 'Session imported',
-          description: 'The session was successfully imported.',
           status: 'success',
           duration: 3000,
           isClosable: true,
@@ -189,6 +197,11 @@ export function SessionList() {
           onChange={handleFileUpload}
         />
       </Flex>
+      {stored.name === 'unavailable' && (
+        <Panel px="20px" py="32px" color="page.danger" role="alert">
+          Your sessions could not be read. Reload the page to try again.
+        </Panel>
+      )}
       {stored.name === 'loaded' && sessions.length === 0 && (
         <Panel px="20px" py="32px" color="page.muted">
           No sessions yet. Offline recordings you make with the rrweb button in
@@ -279,8 +292,7 @@ function SessionRow({
     { state: 'shown' } | { state: 'editing'; draft: string }
   >({ state: 'shown' });
 
-  // 2.4.2 could store a blank name, and the name is the link to the session.
-  const shownName = session.name.trim() || 'Untitled session';
+  const shownName = sessionTitle(session);
   const save = () => {
     if (name.state !== 'editing') return;
     const draft = name.draft.trim();
@@ -303,7 +315,7 @@ function SessionRow({
       <Checkbox
         isChecked={selected}
         onChange={onToggle}
-        aria-label={`Select ${session.name}`}
+        aria-label={`Select ${shownName}`}
       />
       <Box flex="1" minW={0}>
         {name.state === 'editing' ? (

@@ -10,6 +10,7 @@ import {
 } from '@chakra-ui/react';
 import type { ReactNode } from 'react';
 import { isRunning, type Session } from '~/types';
+import { sessionTitle } from '~/utils';
 import {
   Logo,
   Note,
@@ -19,7 +20,7 @@ import {
   RecordingControls,
   type RecorderControls,
 } from './PopupParts';
-import { recordingNote, type NotConnectedPanel } from './account';
+import { cloudNote, type NotConnectedPanel } from './account';
 
 /**
  * Firefox has no Cloud, so only offline recording is offered there.
@@ -104,24 +105,20 @@ export function NotConnectedView({
               recorder={recorder}
               idleLabel="Record offline"
               startAs={{ mode: 'offline' }}
-              autoFocus
             />
           </Flex>
           <Note>
             {isRunning(status) && status.destination.name === 'organization'
               ? // Disconnecting does not stop a running cloud recording from
                 // uploading to the organization it started with.
-                recordingNote('cloud', {
-                  name: 'connected',
-                  orgName: status.destination.orgName,
-                })
-              : recordingNote('offline', { name: 'not-connected' })}
+                cloudNote(status.destination.orgName)
+              : 'Saved in this browser only.'}
           </Note>
           {newSession && (
             <Text fontSize="13px" mt="12px">
               <Text as="b">New session: </Text>
               <Link href={sessionUrl(newSession)} isExternal>
-                {newSession.name}
+                {sessionTitle(newSession)}
               </Link>
             </Text>
           )}

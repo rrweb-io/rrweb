@@ -82,6 +82,8 @@ describe('the page script', () => {
     rrweb.fails = false;
     fromContentScript({ message: MessageName.StartRecord, token: 'd' });
     expect(confirmations()).toHaveLength(1);
+    // It names the start it answers.
+    expect(confirmations()[0][0]).toMatchObject({ token: 'd' });
     fromContentScript({ message: MessageName.StopRecord });
   });
 

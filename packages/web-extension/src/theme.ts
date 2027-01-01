@@ -14,12 +14,7 @@ export const theme = extendTheme({
   colors: {
     brand: {
       bg: '#0D2035',
-      accent: '#EEC202',
-      accentHover: '#DDB400',
-      accentActive: '#C9A400',
-      accentText: '#0A1325',
       muted: '#8FA0B5',
-      pitch: '#C9D2DE',
       line: '#2E4560',
       field: '#0A1828',
       // Error text: the record red is under 4.5:1 on navy at small sizes.
