@@ -13,17 +13,21 @@ export class Timer {
   private raf: number | true | null = null;
   private lastTimestamp: number;
   private onExhausted?: () => void;
+  private onTick?: () => void;
 
   constructor(
     actions: actionWithDelay[] = [],
     config: {
       speed: number;
       onExhausted?: () => void;
+      /** Runs each frame, once the actions that are due have run. */
+      onTick?: () => void;
     },
   ) {
     this.actions = actions;
     this.speed = config.speed;
     this.onExhausted = config.onExhausted;
+    this.onTick = config.onTick;
   }
 
   /**
@@ -79,6 +83,8 @@ export class Timer {
       // if an action itself cleared the timer
       return;
     }
+    // reading the clock in live mode is not a frame
+    if (this.raf !== true) this.onTick?.();
     if (this.actions.length > 0) {
       this.raf = requestAnimationFrame(this.rafCheck.bind(this));
     } else {
