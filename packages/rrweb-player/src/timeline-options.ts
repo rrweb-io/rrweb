@@ -24,3 +24,19 @@ export function seekPreviewOption(
   if (!option || typeof option !== 'object') return 'off';
   return option.time === false ? 'line' : 'line-and-time';
 }
+
+export type MarkersOption =
+  | { kind: 'off' }
+  | { kind: 'on'; option: NonNullable<TimelineOptions['markers']> };
+
+/** Setting `markers` at all opts in, also to custom events as markers. */
+export function markersOption(
+  option: TimelineOptions['markers'],
+): MarkersOption {
+  return option === undefined ? { kind: 'off' } : { kind: 'on', option };
+}
+
+export const missingMarkers = () =>
+  new Error(
+    "Import markers from 'rrweb-player/markers' and pass it in modules.",
+  );
