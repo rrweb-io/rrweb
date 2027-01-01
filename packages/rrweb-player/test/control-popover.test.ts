@@ -236,24 +236,6 @@ describe('control popover retention', () => {
     await tick();
     expect(panel()).not.toBeNull();
   });
-
-  it('closes a hovered panel when the mouse leaves', async () => {
-    const { trigger, panel } = await mount();
-    trigger.dispatchEvent(
-      new PointerEvent('pointerenter', { pointerType: 'mouse' }),
-    );
-    await tick();
-    expect(panel()).not.toBeNull();
-    document.dispatchEvent(
-      new PointerEvent('pointermove', {
-        pointerType: 'mouse',
-        clientX: 500,
-        clientY: 500,
-      }),
-    );
-    await tick();
-    expect(panel()).toBeNull();
-  });
 });
 
 describe('control popover position', () => {

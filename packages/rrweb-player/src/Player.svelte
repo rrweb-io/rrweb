@@ -25,7 +25,7 @@
     PlayerIcons,
     JumpEvent,
   } from './features';
-  import { jumpSeconds, jumpSettings, toolbarSettings } from './features';
+  import { jumpSettings, toolbarSettings } from './features';
   export let features: PlayerFeatures = {};
   export let modules: PlayerModules = defaultModules;
   $: toolbar = toolbarSettings(features?.toolbar);
@@ -37,7 +37,7 @@
     controller?.jump(
       direction === 'forward' ? 1 : -1,
       'api',
-      jumpSeconds(features?.jump),
+      jumpSettings(features?.jump).seconds,
     );
   };
 
@@ -57,7 +57,7 @@
     if (tracksPlayback) playback = playbackOf(replayer);
   };
   $: if (tracksPlayback && replayer) syncPlayback();
-  $: paused = playback === 'paused' || playback === 'stalled-paused';
+  $: paused = playback === 'paused';
   function playFromOverlay(event: MouseEvent) {
     controller.toggle();
     if (showController) controller.focusPlayControl();

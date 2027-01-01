@@ -1,20 +1,11 @@
 <script context="module" lang="ts">
   let nextId = 0;
 
-  type StartTime =
-    | { kind: 'formatted'; text: string }
-    | { kind: 'no-time-zone' }
-    | { kind: 'invalid-timestamp' }
-    | { kind: 'unknown-time-zone' };
-
-  function formatStart(timestamp: number, timeZone?: string): StartTime {
-    if (timeZone === undefined) return { kind: 'no-time-zone' };
-    // A finite number can still be outside the range of dates.
-    if (Number.isNaN(new Date(timestamp).getTime()))
-      return { kind: 'invalid-timestamp' };
-    if (!timeZone) return { kind: 'unknown-time-zone' };
+  /** Nothing without a usable time zone and a timestamp within the range of dates. */
+  function formatStart(timestamp: number, timeZone?: string) {
+    if (!timeZone) return;
     try {
-      const text = new Intl.DateTimeFormat(undefined, {
+      return new Intl.DateTimeFormat(undefined, {
         timeZone,
         year: 'numeric',
         month: 'short',
@@ -24,9 +15,8 @@
         second: '2-digit',
         timeZoneName: 'short',
       }).format(timestamp);
-      return { kind: 'formatted', text };
     } catch {
-      return { kind: 'unknown-time-zone' };
+      return;
     }
   }
 </script>
@@ -56,12 +46,7 @@
   const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   $: viewerStart = formatStart(startedAt, viewerZone);
   $: userStart = formatStart(startedAt, recordingTimeZone);
-  $: popupAvailability = !showStart
-    ? 'disabled'
-    : viewerStart.kind === 'formatted' || userStart.kind === 'formatted'
-      ? 'available'
-      : 'unavailable';
-  $: hasStart = popupAvailability === 'available';
+  $: hasStart = showStart && Boolean(viewerStart || userStart);
   $: if (!hasStart && open) close();
 
   let trigger: HTMLElement;
@@ -179,8 +164,8 @@
   >
     <strong class="tooltip-title">Recording started</strong>
     <dl>
-      {#if userStart.kind === 'formatted'}<dt>Recorded user’s local time</dt><dd>{userStart.text} · {recordingTimeZone}</dd>{/if}
-      {#if viewerStart.kind === 'formatted'}<dt>Your local time</dt><dd>{viewerStart.text} · {viewerZone}</dd>{/if}
+      {#if userStart}<dt>Recorded user’s local time</dt><dd>{userStart} · {recordingTimeZone}</dd>{/if}
+      {#if viewerStart}<dt>Your local time</dt><dd>{viewerStart} · {viewerZone}</dd>{/if}
     </dl>
   </div>
 {/if}

@@ -40,9 +40,6 @@
   let panel: HTMLDivElement;
   let placement: ReturnType<typeof popupPosition> | undefined;
 
-  export function focus() {
-    anchor?.focus();
-  }
   function getActiveElement() {
     return (anchor?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement;
   }
