@@ -65,6 +65,7 @@ export function observeMediaFeatures(
   level: mediaFeaturesLevel,
   onPossibleChange: () => void,
 ): listenerHandler {
+  if (typeof win.matchMedia !== 'function') return () => undefined;
   const queryLists: MediaQueryList[] = [];
   const handleChange = () => {
     if (!win.matchMedia('print').matches) onPossibleChange();

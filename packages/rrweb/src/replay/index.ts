@@ -792,10 +792,11 @@ export class Replayer {
   };
 
   private applyRecordedColorScheme(metaData: metaEvent['data']) {
-    this.iframe.style.setProperty(
-      'color-scheme',
-      metaData.mediaFeatures?.['prefers-color-scheme'] ?? 'light',
-    );
+    const recordedColorScheme =
+      metaData.mediaFeatures?.['prefers-color-scheme'];
+    if (!recordedColorScheme) return;
+    this.iframe.style.setProperty('color-scheme', recordedColorScheme);
+    this.iframe.style.setProperty('background-color', 'Canvas');
   }
 
   private applyEventsSynchronously = (events: Array<eventWithTime>) => {

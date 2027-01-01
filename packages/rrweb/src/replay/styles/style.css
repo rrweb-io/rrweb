@@ -1,9 +1,6 @@
 .replayer-wrapper {
   position: relative;
 }
-.replayer-wrapper > iframe {
-  background-color: Canvas;
-}
 .replayer-mouse {
   position: absolute;
   width: 20px;

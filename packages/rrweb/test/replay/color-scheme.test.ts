@@ -88,10 +88,11 @@ describe('recorded color scheme', () => {
     expect(replayedColorScheme()).toBe('dark');
   });
 
-  it('defaults to light when it was not recorded', () => {
+  it('leaves the iframe style alone when it was not recorded', () => {
     replay([metaAt(1), fullSnapshotAt(2)]);
     vi.advanceTimersByTime(0);
-    expect(replayedColorScheme()).toBe('light');
+    replayer.pause(1);
+    expect(replayedColorScheme()).toBe('');
   });
 
   it('follows changes when seeking in either direction', () => {
