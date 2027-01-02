@@ -417,9 +417,10 @@ function extractOrigin(url: string): string {
 
 // matches the URL in 3 possible ways: single, double & no quotes
 // also allow selected whitespace around quotes with care to prevent exponential backtrack
-// CSS function names are case-insensitive, so `URL(...)` is matched as well
+// CSS function names are case-insensitive, so `URL(...)` is matched as well;
+// `\b` keeps names that only end in `url`, such as `--getURL(...)`, unchanged
 const URL_IN_CSS_REF =
-  /url\([ \t\n\r\f]*(?:(')([^']*)'|(")(.*?)"|((?:\\.|[^\\()"'\t\n\r\f ])+))[ \t\n\r\f]*\)/gi;
+  /\burl\([ \t\n\r\f]*(?:(')([^']*)'|(")(.*?)"|((?:\\.|[^\\()"'\t\n\r\f ])+))[ \t\n\r\f]*\)/gi;
 const URL_PROTOCOL_MATCH = /^(?:[a-z+]+:)?\/\//i;
 const URL_WWW_MATCH = /^www\..*/i;
 const DATA_URI = /^(data:)([^,]*),(.*)/i;

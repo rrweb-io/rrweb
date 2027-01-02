@@ -46,6 +46,15 @@ describe('absolute url to stylesheet', () => {
     );
   });
 
+  it('does not match names that only end in url', () => {
+    expect(absolutifyURLs('width: --getURL("a.png")', href)).toEqual(
+      'width: --getURL("a.png")',
+    );
+    expect(absolutifyURLs('width: --geturl(7px)', href)).toEqual(
+      'width: --geturl(7px)',
+    );
+  });
+
   it('can handle same level path', () => {
     expect(absolutifyURLs('url("./a.jpg")', href)).toEqual(
       `url("http://localhost/css/a.jpg")`,
