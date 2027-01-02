@@ -74,6 +74,11 @@ const fallbackPostMaxDelay = 60 * 1000;
 // How long a fallback POST may run before the next tick is scheduled anyway.
 // The slow request is left running; later events go out in a new POST.
 const fallbackPostStallTimeout = 30 * 1000;
+// A large upload may be slow but working: 2.5 MB at 60 kB/s takes over 40 s.
+// Past this limit it is cancelled before its retry, so uploads never overlap.
+const oversizedPostTimeout = 5 * 60 * 1000;
+// Browsers cap the bodies of in-flight keepalive requests at 64 KiB in total.
+const keepaliveLimit = 65000;
 
 let activeStop: ((resetRecordingId: boolean) => void) | undefined;
 
@@ -252,28 +257,17 @@ function requeue(buffer: ArrayQueue<string>, taken: string[]) {
   [...taken, ...drain(buffer)].forEach((eventStr) => buffer.add(eventStr));
 }
 
-async function describePostFailure(
-  response: Response,
-  signal?: AbortSignal,
-): Promise<Error> {
+async function describePostFailure(response: Response): Promise<Error> {
   let info = `${response.status} ${response.statusText}`;
-  if (!response.bodyUsed && !signal?.aborted) {
+  if (!response.bodyUsed) {
     let bodyTimer: ReturnType<typeof setTimeout> | undefined;
-    let onAbort: (() => void) | undefined;
     const body = await Promise.race([
       response.text().catch(() => ''),
       new Promise<string>((resolve) => {
         bodyTimer = setTimeout(() => resolve(''), 2000);
-        if (signal) {
-          onAbort = () => resolve('');
-          signal.addEventListener('abort', onAbort, { once: true });
-        }
       }),
     ]);
     clearTimeout(bodyTimer);
-    if (signal && onAbort) {
-      signal.removeEventListener('abort', onAbort);
-    }
     if (body) info += '\nresponse body:' + body;
   }
   return new Error(`Bad response from POST: ${info}`);
@@ -305,7 +299,6 @@ async function postData(
   buffer: ArrayQueue<string>,
   unloading = false,
 ) {
-  const keepaliveLimit = 65000;
   // eslint-disable-next-line compat/compat -- browser-client targets modern browsers with UTF-8 encoding support.
   const encoder = new TextEncoder();
   let done = false;
@@ -582,20 +575,39 @@ export function start(
     (line.length * 3 > wsLimit && encoder.encode(line).byteLength > wsLimit);
 
   let pendingBytes = 0;
+  // Set from the first attempt until the upload succeeds or is given up, so
+  // also between retries.
   let posting: 'initial' | 'event' | undefined;
+  // No more events are accepted. Uploads that have started still finish.
   let stopped = false;
-  let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  let postTimer: ReturnType<typeof setTimeout> | undefined;
-  let postController: AbortController | undefined;
 
   const hold = (line: string) => {
     const bytes = encoder.encode(line).byteLength;
     if (pendingBytes + bytes > maxPendingBytes) {
-      console.error('Too many events waiting for oversized POST');
+      // Later events can refer to nodes this one adds. End the recording here,
+      // so that everything before the gap still uploads and plays.
+      console.error(
+        'Too many events waiting for oversized POST, ending the recording',
+      );
+      stopped = true; // also drops anything the recorder emits as it stops
+      stop(false);
       return;
     }
     pendingBytes += bytes;
     pending.push(line);
+  };
+
+  // There is no socket after stop(), so what still waits goes out by POST, in
+  // order: small events together, an oversized event on its own.
+  const nextBody = () => {
+    let bytes = 0;
+    let count = 0;
+    while (count < pending.length) {
+      bytes += encoder.encode(pending[count]).byteLength + 1;
+      if (count && bytes > wsLimit) break;
+      count++;
+    }
+    return pending.splice(0, count).join('\n');
   };
 
   const postOversized = async (
@@ -603,16 +615,10 @@ export function start(
     kind: 'initial' | 'event',
     attempt = 0,
   ) => {
-    if (stopped) return;
     posting = kind;
     // eslint-disable-next-line compat/compat -- supported browsers provide abortable fetch.
     const controller = new AbortController();
-    postController = controller;
-    const timeout = setTimeout(
-      () => controller.abort(),
-      fallbackPostStallTimeout,
-    );
-    postTimer = timeout;
+    const timeout = setTimeout(() => controller.abort(), oversizedPostTimeout);
     let retry = true;
     try {
       // Reuse the exact numbered lines. A lost response after a commit still
@@ -621,16 +627,15 @@ export function start(
         postUrl,
         publicApiKey,
         body,
-        false,
+        stopped && encoder.encode(body).byteLength < keepaliveLimit,
         controller.signal,
       );
-      if (stopped) return;
       if (!response.ok) {
         retry =
           response.status >= 500 ||
           response.status === 408 ||
           response.status === 429;
-        throw await describePostFailure(response, controller.signal);
+        throw await describePostFailure(response);
       }
       if (
         response.status === 202 &&
@@ -642,38 +647,34 @@ export function start(
         const result = (await response.json().catch(() => undefined)) as
           | { quarantined_rows?: number }
           | undefined;
-        if (stopped) return;
         if ((result?.quarantined_rows ?? 0) > 0) {
           retry = false;
           throw new Error('Oversized POST contained quarantined rows');
         }
       }
     } catch (error) {
-      if (stopped) return;
       if (retry && attempt < 2) {
-        retryTimer = setTimeout(() => {
-          retryTimer = undefined;
-          if (!stopped) void postOversized(body, kind, attempt + 1);
-        }, fallbackPostDelay * 2 ** attempt);
+        setTimeout(
+          () => void postOversized(body, kind, attempt + 1),
+          fallbackPostDelay * 2 ** attempt,
+        );
         return;
       }
       console.error('Error POSTing oversized event:', error);
       if (kind === 'initial') {
         // Later events cannot be replayed without the initial snapshot.
-        if (activeStop === stopRecording) {
-          stop(false);
-        } else {
-          stopRecording(false);
-        }
+        if (!stopped) stop(false);
+        pending.length = 0;
         return;
       }
     } finally {
       clearTimeout(timeout);
-      if (postTimer === timeout) postTimer = undefined;
-      if (postController === controller) postController = undefined;
     }
     posting = undefined;
-    if (stopped) return;
+    if (stopped) {
+      if (pending.length) void postOversized(nextBody(), 'event');
+      return;
+    }
     if (!ws && !startWhenVisible) connect();
     pendingBytes = 0;
     pending.splice(0).forEach(send);
@@ -781,7 +782,13 @@ export function start(
     const startsImmediately =
       document.readyState === 'interactive' ||
       document.readyState === 'complete';
-    rrwebStopFn = record(recordOptions as recordOptions<eventWithTime>);
+    const stopRecorder = record(recordOptions as recordOptions<eventWithTime>);
+    if (stopped) {
+      // An event emitted while record() was still running ended the recording.
+      stopRecorder?.();
+      return;
+    }
+    rrwebStopFn = stopRecorder;
     if (rrwebStopFn === undefined) {
       return;
     }
@@ -818,21 +825,10 @@ export function start(
       document.removeEventListener(type, handler, false),
     );
     lifecycleListeners.length = 0;
-    const skipFlush = awaitingSnapshot || stopped || posting === 'initial';
     stopped = true;
     startWhenVisible = false;
-    clearTimeout(retryTimer);
-    retryTimer = undefined;
-    clearTimeout(postTimer);
-    postTimer = undefined;
-    postController?.abort();
-    postController = undefined;
-    pending.length = 0;
-    pendingBytes = 0;
-    posting = undefined;
-    if (skipFlush) {
-      ws?.close();
-      ws = undefined;
+    if (awaitingSnapshot) {
+      pending.length = 0;
       return;
     }
     const closeEvent: customEventWithTime = {
@@ -843,7 +839,13 @@ export function start(
         payload: {},
       },
     };
+    // Numbered now: a new recording may have started once an upload finishes.
     const closeStr = JSON.stringify(numbered(closeEvent));
+    if (posting === 'initial') {
+      // Goes out behind the snapshot and the events waiting for it.
+      pending.push(closeStr);
+      return;
+    }
     if (ws && ws.readyState === wsReadyStateOpen && !wsRejected) {
       const socket = ws;
       drain(buffer).forEach((eventStr) => socket.send(eventStr));

@@ -2,4 +2,4 @@
 "@rrweb/browser-client": patch
 ---
 
-Retry transient oversized HTTP POST uploads, clean up in-flight requests on stop or terminal initial failures, and keep packed initial snapshots intact before flushing.
+Retry transient oversized HTTP POST uploads and let them finish after `stop()`, end the recording when too many events wait behind one, and keep packed initial snapshots intact before flushing.

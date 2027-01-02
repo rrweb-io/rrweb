@@ -201,6 +201,20 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
     data: { text },
   });
 
+  /** What a server received, in order: each event's name and number. */
+  const received = (payloads: string[]) =>
+    payloads
+      .flatMap((payload) => payload.split('\n'))
+      .map((line) => {
+        const { type, sequenceId, data } = JSON.parse(line) as {
+          type: number;
+          sequenceId?: number;
+          data: { id?: number; tag?: string };
+        };
+        const name = data.tag ?? data.id ?? (type === 2 ? 'snapshot' : 'meta');
+        return sequenceId === undefined ? name : `${name} #${sequenceId}`;
+      });
+
   it.each([
     [512, 'socket', 'x'],
     [999_999, 'socket', 'x'],
@@ -345,18 +359,29 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
     },
   );
 
-  it('cancels a pending snapshot retry on stop without flushing metadata', async () => {
+  it('keeps retrying the first upload after stop(), then sends what waited', async () => {
+    sessionStorage.clear();
     const post = deferredFetch();
     const { emit, client } = await startClient([meta()]);
     await vi.advanceTimersByTimeAsync(5000);
     expect(mockState.sockets).toHaveLength(0);
     expect(post.bodies()).toHaveLength(0);
     emit(snapshot('x'.repeat(1_000_000)));
+    emit(event(3));
     post.reject(new TypeError('offline'));
     await vi.advanceTimersByTimeAsync(0);
     client.stop(true);
-    await vi.advanceTimersByTimeAsync(60_000);
     expect(post.bodies()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(post.bodies()).toHaveLength(3);
+    expect(post.bodies()[1] === post.bodies()[0]).toBe(true);
+    expect(received(post.bodies().slice(1))).toEqual([
+      'recording-meta',
+      'meta #0',
+      'snapshot #1',
+      '3 #2',
+      'close-permanent #3',
+    ]);
     expect(mockState.sockets).toHaveLength(0);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -364,7 +389,7 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
   it('bounds the queue behind an oversized POST by UTF-8 bytes', async () => {
     const post = deferredFetch();
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { emit, client } = await startClient([
+    const { emit } = await startClient([
       meta(),
       snapshot('x'.repeat(1_000_000)),
     ]);
@@ -376,9 +401,126 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
     post.resolve(new Response(null, { status: 200 }));
     await vi.advanceTimersByTimeAsync(0);
     expect(ids(post.bodies())).toEqual([3, 4]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('ends the recording at the first event that does not fit behind the first upload', async () => {
+    sessionStorage.clear();
+    const post = deferredFetch();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { emit, client } = await startClient([
+      meta(),
+      snapshot('x'.repeat(2_500_000)),
+    ]);
+    // Eleven 0.9 MB events fit in the 10 MB queue. The twelfth does not, and
+    // the small one at the end would.
+    const text = 'x'.repeat(900_000);
+    // A plugin can still emit while the recorder stops.
+    mockState.stopFns[0].mockImplementation(() => emit(event(15)));
+    for (let id = 1; id <= 13; id++) emit({ ...event(id), text });
+    emit(event(14));
+    expect(mockState.stopFns[0]).toHaveBeenCalledTimes(1);
+
+    // The first upload still gets its retry.
+    post.resolve(new Response(null, { status: 503 }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(post.bodies()[1] === post.bodies()[0]).toBe(true);
+    expect(received(post.bodies().slice(1))).toEqual([
+      'recording-meta',
+      'meta #0',
+      'snapshot #1',
+      ...Array.from({ length: 11 }, (_, i) => `${i + 1} #${i + 2}`),
+      // #13 is the event that did not fit.
+      'close-temporary #14',
+    ]);
+    expect(mockState.sockets).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+    client.stop(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    // Two attempts for the first upload, then one request per 0.9 MB event.
+    // The close event travels with the last one.
+    expect(post.bodies()).toHaveLength(13);
+  });
+
+  it('ends the recording at the first event that does not fit behind a later upload', async () => {
+    sessionStorage.clear();
+    const post = deferredFetch();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { emit, socket } = await startClient();
+    socket.reopen();
+    const text = 'x'.repeat(4_000_000);
+    emit({ ...event(2), text });
+    emit({ ...event(3), text });
+    emit(event(4));
+    emit({ ...event(5), text });
+    emit({ ...event(6), text });
+    emit(event(7));
+    expect(mockState.stopFns[0]).toHaveBeenCalledTimes(1);
+
+    post.resolve(new Response(null, { status: 202 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(received(post.bodies())).toEqual(['2 #1', '3 #2', '5 #4']);
+    expect(received(socket.sent)).toEqual([
+      'recording-meta',
+      '1 #0',
+      '4 #3',
+      'close-temporary #6',
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops the recorder when the queue fills up before record() returns', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    mockState.stopFns = [];
+    const post = deferredFetch();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const text = 'x'.repeat(6_000_000);
+    mockState.syncInitial = [
+      meta(),
+      snapshot('x'.repeat(1_000_000)),
+      { ...event(3), text },
+      { ...event(4), text },
+      event(5),
+    ];
+    const client = await import('../src/index');
+    client.start({
+      serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+      publicApiKey: 'public_key_rr_test',
+    });
+    expect(mockState.stopFns[0]).toHaveBeenCalledTimes(1);
+    post.resolve(new Response(null, { status: 202 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ids(post.bodies())).toEqual([3]);
+    expect(post.bodies().at(-1)).toContain('"tag":"close-temporary"');
+  });
+
+  it('lets a slow upload finish', async () => {
+    // 2.5 MB at 60 kB/s.
+    const fetchMock = vi.fn<typeof fetch>(
+      (_, init) =>
+        new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+          setTimeout(
+            () => resolve(new Response(null, { status: 202 })),
+            42_000,
+          );
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { client, emit } = await startClient([
+      meta(),
+      snapshot('x'.repeat(2_500_000)),
+    ]);
+    emit(event(3));
+    await vi.advanceTimersByTimeAsync(42_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
     const [socket] = mockState.sockets;
     socket.reopen();
-    expect(socket.sent).toHaveLength(0);
+    expect(ids(socket.sent)).toEqual([3]);
     client.stop(true);
   });
 
@@ -399,7 +541,9 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
       meta(),
       snapshot('快'.repeat(400_000)),
     ]);
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
     expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(5000);
@@ -408,67 +552,115 @@ describe('@rrweb/browser-client reconnect behaviour', () => {
     client.stop(true);
   });
 
-  it('clears the timeout timer and aborts an in-flight initial oversized POST on stop()', async () => {
-    const fetchMock = vi.fn<typeof fetch>(
-      (_, init) =>
-        new Promise<Response>((_, reject) => {
-          init?.signal?.addEventListener('abort', () =>
-            reject(
-              new DOMException('The operation was aborted.', 'AbortError'),
-            ),
-          );
-        }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('finishes the first upload after stop(), then sends what waited and the close event', async () => {
+    sessionStorage.clear();
+    const post = deferredFetch();
+    const { client, emit } = await startClient([
+      meta(),
+      snapshot('x'.repeat(2_500_000)),
+    ]);
+    emit(event(3));
+    emit({ ...event(4), text: 'x'.repeat(1_000_000) });
+    emit(event(5));
+    await vi.advanceTimersByTimeAsync(500);
+    client.stop(true);
+    emit(event(6));
+    expect(post.bodies()).toHaveLength(1);
+
+    post.resolve(new Response(null, { status: 202 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(received(post.bodies())).toEqual([
+      'recording-meta',
+      'meta #0',
+      'snapshot #1',
+      '3 #2',
+      '4 #3',
+      '5 #4',
+      'close-permanent #5',
+    ]);
+    // The last request is small enough to survive the page unloading.
+    const keepalive = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => init?.keepalive);
+    expect(keepalive).toEqual([false, true, false, true]);
+    expect(mockState.sockets).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('sends the waiting large events when stop() runs between retries', async () => {
+    sessionStorage.clear();
+    const post = deferredFetch();
+    const { client, emit, socket } = await startClient();
+    socket.reopen();
+    const text = 'x'.repeat(1_000_000);
+    for (let id = 2; id <= 4; id++) emit({ ...event(id), text });
+    post.reject(new TypeError('offline'));
+    await vi.advanceTimersByTimeAsync(1000);
+    client.stop(true);
+    expect(post.bodies()).toHaveLength(1);
+    expect(received(socket.sent)).toEqual([
+      'recording-meta',
+      '1 #0',
+      'close-permanent #4',
+    ]);
+
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(received(post.bodies())).toEqual(['2 #1', '2 #1', '3 #2', '4 #3']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('numbers the close event before a new recording starts during the upload', async () => {
+    sessionStorage.clear();
+    const post = deferredFetch();
     const { client } = await startClient([
       meta(),
       snapshot('x'.repeat(1_000_000)),
     ]);
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
-
     client.stop(true);
-    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
-    expect(vi.getTimerCount()).toBe(0);
+    client.start({
+      recordDOM: false,
+      serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+      publicApiKey: 'public_key_rr_test',
+    });
+    mockState.emit!(event(1));
+    mockState.emit!(event(2));
+    const [next] = mockState.sockets;
+    next.reopen();
 
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(error).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(mockState.sockets).toHaveLength(0);
+    post.resolve(new Response(null, { status: 202 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(received([post.bodies()[1]])).toEqual(['close-permanent #2']);
+    const [firstUrl, closeUrl] = post.urls();
+    expect(closeUrl).toBe(firstUrl);
+    expect(received(next.sent)).toEqual(['recording-meta', '1 #0', '2 #1']);
+    client.stop(true);
   });
 
-  it('clears the timeout timer and aborts an in-flight later oversized POST on stop()', async () => {
-    const fetchMock = vi.fn<typeof fetch>(
-      (_, init) =>
-        new Promise<Response>((_, reject) => {
-          init?.signal?.addEventListener('abort', () =>
-            reject(
-              new DOMException('The operation was aborted.', 'AbortError'),
-            ),
-          );
-        }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { client, emit, socket } = await startClient();
-    socket.reopen();
-
-    emit(snapshot('x'.repeat(1_000_000)));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
-
+  it('leaves a new recording running when the first upload of a stopped one fails', async () => {
+    const post = deferredFetch();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { client, emit } = await startClient([
+      meta(),
+      snapshot('x'.repeat(1_000_000)),
+    ]);
+    emit(event(3));
     client.stop(true);
-    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
-    expect(vi.getTimerCount()).toBe(0);
+    client.start({
+      recordDOM: false,
+      serverUrl: 'http://localhost:8787/recordings/{recordingId}/events/ws',
+      publicApiKey: 'public_key_rr_test',
+    });
+    mockState.emit!(event(1));
+    const [next] = mockState.sockets;
+    next.reopen();
 
+    post.resolve(new Response(null, { status: 413 }));
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(error).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(socket.sent.at(-1)).toContain('"tag":"close-permanent"');
+    expect(post.bodies()).toHaveLength(1);
+    expect(mockState.stopFns[1]).not.toHaveBeenCalled();
+    mockState.emit!(event(2));
+    expect(ids(next.sent)).toEqual([1, 2]);
+    client.stop(true);
   });
 
   it.each([
