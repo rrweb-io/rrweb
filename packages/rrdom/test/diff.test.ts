@@ -322,6 +322,24 @@ describe('diff algorithm for rrdom', () => {
       }
     });
 
+    it('mutes a media element before playing it', () => {
+      // browsers can block autoplay with sound
+      const element = document.createElement('video');
+      let mutedWhenPlayed: boolean | undefined;
+      element.play = async () => {
+        mutedWhenPlayed = element.muted;
+      };
+      const rrMedia = new RRDocument().createElement(
+        'video',
+      ) as unknown as RRMediaElement;
+      rrMedia.muted = true;
+      rrMedia.paused = false;
+
+      diff(element, rrMedia, replayer);
+
+      expect(mutedWhenPlayed).toEqual(true);
+    });
+
     it('should diff a node with different node type', () => {
       // When the diff target has a different node type.
       let parentNode: Node = document.createElement('div');
