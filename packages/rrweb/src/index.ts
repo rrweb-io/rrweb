@@ -1,5 +1,4 @@
 import record from './record';
-export { createCssRewriteCache, type CssRewriteCache } from 'rrweb-snapshot';
 import {
   Replayer,
   type playerConfig,

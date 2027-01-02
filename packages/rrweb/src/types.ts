@@ -1,6 +1,5 @@
 import type {
   Mirror,
-  CssRewriteCache,
   MaskInputOptions,
   SlimDOMOptions,
   MaskInputFn,
@@ -200,7 +199,12 @@ export type playerConfig = {
       };
   unpackFn?: UnpackFn;
   useVirtualDom: boolean;
-  cssRewriteCache?: CssRewriteCache | undefined;
+  /**
+   * Maps original CSS to the CSS rewritten for replay. Pass the same `Map` to
+   * several replayers to rewrite identical stylesheets only once. It has no
+   * size limit and the replayer never clears it.
+   */
+  cssRewriteCache?: Map<string, string> | undefined;
   logger: {
     log: (...args: Parameters<typeof console.log>) => void;
     warn: (...args: Parameters<typeof console.warn>) => void;

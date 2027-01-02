@@ -35,8 +35,9 @@ import documentReplacementEvents from './events/document-replacement';
 import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
 import removeNodeEvents from './events/remove-node';
+import sharedStylesheetEvents from './events/shared-stylesheets';
 import autocompleteMutationEvents from './events/autocomplete-mutation';
-import { NodeType, ReplayerEvents } from '@rrweb/types';
+import { ReplayerEvents } from '@rrweb/types';
 
 interface ISuite {
   code: string;
@@ -554,56 +555,81 @@ describe('replayer', function () {
     expect(result).toEqual(true);
   });
 
-  it('reuses CSS rewrites across replayers, including after a local reset', async () => {
-    const result = await page.evaluate(`(() => {
-      const { createCssRewriteCache, EventType, Replayer } = rrweb;
-      const element = (id, tagName, attributes = {}, childNodes = []) => ({
-        id, type: ${NodeType.Element}, tagName, attributes, childNodes,
+  describe('cssRewriteCache', () => {
+    beforeEach(async () => {
+      await page.evaluate(`
+        events = ${JSON.stringify(sharedStylesheetEvents)};
+        // the recording has one stylesheet that warns each time it is parsed
+        var parses = 0;
+        console.warn = (message) => {
+          if (message === 'Failed to adapt css for replay') parses++;
+        };
+        var hoverCss = (replayer) => replayer.getMirror().getNode(4).textContent;
+      `);
+    });
+
+    it('is shared by the replayers it is passed to', async () => {
+      const result = await page.evaluate(`
+        const shared = new Map();
+        const render = (replayer) => {
+          replayer.pause(500);
+          return { css: hoverCss(replayer), parses };
+        };
+        const results = [
+          render(new rrweb.Replayer(events, { cssRewriteCache: shared })),
+          render(new rrweb.Replayer(events, { cssRewriteCache: shared })),
+          render(new rrweb.Replayer(events)),
+        ];
+        results;
+      `);
+      const css = 'a:hover,\na.\\:hover { color: red; }';
+      expect(result).toEqual([
+        { css, parses: 1 },
+        { css, parses: 1 },
+        { css, parses: 2 },
+      ]);
+    });
+
+    it.each([
+      { name: 'its own cache', config: '{}', parses: 2 },
+      {
+        name: 'a shared cache',
+        config: '{ cssRewriteCache: new Map() }',
+        parses: 1,
+      },
+    ])(
+      'parses CSS $parses time(s) across resetCache() with $name',
+      async ({ config, parses }) => {
+        const result = await page.evaluate(`
+          const replayer = new rrweb.Replayer(events, ${config});
+          replayer.pause(500);
+          replayer.pause(1500);
+          const parsesBeforeReset = parses;
+          replayer.resetCache();
+          replayer.pause(500);
+          ({ parsesBeforeReset, parses });
+        `);
+        expect(result).toEqual({ parsesBeforeReset: 1, parses });
+      },
+    );
+
+    it('can be replaced and removed with setConfig', async () => {
+      const result = await page.evaluate(`
+        const shared = new Map();
+        const replayer = new rrweb.Replayer(events);
+        replayer.pause(500);
+        replayer.setConfig({ cssRewriteCache: shared });
+        replayer.pause(1500);
+        const withShared = { parses, entries: shared.size };
+        shared.clear();
+        replayer.setConfig({ cssRewriteCache: undefined });
+        replayer.pause(500);
+        ({ withShared, withoutShared: { parses, entries: shared.size } });
+      `);
+      expect(result).toEqual({
+        withShared: { parses: 2, entries: 2 },
+        withoutShared: { parses: 3, entries: 0 },
       });
-      const recording = [{
-        type: EventType.Meta, timestamp: 1, data: { href: '', width: 800, height: 600 },
-      }, {
-        type: EventType.FullSnapshot, timestamp: 2, data: {
-          node: { id: 1, type: ${NodeType.Document}, childNodes: [
-            element(2, 'html', {}, [
-              element(3, 'head', {}, [
-                element(4, 'style', { id: 'sample', _cssText: 'a:hover { color: red; }' }),
-                element(5, 'style', { _cssText: 'a {' }),
-              ]),
-              element(6, 'body'),
-            ]),
-          ] },
-          initialOffset: { left: 0, top: 0 },
-        },
-      }];
-      const cssRewriteCache = createCssRewriteCache({ maxBytes: 1024 });
-      let parseWarnings = 0;
-      console.warn = (message) => {
-        if (message === 'Failed to adapt css for replay') parseWarnings++;
-      };
-      const first = new Replayer(structuredClone(recording), { cssRewriteCache });
-      const second = new Replayer(structuredClone(recording));
-      second.setConfig({ cssRewriteCache });
-      const third = new Replayer(structuredClone(recording), { cssRewriteCache });
-      third.resetCache();
-      const fourth = new Replayer(structuredClone(recording), { cssRewriteCache });
-      fourth.config.cssRewriteCache = undefined;
-
-      const render = (replayer) => {
-        replayer.pause(2);
-        const css = replayer.iframe.contentDocument.getElementById('sample').textContent;
-        replayer.destroy();
-        return css;
-      };
-      const styles = [render(first), render(second), render(third)];
-      const sharedParseWarnings = parseWarnings;
-      return { styles: [...styles, render(fourth)], sharedParseWarnings, parseWarnings };
-    })()`);
-
-    expect(result).toEqual({
-      styles: Array(4).fill('a:hover,\na.\\:hover { color: red; }'),
-      sharedParseWarnings: 1,
-      parseWarnings: 2,
     });
   });
 

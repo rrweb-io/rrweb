@@ -1,5 +1,4 @@
 import type { serializedNodeWithId } from '@rrweb/types';
-import type { CssRewriteCache } from './css-rewrite-cache';
 
 export type tagMap = {
   [key: string]: string;
@@ -74,5 +73,4 @@ export type KeepIframeSrcFn = (src: string) => boolean;
 
 export type BuildCache = {
   stylesWithHoverClass: Map<string, string>;
-  cssRewriteCache?: CssRewriteCache | undefined;
 };

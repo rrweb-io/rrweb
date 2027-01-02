@@ -362,24 +362,20 @@ The replayer accepts options as its constructor's second parameter, and it has t
 | logConfig               | -             | configuration of console output playback, refer to the [console recipe](./docs/recipes/console.md)                                                                                                                             |
 | plugins                 | []            | load plugins to provide extended replay functions. [What are plugins?](./docs/recipes/plugin-api.md)                                                                                                                           |
 | useVirtualDom           | true          | whether to use Virtual Dom optimization in the process of skipping to a new point of time                                                                                                                                      |
-| cssRewriteCache         | -             | optional cache for CSS rewrites shared by replayers                                                                                                                                                                            |
+| cssRewriteCache         | -             | a `Map` of rewritten CSS to share between replayers, see [below](#share-rewritten-css-between-replayers)                                                                                                                       |
 | logger                  | console       | The logger object used by the replayer to print warnings or errors                                                                                                                                                             |
 
-If your application creates several replayers that use the same stylesheets, pass
-the same cache to each player. The cache evicts the least recently used entries
-to stay within the supplied budget. Its estimate charges two bytes per UTF-16 code unit
-in both the source and rewritten CSS, with a 64-byte minimum per entry.
+#### Share rewritten CSS between replayers
+
+The replayer rewrites recorded CSS so that, for example, `:hover` styles can be replayed. Each replayer caches its own rewrites. If your application creates several replayers for recordings with the same stylesheets, pass them the same `Map` so that each stylesheet is only rewritten once:
 
 ```js
-import { createCssRewriteCache, Replayer } from '@rrweb/replay';
-
-const cssRewriteCache = createCssRewriteCache({ maxBytes: 16 * 1024 * 1024 });
+const cssRewriteCache = new Map();
 new Replayer(firstRecording, { cssRewriteCache });
 new Replayer(secondRecording, { cssRewriteCache });
 ```
 
-Keep the cache within the set of recordings that should share it. Call
-`cssRewriteCache.clear()` to release its entries.
+The `Map` holds the original and rewritten text of every stylesheet and has no size limit. The replayer never clears it, not even in `replayer.resetCache()`, so call `cssRewriteCache.clear()` or drop the `Map` when you no longer need it.
 
 #### Use rrweb-player
 

@@ -3,7 +3,6 @@ import {
   adaptCssForReplay,
   buildNodeWithSN,
   type BuildCache,
-  createCache,
   createSandboxedIframe,
   Mirror,
   createMirror,
@@ -455,6 +454,9 @@ export class Replayer {
         key as keyof playerConfig
       ] = config[key as keyof playerConfig];
     });
+    if ('cssRewriteCache' in config) {
+      this.resetCache();
+    }
     if (!this.config.skipInactive) {
       this.backToNormal();
     }
@@ -737,17 +739,17 @@ export class Replayer {
   }
 
   /**
-   * Resets the replayer's local cache. Use clear() on a shared CSS cache to
-   * clear its entries for every replayer sharing it.
+   * Empties the replayer's cache and reclaims memory.
+   * The replayer will use this cache to speed up the playback.
+   * A `cssRewriteCache` supplied by the caller is kept as is, since other
+   * replayers may be using it.
    */
   public resetCache() {
     this.cache = this.createBuildCache();
   }
 
   private createBuildCache(): BuildCache {
-    return Object.defineProperty(createCache(), 'cssRewriteCache', {
-      get: () => this.config.cssRewriteCache,
-    });
+    return { stylesWithHoverClass: this.config.cssRewriteCache ?? new Map() };
   }
 
   private setupDom() {
