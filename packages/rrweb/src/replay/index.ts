@@ -749,7 +749,10 @@ export class Replayer {
   }
 
   private createBuildCache(): BuildCache {
-    return { stylesWithHoverClass: this.config.cssRewriteCache ?? new Map() };
+    return {
+      stylesWithHoverClass:
+        this.config.cssRewriteCache ?? new Map<string, string>(),
+    };
   }
 
   private setupDom() {
