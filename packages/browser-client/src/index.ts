@@ -65,13 +65,20 @@ let defaultClientConfig: clientConfig = {
 };
 const sessionStorageName = 'rrweb-browser-client-recording-id';
 const sequenceStoragePrefix = 'rrweb-browser-client-sequence-id:';
-const wsLimit = 10e5; // this is approximate and depends on the browser, also on how unicode is encoded (we are comparing against the length of a javascript string)
+const wsLimit = 1_000_000; // UTF-8 bytes per WebSocket message
+// Bound the tail held behind one oversized request, independent of its size.
+const maxPendingBytes = 10 * wsLimit;
 const wsReadyStateOpen = 1; // WebSocket.OPEN
 const fallbackPostDelay = 5 * 1000;
 const fallbackPostMaxDelay = 60 * 1000;
 // How long a fallback POST may run before the next tick is scheduled anyway.
 // The slow request is left running; later events go out in a new POST.
 const fallbackPostStallTimeout = 30 * 1000;
+// A large upload may be slow but working: 2.5 MB at 60 kB/s takes over 40 s.
+// Past this limit it is cancelled before its retry, so uploads never overlap.
+const oversizedPostTimeout = 5 * 60 * 1000;
+// Browsers cap the bodies of in-flight keepalive requests at 64 KiB in total.
+const keepaliveLimit = 65000;
 
 let activeStop: ((resetRecordingId: boolean) => void) | undefined;
 
@@ -266,76 +273,79 @@ async function describePostFailure(response: Response): Promise<Error> {
   return new Error(`Bad response from POST: ${info}`);
 }
 
+function postBatch(
+  postUrl: string,
+  publicApiKey: string,
+  body: string,
+  keepalive: boolean,
+  signal?: AbortSignal,
+) {
+  // eslint-disable-next-line compat/compat -- fetch is the runtime transport for POST fallback in supported browsers.
+  return fetch(postUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-ndjson',
+      Authorization: `Bearer ${publicApiKey}`,
+    },
+    body,
+    keepalive,
+    signal,
+  });
+}
+
 async function postData(
   postUrl: string,
   publicApiKey: string,
-  buffer: ArrayQueue<string> | string,
+  buffer: ArrayQueue<string>,
   unloading = false,
 ) {
-  const keepaliveLimit = 65000;
   // eslint-disable-next-line compat/compat -- browser-client targets modern browsers with UTF-8 encoding support.
   const encoder = new TextEncoder();
   let done = false;
   do {
     const toSend: string[] = [];
-    let body;
     let bodySize = 0;
-    if (buffer instanceof ArrayQueue) {
-      done = true;
-      for (
-        let eventStr = buffer.read();
-        eventStr !== undefined;
-        eventStr = buffer.read()
+    done = true;
+    for (
+      let eventStr = buffer.read();
+      eventStr !== undefined;
+      eventStr = buffer.read()
+    ) {
+      const eventSize = encoder.encode(eventStr).byteLength;
+      const separatorSize = toSend.length ? 1 : 0;
+      if (
+        toSend.length &&
+        bodySize + separatorSize + eventSize >= keepaliveLimit
       ) {
-        const eventSize = encoder.encode(eventStr).byteLength;
-        const separatorSize = toSend.length ? 1 : 0;
-        if (
-          toSend.length &&
-          bodySize + separatorSize + eventSize >= keepaliveLimit
-        ) {
-          requeue(buffer, [eventStr]);
-          done = false;
-          break;
-        }
-        toSend.push(eventStr);
-        bodySize += separatorSize + eventSize;
-        // A single oversized event cannot be split; send it without keepalive.
-        if (bodySize >= keepaliveLimit) {
-          done = false;
-          break;
-        }
-      }
-      if (toSend.length === 0) {
+        requeue(buffer, [eventStr]);
+        done = false;
         break;
       }
-      body = toSend.join('\n');
-    } else {
-      body = buffer;
-      bodySize = encoder.encode(body).byteLength;
-      done = true;
+      toSend.push(eventStr);
+      bodySize += separatorSize + eventSize;
+      // A single oversized event cannot be split; send it without keepalive.
+      if (bodySize >= keepaliveLimit) {
+        done = false;
+        break;
+      }
+    }
+    if (toSend.length === 0) {
+      break;
     }
     let response: Response;
     try {
-      // eslint-disable-next-line compat/compat -- fetch is the runtime transport for POST fallback in supported browsers.
-      response = await fetch(postUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-ndjson',
-          Authorization: `Bearer ${publicApiKey}`,
-        },
-        body,
-        keepalive: unloading && bodySize < keepaliveLimit,
-      });
+      response = await postBatch(
+        postUrl,
+        publicApiKey,
+        toSend.join('\n'),
+        unloading && bodySize < keepaliveLimit,
+      );
     } catch (error) {
-      if (buffer instanceof ArrayQueue) {
-        requeue(buffer, toSend);
-      }
+      requeue(buffer, toSend);
       throw error;
     }
     if (!response.ok) {
-      if (buffer instanceof ArrayQueue) {
-        requeue(buffer, toSend);
-      }
+      requeue(buffer, toSend);
       throw await describePostFailure(response);
     }
   } while (!done);
@@ -404,6 +414,7 @@ export function start(
   if (sURL.pathname.endsWith('/ws')) {
     sURL.pathname = sURL.pathname.slice(0, -3);
   }
+  sURL.protocol = sURL.protocol.replace(/^ws/, 'http');
   const postUrl = sURL.href;
 
   if (activeStop) {
@@ -418,7 +429,6 @@ export function start(
 
   let ws: Websocket | undefined;
   let wsRejected = false;
-  let recorderEmitted = false;
   const buffer = new ArrayQueue<string>();
   let cancelFallbackPosting: () => void = () => undefined;
 
@@ -551,17 +561,156 @@ export function start(
       payload: initialPayload,
     },
   };
-  // metadata event should be the first seen server side
-  buffer.add(JSON.stringify(numbered(metaEvent)));
+  // websocket-ts drains its buffer on open. Keep the initial events separate
+  // until we know whether the first snapshot has to travel with them by POST.
+  const pending = [JSON.stringify(numbered(metaEvent))];
+  let awaitingSnapshot = true;
+
+  // eslint-disable-next-line compat/compat -- browser-client targets modern browsers with UTF-8 encoding support.
+  const encoder = new TextEncoder();
+  // A UTF-16 code unit takes at most three UTF-8 bytes. Avoid encoding
+  // high-frequency small events just to decide which transport to use.
+  const oversized = (line: string) =>
+    line.length > wsLimit ||
+    (line.length * 3 > wsLimit && encoder.encode(line).byteLength > wsLimit);
+
+  let pendingBytes = 0;
+  // Set from the first attempt until the upload succeeds or is given up, so
+  // also between retries.
+  let posting: 'initial' | 'event' | undefined;
+  // No more events are accepted. Uploads that have started still finish.
+  let stopped = false;
+
+  const hold = (line: string) => {
+    const bytes = encoder.encode(line).byteLength;
+    if (pendingBytes + bytes > maxPendingBytes) {
+      // Later events can refer to nodes this one adds. End the recording here,
+      // so that everything before the gap still uploads and plays.
+      console.error(
+        'Too many events waiting for oversized POST, ending the recording',
+      );
+      stopped = true; // also drops anything the recorder emits as it stops
+      stop(false);
+      return;
+    }
+    pendingBytes += bytes;
+    pending.push(line);
+  };
+
+  // There is no socket after stop(), so what still waits goes out by POST, in
+  // order: small events together, an oversized event on its own.
+  const nextBody = () => {
+    let bytes = 0;
+    let count = 0;
+    while (count < pending.length) {
+      bytes += encoder.encode(pending[count]).byteLength + 1;
+      if (count && bytes > wsLimit) break;
+      count++;
+    }
+    return pending.splice(0, count).join('\n');
+  };
+
+  const postOversized = async (
+    body: string,
+    kind: 'initial' | 'event',
+    attempt = 0,
+  ) => {
+    posting = kind;
+    // eslint-disable-next-line compat/compat -- supported browsers provide abortable fetch.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), oversizedPostTimeout);
+    let retry = true;
+    try {
+      // Reuse the exact numbered lines. A lost response after a commit still
+      // requires receiver-side deduplication within the recording.
+      const response = await postBatch(
+        postUrl,
+        publicApiKey,
+        body,
+        stopped && encoder.encode(body).byteLength < keepaliveLimit,
+        controller.signal,
+      );
+      if (!response.ok) {
+        retry =
+          response.status >= 500 ||
+          response.status === 408 ||
+          response.status === 429;
+        throw await describePostFailure(response);
+      }
+      if (
+        response.status === 202 &&
+        response.headers
+          .get('content-type')
+          ?.toLowerCase()
+          .includes('application/json')
+      ) {
+        const result = (await response.json().catch(() => undefined)) as
+          | { quarantined_rows?: number }
+          | undefined;
+        if ((result?.quarantined_rows ?? 0) > 0) {
+          retry = false;
+          throw new Error('Oversized POST contained quarantined rows');
+        }
+      }
+    } catch (error) {
+      if (retry && attempt < 2) {
+        setTimeout(
+          () => void postOversized(body, kind, attempt + 1),
+          fallbackPostDelay * 2 ** attempt,
+        );
+        return;
+      }
+      console.error('Error POSTing oversized event:', error);
+      if (kind === 'initial') {
+        // Later events cannot be replayed without the initial snapshot.
+        if (!stopped) stop(false);
+        pending.length = 0;
+        return;
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+    posting = undefined;
+    if (stopped) {
+      if (pending.length) void postOversized(nextBody(), 'event');
+      return;
+    }
+    if (!ws && !startWhenVisible) connect();
+    pendingBytes = 0;
+    pending.splice(0).forEach(send);
+  };
+
+  function send(line: string) {
+    // After startup, only other oversized events have to wait for the POST.
+    if (posting === 'initial') {
+      hold(line);
+    } else if (oversized(line)) {
+      if (posting) hold(line);
+      else void postOversized(line, 'event');
+    } else if (ws && !wsRejected) {
+      ws.send(line);
+    } else {
+      buffer.add(line);
+    }
+  }
+
+  const flushInitial = () => {
+    awaitingSnapshot = false;
+    pendingBytes = 0;
+    const initial = pending.splice(0);
+    if (initial.some(oversized)) {
+      void postOversized(initial.join('\n'), 'initial');
+    } else {
+      buffer.add(initial[0]);
+      connect();
+      initial.slice(1).forEach((line) => ws?.send(line));
+    }
+  };
 
   const emitEvent = (event: eventWithTime) => {
-    recorderEmitted = true;
+    if (stopped) return;
     // before the caller's emit, so it sees the number that is uploaded
     numbered(event);
-    if (!ws) {
-      // don't make a connection until rrweb starts (looks at document.readyState and waits for DOMContentLoaded or load)
-      connect();
-    }
     if (configEmit !== undefined) {
       if (typeof configEmit === 'function') {
         configEmit(event);
@@ -586,25 +735,40 @@ export function start(
       metaData.referrer = document.referrer; // could potentially contain PII
     }
 
+    if (stopped) return;
     const eventStr = JSON.stringify(event);
     // TODO: add browser native compression
-    if (eventStr.length > wsLimit) {
-      // Assuming wsLimit is a defined constant, and eventStr.length is intended.
-      void postData(postUrl, publicApiKey, eventStr).catch((error) => {
-        console.error('Error POSTing oversized event:', error);
-      });
-    } else if (ws && !wsRejected) {
-      ws.send(eventStr);
+    if (awaitingSnapshot) {
+      if (
+        recordOptions.recordDOM === false ||
+        event.type === EventType.FullSnapshot
+      ) {
+        pending.push(eventStr);
+        flushInitial();
+      } else if (recordOptions.packFn) {
+        // Packed startup events are opaque strings; keep the initial snapshot
+        // out of the tail cap just like an unpacked FullSnapshot.
+        pending.push(eventStr);
+      } else {
+        hold(eventStr);
+      }
     } else {
-      buffer.add(eventStr);
+      if (!ws && posting !== 'initial') connect();
+      send(eventStr);
     }
   };
 
   recordOptions.emit = emitEvent;
 
   const markRecorderReady = () => {
+    if (stopped) return;
     recorderReady = true;
     cancelRecordingStartListener = undefined;
+    // With packFn, the initial events are opaque strings. The recorder takes
+    // its first snapshot synchronously before signalling readiness.
+    if (awaitingSnapshot && recordOptions.packFn && pending.length > 1) {
+      flushInitial();
+    }
     // Preserve call-time timestamps and use the same callback and transport as
     // recorder events. Remove each event before emitting to avoid redelivery.
     while (recorderReady && pendingEvents.length) {
@@ -618,7 +782,13 @@ export function start(
     const startsImmediately =
       document.readyState === 'interactive' ||
       document.readyState === 'complete';
-    rrwebStopFn = record(recordOptions as recordOptions<eventWithTime>);
+    const stopRecorder = record(recordOptions as recordOptions<eventWithTime>);
+    if (stopped) {
+      // An event emitted while record() was still running ended the recording.
+      stopRecorder?.();
+      return;
+    }
+    rrwebStopFn = stopRecorder;
     if (rrwebStopFn === undefined) {
       return;
     }
@@ -649,14 +819,16 @@ export function start(
 
   const lifecycleListeners: [string, EventListener][] = [];
 
-  activeStop = (resetRecordingId: boolean) => {
+  const stopRecording = (resetRecordingId: boolean) => {
     cancelFallbackPosting();
     lifecycleListeners.forEach(([type, handler]) =>
       document.removeEventListener(type, handler, false),
     );
-    if (!recorderEmitted) {
-      ws?.close();
-      ws = undefined;
+    lifecycleListeners.length = 0;
+    stopped = true;
+    startWhenVisible = false;
+    if (awaitingSnapshot) {
+      pending.length = 0;
       return;
     }
     const closeEvent: customEventWithTime = {
@@ -667,7 +839,13 @@ export function start(
         payload: {},
       },
     };
+    // Numbered now: a new recording may have started once an upload finishes.
     const closeStr = JSON.stringify(numbered(closeEvent));
+    if (posting === 'initial') {
+      // Goes out behind the snapshot and the events waiting for it.
+      pending.push(closeStr);
+      return;
+    }
     if (ws && ws.readyState === wsReadyStateOpen && !wsRejected) {
       const socket = ws;
       drain(buffer).forEach((eventStr) => socket.send(eventStr));
@@ -683,10 +861,12 @@ export function start(
       });
     }
   };
+  activeStop = stopRecording;
 
   let startWhenVisible = false;
 
   const onVisibilityChange = () => {
+    if (stopped) return;
     if (!document.hidden && startWhenVisible) {
       startRrwebRecording();
       startWhenVisible = false;
@@ -723,6 +903,7 @@ export function start(
   };
 
   const onFreeze = () => {
+    if (stopped) return;
     // https://developer.chrome.com/docs/web-platform/page-lifecycle-api
     // "In particular, it's important that you ... close any open Web Socket connections
     if (ws) {
@@ -734,6 +915,7 @@ export function start(
     if (rrwebStopFn !== undefined) {
       resetRecordingState();
       rrwebStopFn();
+      rrwebStopFn = undefined;
       startWhenVisible = true;
     }
   };
@@ -743,6 +925,7 @@ export function start(
   } else {
     startWhenVisible = true;
   }
+  if (stopped) return;
   if (typeof document.hidden !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibilityChange, false);
     lifecycleListeners.push(['visibilitychange', onVisibilityChange]);
