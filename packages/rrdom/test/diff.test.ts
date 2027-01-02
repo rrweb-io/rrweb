@@ -517,6 +517,63 @@ describe('diff algorithm for rrdom', () => {
   });
 
   describe('diff children', () => {
+    it('only moves the head children that are recorded as inserted', () => {
+      const head = (...ids: number[]): ElementType => ({
+        tagName: 'head',
+        id: 1,
+        children: ids.map((id) => ({ tagName: 'style', id })),
+      });
+      const actual = createTree(head(2, 3, 4, 5, 6), undefined, mirror) as Node;
+      const expected = createTree(
+        head(4, 5, 3, 6, 7),
+        new RRDocument(),
+      ) as IRRNode;
+      const [, second, third, fourth, fifth] = Array.from(actual.childNodes);
+      const inserted: number[] = [];
+      const insertBefore = actual.insertBefore.bind(actual);
+      vi.spyOn(actual, 'insertBefore').mockImplementation((node, next) => {
+        inserted.push(mirror.getId(node));
+        return insertBefore(node, next);
+      });
+
+      diff(actual, expected, {
+        ...replayer,
+        insertedNodes: new WeakSet([
+          expected.childNodes[2],
+          expected.childNodes[4],
+        ]),
+      });
+
+      expect(Array.from(actual.childNodes)).toEqual([
+        third,
+        fourth,
+        second,
+        fifth,
+        mirror.getNode(7),
+      ]);
+      expect(inserted.sort()).toEqual([3, 7]);
+      expect(mirror.getNode(2)).toBeNull();
+    });
+
+    it('keeps head children in order when the mirror lost track of one', () => {
+      const head = (...ids: number[]): ElementType => ({
+        tagName: 'head',
+        id: 1,
+        children: ids.map((id) => ({ tagName: 'style', id })),
+      });
+      const actual = createTree(head(2, 3), undefined, mirror) as Node;
+      const expected = createTree(head(4, 3), new RRDocument()) as IRRNode;
+      mirror.removeNodeFromMap(actual.lastChild!);
+
+      diff(actual, expected, {
+        ...replayer,
+        insertedNodes: new WeakSet([expected.childNodes[0]]),
+      });
+      expect(
+        Array.from(actual.childNodes, (node) => mirror.getId(node)),
+      ).toEqual([4, 3]);
+    });
+
     it('append elements', () => {
       const node = createTree(
         {

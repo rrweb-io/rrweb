@@ -89,6 +89,8 @@ export type ReplayerHandler = {
   ) => void;
   // Similar to the `afterAppend` callback in the `rrweb-snapshot` package. It's a postorder traversal of the newly appended nodes.
   afterAppend?(node: Node, id: number): void;
+  // Virtual nodes that were inserted after the virtual tree was built from the DOM. Lets the diff tell a child that was moved or put back from one that stayed in place.
+  insertedNodes?: WeakSet<IRRNode>;
 };
 
 // A set contains newly appended nodes. It's used to make sure the afterAppend callback can iterate newly appended nodes in the same traversal order as that in the `rrweb-snapshot` package.
@@ -370,6 +372,47 @@ function diffProps(
   newTree.scrollTop && (oldTree.scrollTop = newTree.scrollTop);
 }
 
+/**
+ * Blank out the head children that were removed or re-inserted, so that the keyed diff only sees children that kept their relative order and never moves them.
+ * Moving a stylesheet, even within the same head, rebuilds it and discards the rules added with `insertRule`. So styles that stayed in place must not move, and styles that were re-inserted must.
+ * @returns the children which have no counterpart in the new tree. The caller has to remove them.
+ */
+function releaseChangedChildren(
+  oldTree: Node,
+  oldChildren: (Node | undefined)[],
+  newChildren: IRRNode[],
+  insertedNodes: WeakSet<IRRNode>,
+  domMirror: NodeMirror,
+  rrnodeMirror: Mirror,
+): Node[] {
+  const newChildrenById = new Map(
+    newChildren.map((child) => [rrnodeMirror.getId(child), child]),
+  );
+  // Released children are found again by id, so leave flawed Mirror data to the keyed diff alone.
+  if (
+    newChildrenById.size !== newChildren.length ||
+    oldChildren.some((node) => {
+      const id = domMirror.getId(node);
+      return id < 0 || domMirror.getNode(id) !== node;
+    })
+  )
+    return [];
+
+  const removed: Node[] = [];
+  oldChildren.forEach((node, index) => {
+    if (!node) return;
+    const newChild = newChildrenById.get(domMirror.getId(node));
+    if (!newChild) removed.push(node);
+    else if (!sameNodeType(node, newChild)) {
+      // e.g. a link replaced by a style once its css was inlined. Remove it now, as removing it after the replacement is created would drop the replacement from the Mirror.
+      oldTree.removeChild(node);
+      domMirror.removeNodeFromMap(node);
+    } else if (!insertedNodes.has(newChild)) return;
+    oldChildren[index] = undefined;
+  });
+  return removed;
+}
+
 function diffChildren(
   oldTree: Node,
   newTree: IRRNode,
@@ -379,6 +422,17 @@ function diffChildren(
   const oldChildren: (Node | undefined)[] = Array.from(oldTree.childNodes);
   const newChildren = newTree.childNodes;
   if (oldChildren.length === 0 && newChildren.length === 0) return;
+  const removedChildren =
+    oldTree.nodeName === 'HEAD' && replayer.insertedNodes
+      ? releaseChangedChildren(
+          oldTree,
+          oldChildren,
+          newChildren,
+          replayer.insertedNodes,
+          replayer.mirror,
+          rrnodeMirror,
+        )
+      : [];
   let oldStartIndex = 0,
     oldEndIndex = oldChildren.length - 1,
     newStartIndex = 0,
@@ -511,13 +565,16 @@ function diffChildren(
   } else if (newStartIndex > newEndIndex) {
     for (; oldStartIndex <= oldEndIndex; oldStartIndex++) {
       const node = oldChildren[oldStartIndex];
-      if (!node || node.parentNode !== oldTree) continue;
-      try {
-        oldTree.removeChild(node);
-        replayer.mirror.removeNodeFromMap(node);
-      } catch (e) {
-        console.warn(e);
-      }
+      if (node) removedChildren.push(node);
+    }
+  }
+  for (const node of removedChildren) {
+    if (node.parentNode !== oldTree) continue;
+    try {
+      oldTree.removeChild(node);
+      replayer.mirror.removeNodeFromMap(node);
+    } catch (e) {
+      console.warn(e);
     }
   }
 
