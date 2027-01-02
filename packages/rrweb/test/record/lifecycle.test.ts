@@ -23,6 +23,11 @@ function createShadowHost(text = 'shadow content'): HTMLElement {
   return host;
 }
 
+// jsdom has no adopted stylesheets.
+function adoptStyleSheet(host: HTMLElement) {
+  Object.assign(host.shadowRoot!, { adoptedStyleSheets: [{ cssRules: [] }] });
+}
+
 describe('recorder lifecycle', () => {
   let events: eventWithTime[] = [];
   let stop: listenerHandler | undefined;
@@ -44,6 +49,7 @@ describe('recorder lifecycle', () => {
     stop = undefined;
     document.body.innerHTML = '';
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   describe('when recording stops', () => {
@@ -79,6 +85,66 @@ describe('recorder lifecycle', () => {
   });
 
   describe('full snapshots', () => {
+    it('are taken when an event comes before the first one', () => {
+      const host = createShadowHost();
+      adoptStyleSheet(host);
+      document.body.appendChild(host);
+      // Some pages run timers right away.
+      vi.stubGlobal('setTimeout', (callback: () => void) => callback());
+      start({ checkoutEveryNms: 1000 });
+
+      expect(events.map((e) => e.type)).toEqual([
+        EventType.Meta,
+        EventType.IncrementalSnapshot,
+        EventType.FullSnapshot,
+      ]);
+    });
+
+    it('do not start another one while being taken', () => {
+      const host = createShadowHost();
+      adoptStyleSheet(host);
+      document.body.appendChild(host);
+      // Some pages run timers right away.
+      vi.stubGlobal('setTimeout', (callback: () => void) => callback());
+      start({ checkoutEveryNth: 1 });
+      events.length = 0;
+
+      document.body.click();
+
+      expect(events.map((e) => e.type)).toEqual([
+        EventType.IncrementalSnapshot,
+        EventType.Meta,
+        EventType.IncrementalSnapshot,
+        EventType.FullSnapshot,
+      ]);
+    });
+
+    it('are not taken by a checkout before the page has loaded', async () => {
+      const readyState = vi
+        .spyOn(document, 'readyState', 'get')
+        .mockReturnValue('loading');
+      start({ checkoutEveryNth: 2, checkoutEveryNms: 15000 });
+      for (let i = 0; i < 3; i++) {
+        const host = document.createElement('x-card');
+        document.body.appendChild(host);
+        host.attachShadow({ mode: 'open' });
+        adoptStyleSheet(host);
+      }
+      await flush();
+
+      expect(events.map((e) => e.type)).toEqual([
+        EventType.IncrementalSnapshot,
+        EventType.IncrementalSnapshot,
+        EventType.IncrementalSnapshot,
+      ]);
+
+      readyState.mockReturnValue('complete');
+      window.dispatchEvent(new Event('load'));
+      expect(
+        events.filter((e) => e.type === EventType.FullSnapshot),
+      ).toHaveLength(1);
+    });
+
     it('do not accumulate mutation buffers of shadow roots', () => {
       document.body.appendChild(createShadowHost());
       document.body.appendChild(createShadowHost());

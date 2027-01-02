@@ -165,7 +165,7 @@ function record<T = eventWithTime>(
 
   polyfill();
 
-  let lastFullSnapshotEvent: eventWithTime;
+  let lastFullSnapshotTime = Infinity;
   let incrementalSnapshotCount = 0;
 
   const eventProcessor = (e: eventWithTime): T => {
@@ -218,7 +218,7 @@ function record<T = eventWithTime>(
     }
 
     if (e.type === EventType.FullSnapshot) {
-      lastFullSnapshotEvent = e;
+      lastFullSnapshotTime = e.timestamp;
       incrementalSnapshotCount = 0;
     } else if (e.type === EventType.IncrementalSnapshot) {
       // attach iframe should be considered as full snapshot
@@ -229,12 +229,15 @@ function record<T = eventWithTime>(
         return;
       }
 
+      // No checkout is due before the first full snapshot.
+      if (lastFullSnapshotTime === Infinity) return;
+
       incrementalSnapshotCount++;
       const exceedCount =
         checkoutEveryNth && incrementalSnapshotCount >= checkoutEveryNth;
       const exceedTime =
         checkoutEveryNms &&
-        e.timestamp - lastFullSnapshotEvent.timestamp > checkoutEveryNms;
+        e.timestamp - lastFullSnapshotTime > checkoutEveryNms;
       if (exceedCount || exceedTime) {
         takeFullSnapshot(true);
       }
@@ -341,7 +344,19 @@ function record<T = eventWithTime>(
     mirror,
   });
 
+  let takingFullSnapshot = false;
   takeFullSnapshot = (isCheckout = false) => {
+    // Events emitted while taking a snapshot must not start another one.
+    if (takingFullSnapshot) return;
+    takingFullSnapshot = true;
+    try {
+      captureSnapshot(isCheckout);
+    } finally {
+      takingFullSnapshot = false;
+    }
+  };
+
+  const captureSnapshot = (isCheckout: boolean) => {
     if (!recordDOM) {
       return;
     }
