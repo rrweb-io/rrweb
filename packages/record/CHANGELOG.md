@@ -1,5 +1,92 @@
 # @rrweb/record
 
+## 2.4.2
+
+### Patch Changes
+
+- [#2088](https://github.com/rrweb-io/rrweb/pull/2088) [`95a30c1`](https://github.com/rrweb-io/rrweb/commit/95a30c1d74bfe50082cfae9fa1c1e15a9948a49f) Thanks [@drakonen](https://github.com/drakonen)! - Fix recording of CSS URLs with whitespace inside `url(...)`, including quoted filenames containing parentheses.
+
+- [#2103](https://github.com/rrweb-io/rrweb/pull/2103) [`1c018e6`](https://github.com/rrweb-io/rrweb/commit/1c018e652a41fdb8232e7d8c2e8e35d2981e9422) Thanks [@roggernaut](https://github.com/roggernaut)! - Don't record the `srcdoc` of iframes whose document is recorded, as it ignored blocking and masking inside the iframe
+
+- Updated dependencies [[`1c018e6`](https://github.com/rrweb-io/rrweb/commit/1c018e652a41fdb8232e7d8c2e8e35d2981e9422)]:
+  - rrweb@2.4.2
+  - @rrweb/types@2.4.2
+  - @rrweb/utils@2.4.2
+
+## 2.4.1
+
+### Patch Changes
+
+- [#2001](https://github.com/rrweb-io/rrweb/pull/2001) [`ec5822d`](https://github.com/rrweb-io/rrweb/commit/ec5822dada059cef9826c0665e2d0bb46d30de59) Thanks [@roggernaut](https://github.com/roggernaut)! - Record TouchCancel when a touch is cancelled by the browser (e.g. a swipe that scrolls the page)
+
+- Updated dependencies [[`8a0c07d`](https://github.com/rrweb-io/rrweb/commit/8a0c07d611abe765f560b7d7c0e0bcb3966fb706), [`b54d246`](https://github.com/rrweb-io/rrweb/commit/b54d2467068cb99bdc25d53e79f0d035e2cadb00), [`ec5822d`](https://github.com/rrweb-io/rrweb/commit/ec5822dada059cef9826c0665e2d0bb46d30de59)]:
+  - rrweb@2.4.1
+  - @rrweb/types@2.4.1
+  - @rrweb/utils@2.4.1
+
+## 2.4.0
+
+### Patch Changes
+
+- [#1987](https://github.com/rrweb-io/rrweb/pull/1987) [`0aed888`](https://github.com/rrweb-io/rrweb/commit/0aed888e9dbcfdce445f3e308ab439cf8824774d) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Fix a recorder memory leak in `StyleSheetMirror`. Its strong `id → CSSStyleSheet` map pinned every adopted (constructable) stylesheet for the whole recording session, even after the host left the DOM. That reverse lookup is only used by the replayer, so it now lives as a plain `Map` local to the replayer, and the record-side mirror keeps only the `CSSStyleSheet → id` `WeakMap`, which releases stylesheets automatically.
+
+- [#2024](https://github.com/rrweb-io/rrweb/pull/2024) [`d9a4af9`](https://github.com/rrweb-io/rrweb/commit/d9a4af90496ac6f3f80f39068ac7bb41d2581873) Thanks [@LuggaPugga](https://github.com/LuggaPugga)! - Stop bundling rrdom into the recorder by duck-typing RRNodes in `hasShadowRoot` instead of using `instanceof BaseRRNode`. Shrinks the recorder by about 1 KB minified.
+
+- [#1965](https://github.com/rrweb-io/rrweb/pull/1965) [`cec2643`](https://github.com/rrweb-io/rrweb/commit/cec2643a89b7a319f3c0456f084199e06492ca3b) Thanks [@adityareddy-dev](https://github.com/adityareddy-dev)! - Skip image inlining and load listeners for images that are blocked when serialized.
+
+- [#2027](https://github.com/rrweb-io/rrweb/pull/2027) [`ccaf702`](https://github.com/rrweb-io/rrweb/commit/ccaf7025eb2bfda9dfac6a64e0e429bdc629ddae) Thanks [@UnsanitizedUser](https://github.com/UnsanitizedUser)! - Fix mutation style diffing under a strict Content Security Policy (`style-src-attr 'none'`): using CSSOM (`elem.style.cssText`) instead of `setAttribute('style')` works around it. The previous `unattachedDoc` workaround from [#846](https://github.com/rrweb-io/rrweb/issues/846) no longer works so remove it. Fixes newer regression reports in [#816](https://github.com/rrweb-io/rrweb/issues/816)
+
+- [#1770](https://github.com/rrweb-io/rrweb/pull/1770) [`15f2a02`](https://github.com/rrweb-io/rrweb/commit/15f2a02c452ad121570e6624d70e983bc21a6155) Thanks [@heathdutton](https://github.com/heathdutton)! - Remove the temporary iframe used by `getUntaintedPrototype` when it bails out early or throws, so it no longer leaks into the page
+
+- Updated dependencies [[`b03cd72`](https://github.com/rrweb-io/rrweb/commit/b03cd728d6cd7b46a28ad7ab2ddaf9812598dbab), [`0aed888`](https://github.com/rrweb-io/rrweb/commit/0aed888e9dbcfdce445f3e308ab439cf8824774d), [`d9a4af9`](https://github.com/rrweb-io/rrweb/commit/d9a4af90496ac6f3f80f39068ac7bb41d2581873), [`2c98c6a`](https://github.com/rrweb-io/rrweb/commit/2c98c6ac6257027729b80ed7e268bf29d1ded183), [`ccaf702`](https://github.com/rrweb-io/rrweb/commit/ccaf7025eb2bfda9dfac6a64e0e429bdc629ddae), [`5acaf52`](https://github.com/rrweb-io/rrweb/commit/5acaf528d454d91019c96fc95284b74463010939), [`15f2a02`](https://github.com/rrweb-io/rrweb/commit/15f2a02c452ad121570e6624d70e983bc21a6155)]:
+  - rrweb@2.4.0
+  - @rrweb/utils@2.4.0
+  - @rrweb/types@2.4.0
+
+## 2.3.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - rrweb@2.3.1
+  - @rrweb/types@2.3.1
+  - @rrweb/utils@2.3.1
+
+## 2.3.0
+
+### Patch Changes
+
+- Updated dependencies [[`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b), [`41a9117`](https://github.com/rrweb-io/rrweb/commit/41a9117f397125e0614c25c3ef7149634c419b5b), [`9b9b9dd`](https://github.com/rrweb-io/rrweb/commit/9b9b9dd868ed369c2718d6cf581fa1abf7f0d63f)]:
+  - rrweb@2.3.0
+  - @rrweb/types@2.3.0
+  - @rrweb/utils@2.3.0
+
+## 2.2.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - rrweb@2.2.2
+  - @rrweb/types@2.2.2
+  - @rrweb/utils@2.2.2
+
+## 2.2.1
+
+### Patch Changes
+
+- [#1993](https://github.com/rrweb-io/rrweb/pull/1993) [`f2cfd83`](https://github.com/rrweb-io/rrweb/commit/f2cfd8326756f6e2790d9739c4dd3e853702ef68) Thanks [@andrewfader](https://github.com/andrewfader)! - Don't absolutify fragment-only css urls like `url(#filter)`, which refer to the current document
+
+- [#1673](https://github.com/rrweb-io/rrweb/pull/1673) [`339683f`](https://github.com/rrweb-io/rrweb/commit/339683f34bf2dd5df2e7cc18fe59fb924b65661b) Thanks [@eoghanmurray](https://github.com/eoghanmurray)! - Don't record play/pause/seek etc. against elements that aren't Media Elements and make the player safe (try/catch) against attempts to do so on old recordings.
+
+- [#1956](https://github.com/rrweb-io/rrweb/pull/1956) [`031ef19`](https://github.com/rrweb-io/rrweb/commit/031ef19a124704eb474066c6c064fdeb67deb90c) Thanks [@sarmah-rup](https://github.com/sarmah-rup)! - Keep `blob:` urls unchanged when absolutifying `url()`s in stylesheets and inline style attributes
+
+- [#1633](https://github.com/rrweb-io/rrweb/pull/1633) [`2bc4f89`](https://github.com/rrweb-io/rrweb/commit/2bc4f89beb7f99a987817703031e3a15c75d0c10) Thanks [@pauldambra](https://github.com/pauldambra)! - AngularJS: Load unpatched versions of browser APIs from the `zone` object when present (Angular monkeypatches them), so we don't need to apply our own monkeypatch avoidance mechanism.
+
+- Updated dependencies [[`339683f`](https://github.com/rrweb-io/rrweb/commit/339683f34bf2dd5df2e7cc18fe59fb924b65661b), [`2bc4f89`](https://github.com/rrweb-io/rrweb/commit/2bc4f89beb7f99a987817703031e3a15c75d0c10)]:
+  - rrweb@2.2.1
+  - @rrweb/utils@2.2.1
+  - @rrweb/types@2.2.1
+
 ## 2.2.0
 
 ### Minor Changes
