@@ -310,31 +310,41 @@ export function is2DCanvasBlank(canvas: HTMLCanvasElement): boolean {
 
   const chunkSize = 50;
 
-  // get chunks of the canvas and check if it is blank
-  for (let x = 0; x < canvas.width; x += chunkSize) {
-    for (let y = 0; y < canvas.height; y += chunkSize) {
-      // eslint-disable-next-line @typescript-eslint/unbound-method
-      const getImageData = ctx.getImageData as PatchedGetImageData;
-      const originalGetImageData =
-        ORIGINAL_ATTRIBUTE_NAME in getImageData
-          ? getImageData[ORIGINAL_ATTRIBUTE_NAME]
-          : getImageData;
-      // by getting the canvas in chunks we avoid an expensive
-      // `getImageData` call that retrieves everything
-      // even if we can already tell from the first chunk(s) that
-      // the canvas isn't blank
-      const pixelBuffer = new Uint32Array(
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
-        originalGetImageData.call(
-          ctx,
-          x,
-          y,
-          Math.min(chunkSize, canvas.width - x),
-          Math.min(chunkSize, canvas.height - y),
-        ).data.buffer,
-      );
-      if (pixelBuffer.some((pixel) => pixel !== 0)) return false;
+  // A canvas that has had an image from another origin drawn onto it without
+  // CORS is tainted: the browser refuses every read of its pixels, and
+  // `getImageData` below throws a `SecurityError`. The data URL this probe
+  // gates would be refused the same way, so there is nothing to record for
+  // this canvas — report it as blank and let the rest of the page be recorded
+  // instead of aborting the whole snapshot (and the recording) on it.
+  try {
+    // get chunks of the canvas and check if it is blank
+    for (let x = 0; x < canvas.width; x += chunkSize) {
+      for (let y = 0; y < canvas.height; y += chunkSize) {
+        // eslint-disable-next-line @typescript-eslint/unbound-method
+        const getImageData = ctx.getImageData as PatchedGetImageData;
+        const originalGetImageData =
+          ORIGINAL_ATTRIBUTE_NAME in getImageData
+            ? getImageData[ORIGINAL_ATTRIBUTE_NAME]
+            : getImageData;
+        // by getting the canvas in chunks we avoid an expensive
+        // `getImageData` call that retrieves everything
+        // even if we can already tell from the first chunk(s) that
+        // the canvas isn't blank
+        const pixelBuffer = new Uint32Array(
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
+          originalGetImageData.call(
+            ctx,
+            x,
+            y,
+            Math.min(chunkSize, canvas.width - x),
+            Math.min(chunkSize, canvas.height - y),
+          ).data.buffer,
+        );
+        if (pixelBuffer.some((pixel) => pixel !== 0)) return false;
+      }
     }
+  } catch {
+    return true;
   }
   return true;
 }

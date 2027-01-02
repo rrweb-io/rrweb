@@ -1,11 +1,12 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, test, expect } from 'vitest';
+import { describe, it, test, expect, vi } from 'vitest';
 import {
   escapeImportStatement,
   extractFileExtension,
   fixSafariColons,
+  is2DCanvasBlank,
   isNodeMetaEqual,
   stringifyStylesheet,
 } from '../src/utils';
@@ -324,6 +325,44 @@ describe('utils', () => {
       ).toEqual(
         "@font-face { font-family: 'MockFont'; src: url('https://example.com/fonts/mockfont.woff2') format('woff2'); font-weight: normal; font-style: normal; }",
       );
+    });
+  });
+
+  describe('is2DCanvasBlank()', () => {
+    const canvasOf = (
+      getImageData: (x: number, y: number, w: number, h: number) => ImageData,
+      size = 100,
+    ): HTMLCanvasElement => {
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      vi.spyOn(canvas, 'getContext').mockReturnValue({
+        getImageData: (x: number, y: number, w: number, h: number) =>
+          getImageData(x, y, w, h),
+      } as unknown as CanvasRenderingContext2D);
+      return canvas;
+    };
+
+    it('reads a painted canvas as not blank', () => {
+      const painted = new Uint8ClampedArray(4 * 4 * 4).fill(255);
+      const canvas = canvasOf(() => ({ data: painted }) as ImageData, 4);
+
+      expect(is2DCanvasBlank(canvas)).toBe(false);
+    });
+
+    it('treats a canvas whose pixels cannot be read as blank', () => {
+      // An image from another origin drawn without CORS taints the canvas, and
+      // every read of its pixels throws a SecurityError. That must not escape:
+      // it would abort the snapshot for the whole page.
+      const canvas = canvasOf(() => {
+        throw new DOMException(
+          "Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The canvas has been tainted by cross-origin data.",
+          'SecurityError',
+        );
+      });
+
+      expect(() => is2DCanvasBlank(canvas)).not.toThrow();
+      expect(is2DCanvasBlank(canvas)).toBe(true);
     });
   });
 });
