@@ -3,7 +3,6 @@ import {
   adaptCssForReplay,
   buildNodeWithSN,
   type BuildCache,
-  createCache,
   createSandboxedIframe,
   Mirror,
   createMirror,
@@ -144,7 +143,7 @@ export class Replayer {
   private legacy_missingNodeRetryMap: missingNodeMap = {};
 
   // The replayer uses the cache to speed up replay and scrubbing.
-  private cache: BuildCache = createCache();
+  private cache: BuildCache;
 
   private imageMap: Map<eventWithTime | string, HTMLImageElement> = new Map();
   private canvasEventMap: Map<eventWithTime, canvasMutationParam> = new Map();
@@ -213,6 +212,7 @@ export class Replayer {
       logger: console,
     };
     this.config = Object.assign({}, defaultConfig, config);
+    this.cache = this.createBuildCache();
 
     this.handleResize = this.handleResize.bind(this);
     this.getCastFn = this.getCastFn.bind(this);
@@ -454,6 +454,9 @@ export class Replayer {
         key as keyof playerConfig
       ] = config[key as keyof playerConfig];
     });
+    if ('cssRewriteCache' in config) {
+      this.resetCache();
+    }
     if (!this.config.skipInactive) {
       this.backToNormal();
     }
@@ -738,9 +741,18 @@ export class Replayer {
   /**
    * Empties the replayer's cache and reclaims memory.
    * The replayer will use this cache to speed up the playback.
+   * A `cssRewriteCache` supplied by the caller is kept as is, since other
+   * replayers may be using it.
    */
   public resetCache() {
-    this.cache = createCache();
+    this.cache = this.createBuildCache();
+  }
+
+  private createBuildCache(): BuildCache {
+    return {
+      stylesWithHoverClass:
+        this.config.cssRewriteCache ?? new Map<string, string>(),
+    };
   }
 
   private setupDom() {

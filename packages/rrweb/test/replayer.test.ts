@@ -35,6 +35,7 @@ import documentReplacementEvents from './events/document-replacement';
 import hoverInIframeShadowDom from './events/iframe-shadowdom-hover';
 import customElementDefineClass from './events/custom-element-define-class';
 import removeNodeEvents from './events/remove-node';
+import sharedStylesheetEvents from './events/shared-stylesheets';
 import autocompleteMutationEvents from './events/autocomplete-mutation';
 import { ReplayerEvents } from '@rrweb/types';
 
@@ -552,6 +553,84 @@ describe('replayer', function () {
       rules.some((x) => x.selectorText === '.css-added-at-3000');
     `);
     expect(result).toEqual(true);
+  });
+
+  describe('cssRewriteCache', () => {
+    beforeEach(async () => {
+      await page.evaluate(`
+        events = ${JSON.stringify(sharedStylesheetEvents)};
+        // the recording has one stylesheet that warns each time it is parsed
+        var parses = 0;
+        console.warn = (message) => {
+          if (message === 'Failed to adapt css for replay') parses++;
+        };
+        var hoverCss = (replayer) => replayer.getMirror().getNode(4).textContent;
+      `);
+    });
+
+    it('is shared by the replayers it is passed to', async () => {
+      const result = await page.evaluate(`
+        const shared = new Map();
+        const render = (replayer) => {
+          replayer.pause(500);
+          return { css: hoverCss(replayer), parses };
+        };
+        const results = [
+          render(new rrweb.Replayer(events, { cssRewriteCache: shared })),
+          render(new rrweb.Replayer(events, { cssRewriteCache: shared })),
+          render(new rrweb.Replayer(events)),
+        ];
+        results;
+      `);
+      const css = 'a:hover,\na.\\:hover { color: red; }';
+      expect(result).toEqual([
+        { css, parses: 1 },
+        { css, parses: 1 },
+        { css, parses: 2 },
+      ]);
+    });
+
+    it.each([
+      { name: 'its own cache', config: '{}', parses: 2 },
+      {
+        name: 'a shared cache',
+        config: '{ cssRewriteCache: new Map() }',
+        parses: 1,
+      },
+    ])(
+      'parses CSS $parses time(s) across resetCache() with $name',
+      async ({ config, parses }) => {
+        const result = await page.evaluate(`
+          const replayer = new rrweb.Replayer(events, ${config});
+          replayer.pause(500);
+          replayer.pause(1500);
+          const parsesBeforeReset = parses;
+          replayer.resetCache();
+          replayer.pause(500);
+          ({ parsesBeforeReset, parses });
+        `);
+        expect(result).toEqual({ parsesBeforeReset: 1, parses });
+      },
+    );
+
+    it('can be replaced and removed with setConfig', async () => {
+      const result = await page.evaluate(`
+        const shared = new Map();
+        const replayer = new rrweb.Replayer(events);
+        replayer.pause(500);
+        replayer.setConfig({ cssRewriteCache: shared });
+        replayer.pause(1500);
+        const withShared = { parses, entries: shared.size };
+        shared.clear();
+        replayer.setConfig({ cssRewriteCache: undefined });
+        replayer.pause(500);
+        ({ withShared, withoutShared: { parses, entries: shared.size } });
+      `);
+      expect(result).toEqual({
+        withShared: { parses: 2, entries: 2 },
+        withoutShared: { parses: 3, entries: 0 },
+      });
+    });
   });
 
   it('can fast forward scroll events', async () => {
