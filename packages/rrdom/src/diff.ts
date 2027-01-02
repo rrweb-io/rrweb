@@ -237,12 +237,13 @@ function diffAfterUpdatingChildren(
         case 'VIDEO': {
           const oldMediaElement = oldTree as HTMLMediaElement;
           const newMediaRRElement = newRRElement as unknown as RRMediaElement;
+          // Mute before playing, as browsers can block autoplay with sound
+          if (newMediaRRElement.muted !== undefined)
+            oldMediaElement.muted = newMediaRRElement.muted;
           if (newMediaRRElement.paused !== undefined)
             newMediaRRElement.paused
               ? void oldMediaElement.pause()
               : void oldMediaElement.play();
-          if (newMediaRRElement.muted !== undefined)
-            oldMediaElement.muted = newMediaRRElement.muted;
           if (newMediaRRElement.volume !== undefined)
             oldMediaElement.volume = newMediaRRElement.volume;
           if (newMediaRRElement.currentTime !== undefined)
