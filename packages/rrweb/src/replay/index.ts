@@ -132,6 +132,8 @@ export class Replayer {
   // In the fast-forward process, if the virtual-dom optimization is used, this flag value is true.
   public usingVirtualDom = false;
   public virtualDom: RRDocument = new RRDocument();
+  // Virtual nodes inserted by mutations, as opposed to those copied from the DOM when the virtual DOM was built.
+  private insertedVirtualNodes = new WeakSet<Node | RRNode>();
 
   private mouse: HTMLDivElement;
   private mouseTail: HTMLCanvasElement | null = null;
@@ -262,6 +264,7 @@ export class Replayer {
               if (plugin.onBuild) plugin.onBuild(node, { id, replayer: this });
             }
           },
+          insertedNodes: this.insertedVirtualNodes,
         };
         if (this.iframe.contentDocument)
           try {
@@ -1789,6 +1792,7 @@ export class Replayer {
       } else {
         (parent as TNode).appendChild(target as TNode);
       }
+      if (this.usingVirtualDom) this.insertedVirtualNodes.add(target);
       /**
        * target was added, execute plugin hooks
        */
@@ -1958,6 +1962,8 @@ export class Replayer {
                       siblingNode as (Node & RRNode) | null,
                     );
                     mirror.replace(mutation.id, newNode as Node & RRNode);
+                    if (this.insertedVirtualNodes.has(target))
+                      this.insertedVirtualNodes.add(newNode as Node & RRNode);
                     break;
                   }
                 } catch (e) {
@@ -2292,6 +2298,7 @@ export class Replayer {
     if (previousInMap) {
       const { node, mutation } = previousInMap;
       parent.insertBefore(node as Node & RRNode, target as Node & RRNode);
+      if (this.usingVirtualDom) this.insertedVirtualNodes.add(node);
       delete map[mutation.node.id];
       delete this.legacy_missingNodeRetryMap[mutation.node.id];
       if (mutation.previousId || mutation.nextId) {
@@ -2304,6 +2311,7 @@ export class Replayer {
         node as Node & RRNode,
         target.nextSibling as Node & RRNode,
       );
+      if (this.usingVirtualDom) this.insertedVirtualNodes.add(node);
       delete map[mutation.node.id];
       delete this.legacy_missingNodeRetryMap[mutation.node.id];
       if (mutation.previousId || mutation.nextId) {
