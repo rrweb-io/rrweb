@@ -168,8 +168,8 @@ export class MediaManager {
       lastInteractionTimeOffset: timeOffset,
       playbackRate: playbackRate ?? lastState?.playbackRate ?? 1,
       volume: volume ?? lastState?.volume ?? 1,
-      muted: muted ?? lastState?.muted ?? target.getAttribute('muted') === null,
-      loop: loop ?? lastState?.loop ?? target.getAttribute('loop') === null,
+      muted: muted ?? lastState?.muted ?? target.getAttribute('muted') !== null,
+      loop: loop ?? lastState?.loop ?? target.getAttribute('loop') !== null,
     };
 
     return mediaState;
