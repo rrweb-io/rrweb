@@ -229,6 +229,9 @@ function record<T = eventWithTime>(
         return;
       }
 
+      // No checkout is due before the first full snapshot.
+      if (lastFullSnapshotTime === Infinity) return;
+
       incrementalSnapshotCount++;
       const exceedCount =
         checkoutEveryNth && incrementalSnapshotCount >= checkoutEveryNth;
@@ -341,7 +344,19 @@ function record<T = eventWithTime>(
     mirror,
   });
 
+  let takingFullSnapshot = false;
   takeFullSnapshot = (isCheckout = false) => {
+    // Events emitted while taking a snapshot must not start another one.
+    if (takingFullSnapshot) return;
+    takingFullSnapshot = true;
+    try {
+      captureSnapshot(isCheckout);
+    } finally {
+      takingFullSnapshot = false;
+    }
+  };
+
+  const captureSnapshot = (isCheckout: boolean) => {
     if (!recordDOM) {
       return;
     }
