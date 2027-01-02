@@ -63,14 +63,15 @@ export default function initCanvas2DMutationObserver(
         win.CanvasRenderingContext2D.prototype,
         prop,
         {
-          set(v) {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
-            cb(this.canvas, {
-              type: CanvasContext['2D'],
-              property: prop,
-              args: [v],
-              setter: true,
-            });
+          set(this: CanvasRenderingContext2D, v: unknown) {
+            if (!isBlocked(this.canvas, blockClass, blockSelector, true)) {
+              cb(this.canvas, {
+                type: CanvasContext['2D'],
+                property: prop,
+                args: [v],
+                setter: true,
+              });
+            }
           },
         },
       );
